@@ -7,6 +7,7 @@ import org.zalava.api.InvocationContext;
 import org.zalava.api.ZalavaProvider;
 import org.zalava.api.ZalavaToolDescriptor;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
+import org.zalava.capabilities.approval.ZalavaToolApprovalRequests.PolicyBinding;
 import org.zalava.capabilities.operation.application.model.ToolApproval;
 import org.zalava.capabilities.operation.application.port.out.ToolApprovalPort;
 import org.zalava.tasks.domain.TaskReference;
@@ -30,13 +31,35 @@ public final class ZalavaToolApprovalAdapter implements ToolApprovalPort {
       InvocationContext context,
       String argumentsJson,
       TaskReference taskReference) {
+    return create(provider, tool, context, argumentsJson, taskReference, PolicyBinding.TOOL);
+  }
+
+  @Override
+  public ToolApproval createExactInvocation(
+      ZalavaProvider provider,
+      ZalavaToolDescriptor tool,
+      InvocationContext context,
+      String argumentsJson,
+      TaskReference taskReference) {
+    return create(
+        provider, tool, context, argumentsJson, taskReference, PolicyBinding.EXACT_INVOCATION);
+  }
+
+  private ToolApproval create(
+      ZalavaProvider provider,
+      ZalavaToolDescriptor tool,
+      InvocationContext context,
+      String argumentsJson,
+      TaskReference taskReference,
+      PolicyBinding binding) {
     Map<String, String> attributes = new LinkedHashMap<>(context.attributes());
     attributes.remove(ZalavaToolApprovalRequests.EXECUTION_OUTCOME);
     attributes.put("approvedModuleId", provider.descriptor().moduleId());
     InvocationContext identified =
         new InvocationContext(context.actorId(), context.confirmed(), Map.copyOf(attributes));
     return map(
-        requests.create(provider, tool, identified, arguments(argumentsJson), taskReference));
+        requests.create(
+            provider, tool, identified, arguments(argumentsJson), taskReference, binding));
   }
 
   @Override

@@ -1,6 +1,8 @@
 package org.zalava.web.ui;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -28,6 +30,11 @@ import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.zalava.api.InvocationContext;
+import org.zalava.api.ProviderDescriptor;
+import org.zalava.api.ZalavaProvider;
+import org.zalava.api.ZalavaToolDescriptor;
+import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.modules.catalog.LocalArtifactInstallRequest;
 import org.zalava.modules.catalog.ModuleReleaseIndex;
 import org.zalava.modules.catalog.SourceModuleIndex;
@@ -54,6 +61,7 @@ class ZalavaControlWorkspaceComponentTest {
 
   @Autowired private MockMvc mockMvc;
   @Autowired private LocalArtifactModuleInstallation localArtifactInstallations;
+  @Autowired private ZalavaToolApprovalRequests approvals;
   @Autowired private org.zalava.identity.accounts.application.port.in.AccountLifecycle accounts;
 
   @BeforeEach
@@ -96,6 +104,50 @@ class ZalavaControlWorkspaceComponentTest {
         .andExpect(content().string(containsString("Advanced settings")))
         .andExpect(content().string(containsString("External module development")))
         .andExpect(content().string(containsString("Refresh catalog")));
+  }
+
+  @Test
+  void approvalControlsDescribeHostAssignedBindingAndTreatOldRecordsAsUnknown() throws Exception {
+    var provider = mock(ZalavaProvider.class);
+    when(provider.descriptor())
+        .thenReturn(
+            new ProviderDescriptor(
+                "fixture-provider",
+                "fixture-module",
+                "test",
+                "Fixture",
+                "Fixture",
+                "1",
+                null,
+                List.of(),
+                Map.of()));
+    var tool = new ZalavaToolDescriptor("write", "Write", true);
+    var context =
+        new InvocationContext("fixture-actor", false, Map.of("permissionPolicyChannel", "web"));
+    approvals.create(
+        provider,
+        tool,
+        context,
+        JSON.createObjectNode().put("target", "exact"),
+        null,
+        ZalavaToolApprovalRequests.PolicyBinding.EXACT_INVOCATION);
+    approvals.create(
+        provider,
+        tool,
+        context,
+        JSON.createObjectNode().put("target", "broad"),
+        null,
+        ZalavaToolApprovalRequests.PolicyBinding.TOOL);
+    approvals.create(provider, tool, context, JSON.createObjectNode().put("target", "legacy"));
+    mockMvc
+        .perform(get("/zalava/control/workspace"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("Always allow this action")))
+        .andExpect(content().string(containsString("Always allow tool")))
+        .andExpect(
+            content()
+                .string(
+                    containsString("Policy scope unavailable; allow once or deny this request.")));
   }
 
   @Test

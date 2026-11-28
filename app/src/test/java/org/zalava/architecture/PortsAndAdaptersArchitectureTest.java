@@ -30,6 +30,8 @@ class PortsAndAdaptersArchitectureTest {
             "src/main/java/org/zalava/assistant/chat/application/DirectChatApprovals.java",
             "src/main/java/org/zalava/assistant/chat/application/ConversationEvidenceQueries.java",
             "src/main/java/org/zalava/assistant/agent/adapter/out/springai/WorkspaceAgentPrompt.java",
+            "src/main/java/org/zalava/capabilities/approval/ZalavaToolApprovalRequests.java",
+            "src/main/jte/zalava/control/workspace.jte",
             "frontend/src/main.jsx",
             "frontend/src/action-outcomes.js")) {
       assertThat(forbidden.matcher(Files.readString(Path.of(file))).find())

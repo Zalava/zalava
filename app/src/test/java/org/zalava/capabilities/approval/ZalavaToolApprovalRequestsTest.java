@@ -32,6 +32,66 @@ class ZalavaToolApprovalRequestsTest {
     requests = new ZalavaToolApprovalRequests(store);
   }
 
+  @Test
+  void policyPresentationUsesHostBindingRatherThanCallerAttributes() {
+    var provider = provider("fixture-module");
+    var tool = new ZalavaToolDescriptor("write", "Write", true);
+    var context =
+        new InvocationContext(
+            "actor", false, Map.of("zalavaApprovalPolicyBinding", "EXACT_INVOCATION"));
+    var arguments = JSON.createObjectNode().put("target", "one");
+    var broad =
+        requests.create(
+            provider,
+            tool,
+            context,
+            arguments,
+            null,
+            ZalavaToolApprovalRequests.PolicyBinding.TOOL);
+    assertThat(broad.policyBinding()).isEqualTo(ZalavaToolApprovalRequests.PolicyBinding.TOOL);
+    assertThat(broad.summary().allowToolPolicy()).contains("Always allow");
+    var exact =
+        requests.create(
+            provider,
+            tool,
+            context,
+            arguments,
+            null,
+            ZalavaToolApprovalRequests.PolicyBinding.EXACT_INVOCATION);
+    assertThat(exact.requestId()).isNotEqualTo(broad.requestId());
+    assertThat(exact.policyBinding())
+        .isEqualTo(ZalavaToolApprovalRequests.PolicyBinding.EXACT_INVOCATION);
+    assertThat(exact.summary().allowToolPolicy())
+        .contains("exact request")
+        .doesNotContain("Home Assistant");
+    var unknown = requests.create(provider, tool, context, arguments);
+    assertThat(unknown.policyBinding()).isEqualTo(ZalavaToolApprovalRequests.PolicyBinding.UNKNOWN);
+    assertThat(unknown.summary().allowToolPolicy()).contains("scope of this policy is unavailable");
+    var reopened = new ZalavaToolApprovalRequests(new FileSystemApprovalRequestStore(workspace));
+    assertThat(reopened.get(exact.requestId()).policyBinding())
+        .isEqualTo(ZalavaToolApprovalRequests.PolicyBinding.EXACT_INVOCATION);
+  }
+
+  @Test
+  void exactPolicyCannotBeCreatedWhenItsArgumentsCannotBeFullyReviewed() {
+    var provider = provider("fixture-module");
+    var tool = new ZalavaToolDescriptor("write", "Write", true);
+    var context = new InvocationContext("actor", false, Map.of());
+    var arguments = JSON.createObjectNode().put("data", "x".repeat(1_001));
+    assertThatThrownBy(
+            () ->
+                requests.create(
+                    provider,
+                    tool,
+                    context,
+                    arguments,
+                    null,
+                    ZalavaToolApprovalRequests.PolicyBinding.EXACT_INVOCATION))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("review limit");
+    assertThat(requests.recentEntries()).isEmpty();
+  }
+
   private String addPending(String provider, String tool, String actor) {
     var entry =
         new ZalavaToolApprovalRequests.Entry(
@@ -452,7 +512,13 @@ class ZalavaToolApprovalRequestsTest {
         new InvocationContext(
             "actor-one", false, Map.of(ZalavaToolApprovalRequests.POLICY_CHANNEL_ID, "telegram"));
     ZalavaToolApprovalRequests.Entry request =
-        requests.create(provider, tool, telegramActor, JSON.createObjectNode());
+        requests.create(
+            provider,
+            tool,
+            telegramActor,
+            JSON.createObjectNode(),
+            null,
+            ZalavaToolApprovalRequests.PolicyBinding.TOOL);
     String requestId = request.requestId();
     assertThat(request.summary().prompt()).contains("module-one", "telegram");
     assertThat(request.summary().allowToolPolicy()).contains("module-one", "telegram");

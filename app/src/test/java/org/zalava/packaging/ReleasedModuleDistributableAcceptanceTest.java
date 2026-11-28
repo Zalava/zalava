@@ -56,6 +56,8 @@ import org.junit.jupiter.api.Timeout;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
+import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
+import org.zalava.capabilities.approval.adapter.out.filesystem.FileSystemApprovalRequestStore;
 import org.zalava.capabilities.discovery.adapter.out.springai.ZalavaToolCallbackNames;
 import org.zalava.identity.accounts.domain.AccountId;
 import org.zalava.identity.accounts.domain.Actor;
@@ -446,9 +448,9 @@ class ReleasedModuleDistributableAcceptanceTest {
       page.navigate(baseUrl + "/zalava/control");
       var policy =
           page.getByText(
-              "Allow this exact Home Assistant action, target and parameters in this conversation until revoked or the provider restarts.");
+              "Allow this exact request in this conversation until revoked or the provider restarts.");
       policy.waitFor();
-      for (int width : List.of(375, 768, 1440)) {
+      for (int width : List.of(390, 768, 1440)) {
         page.setViewportSize(width, 900);
         page.navigate(baseUrl + "/zalava/control");
         policy.waitFor();
@@ -458,7 +460,7 @@ class ReleasedModuleDistributableAcceptanceTest {
         policy.scrollIntoViewIfNeeded();
         assertThat(
                 (Boolean)
-                    page.locator(".home-action-details")
+                    page.locator(".exact-approval-details")
                         .first()
                         .evaluate("el => el.scrollWidth <= el.clientWidth"))
             .as("action details fit the %s px viewport", width)
@@ -467,7 +469,7 @@ class ReleasedModuleDistributableAcceptanceTest {
             new Page.ScreenshotOptions()
                 .setPath(diagnostics.resolve("home-assistant-policy-" + width + ".png")));
       }
-      page.setViewportSize(375, 900);
+      page.setViewportSize(390, 900);
       page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Revoke"))
           .first()
           .focus();
@@ -479,6 +481,36 @@ class ReleasedModuleDistributableAcceptanceTest {
                       .evaluate("el => el === document.activeElement"))
           .as("keyboard can reach the policy expiry control")
           .isTrue();
+      APIResponse broadPending =
+          invoke(
+              admin,
+              page,
+              "shopping-list-household",
+              "add_item",
+              Map.of("name", "Policy review fixture"));
+      assertThat(broadPending.status()).isEqualTo(202);
+      String broadId = JSON.readTree(broadPending.text()).path("requestId").asString();
+      page.navigate(baseUrl + "/zalava/control");
+      var broadCard =
+          page.locator("article.card").filter(new Locator.FilterOptions().setHasText(broadId));
+      PlaywrightAssertions.assertThat(
+              broadCard.getByRole(
+                  AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Always allow tool")))
+          .isVisible();
+      for (int width : List.of(390, 768, 1440)) {
+        page.setViewportSize(width, 900);
+        if (width <= 1024)
+          page.waitForFunction(
+              "() => getComputedStyle(document.querySelector('#zalava-product-navigation')).visibility === 'hidden'");
+        broadCard.scrollIntoViewIfNeeded();
+        page.screenshot(
+            new Page.ScreenshotOptions()
+                .setPath(diagnostics.resolve("generic-broad-policy-" + width + ".png")));
+      }
+      assertThat(
+              post(admin, page, "/api/zalava/permission-requests/" + broadId + "/deny", Map.of())
+                  .status())
+          .isEqualTo(200);
       page.setViewportSize(1280, 720);
       APIResponse covered = post(admin, page, endpoint, body);
       assertThat(covered.status()).as("the exact-action grant works before restart").isEqualTo(200);
@@ -510,9 +542,54 @@ class ReleasedModuleDistributableAcceptanceTest {
           .isTrue();
       ha.verify(4, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
       stop();
+      String legacyId = UUID.randomUUID().toString();
+      new FileSystemApprovalRequestStore(workspace)
+          .save(
+              new ZalavaToolApprovalRequests.Entry(
+                  legacyId,
+                  Instant.now().toString(),
+                  null,
+                  null,
+                  null,
+                  "legacy-fixture",
+                  "legacy_write",
+                  accountId.toString(),
+                  Map.of("permissionPolicyChannel", "web"),
+                  Map.of(),
+                  List.of(),
+                  true,
+                  JSON.readTree("{}"),
+                  "{}",
+                  null,
+                  ZalavaToolApprovalRequests.Decision.PENDING,
+                  ZalavaToolApprovalRequests.ApprovalScope.ONCE));
       start(postgres, workspace, "dev");
       admin.clearCookies();
       signIn(page, LOGIN, PASSWORD, false);
+      page.navigate(baseUrl + "/zalava/control");
+      var legacyCard =
+          page.locator("article.card").filter(new Locator.FilterOptions().setHasText(legacyId));
+      PlaywrightAssertions.assertThat(legacyCard)
+          .containsText("Policy scope unavailable; allow once or deny this request.");
+      PlaywrightAssertions.assertThat(
+              legacyCard.getByRole(
+                  AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Always allow tool")))
+          .hasCount(0);
+      for (int width : List.of(390, 768, 1440)) {
+        page.setViewportSize(width, 900);
+        if (width <= 1024)
+          page.waitForFunction(
+              "() => getComputedStyle(document.querySelector('#zalava-product-navigation')).visibility === 'hidden'");
+        legacyCard.scrollIntoViewIfNeeded();
+        page.screenshot(
+            new Page.ScreenshotOptions()
+                .setPath(diagnostics.resolve("generic-unknown-policy-" + width + ".png")));
+      }
+      assertThat(
+              post(admin, page, "/api/zalava/permission-requests/" + legacyId + "/deny", Map.of())
+                  .status())
+          .isEqualTo(200);
+      page.setViewportSize(1280, 720);
       startModule(page, "zalava-module-home-assistant");
       APIResponse afterHostRestart = post(admin, page, endpoint, body);
       assertThat(afterHostRestart.status())

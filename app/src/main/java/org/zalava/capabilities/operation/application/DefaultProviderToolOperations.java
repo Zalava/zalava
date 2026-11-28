@@ -183,7 +183,11 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
           tool,
           arguments,
           command,
-          approvalPort.create(provider, tool, command.context(), command.argumentsJson(), null));
+          homeAction
+              ? approvalPort.createExactInvocation(
+                  provider, tool, command.context(), command.argumentsJson(), null)
+              : approvalPort.create(
+                  provider, tool, command.context(), command.argumentsJson(), null));
     }
 
     if (command.approvalMode() == ApprovalMode.TASK && setting.isEmpty()) {
@@ -219,8 +223,15 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
         tool,
         arguments,
         command,
-        approvalPort.create(
-            provider, tool, command.context(), command.argumentsJson(), command.taskReference()));
+        homeAction
+            ? approvalPort.createExactInvocation(
+                provider, tool, command.context(), command.argumentsJson(), command.taskReference())
+            : approvalPort.create(
+                provider,
+                tool,
+                command.context(),
+                command.argumentsJson(),
+                command.taskReference()));
   }
 
   private ToolInvocationOutcome pending(

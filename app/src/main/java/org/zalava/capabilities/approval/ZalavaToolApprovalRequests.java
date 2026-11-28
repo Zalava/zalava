@@ -36,6 +36,13 @@ public class ZalavaToolApprovalRequests {
   static final String POLICY_CHANNEL_ID = "permissionPolicyChannel";
   static final String POLICY_EXPIRES_AT = "permissionPolicyExpiresAt";
   static final String POLICY_MODULE_ID = "permissionPolicyModule";
+  private static final String POLICY_BINDING = "zalavaApprovalPolicyBinding";
+
+  public enum PolicyBinding {
+    EXACT_INVOCATION,
+    TOOL,
+    UNKNOWN
+  }
 
   private final ArrayDeque<Entry> entries = new ArrayDeque<>();
 
@@ -70,7 +77,22 @@ public class ZalavaToolApprovalRequests {
       InvocationContext context,
       JsonNode arguments,
       TaskReference taskReference) {
+    return create(provider, tool, context, arguments, taskReference, PolicyBinding.UNKNOWN);
+  }
+
+  public synchronized Entry create(
+      ZalavaProvider provider,
+      ZalavaToolDescriptor tool,
+      InvocationContext context,
+      JsonNode arguments,
+      TaskReference taskReference,
+      PolicyBinding binding) {
+    Objects.requireNonNull(binding);
     String argumentsJson = json(arguments);
+    if (binding == PolicyBinding.EXACT_INVOCATION
+        && argumentsJson.length() > RequestSummary.MAX_ARGUMENTS_PREVIEW) {
+      throw new IllegalArgumentException("Exact approval arguments exceed the review limit");
+    }
     return entries.stream()
         .filter(entry -> entry.actorId().equals(context.actorId()))
         .filter(
@@ -83,6 +105,7 @@ public class ZalavaToolApprovalRequests {
                 Objects.equals(
                     entry.attributes().get("accountRole"), context.attributes().get("accountRole")))
         .filter(entry -> channel(entry.attributes()).equals(channel(context.attributes())))
+        .filter(entry -> entry.policyBinding() == binding)
         .filter(entry -> sameDirectChatRun(entry, context))
         .filter(entry -> entry.decision() == Decision.PENDING)
         .filter(
@@ -99,7 +122,8 @@ public class ZalavaToolApprovalRequests {
                         tool.name(),
                         argumentsJson))
         .findFirst()
-        .orElseGet(() -> add(provider, tool, context, arguments, argumentsJson, taskReference));
+        .orElseGet(
+            () -> add(provider, tool, context, arguments, argumentsJson, taskReference, binding));
   }
 
   public static final String EXECUTION_OUTCOME = "approvalExecutionOutcome";
@@ -529,8 +553,11 @@ public class ZalavaToolApprovalRequests {
       InvocationContext context,
       JsonNode arguments,
       String argumentsJson,
-      TaskReference taskReference) {
+      TaskReference taskReference,
+      PolicyBinding binding) {
     Map<String, String> attributes = new LinkedHashMap<>(context.attributes());
+    attributes.remove(POLICY_BINDING);
+    attributes.put(POLICY_BINDING, binding.name());
     attributes.put(POLICY_CHANNEL_ID, channel(context.attributes()));
     attributes.put(POLICY_MODULE_ID, provider.descriptor().moduleId());
     Entry entry =
@@ -558,7 +585,8 @@ public class ZalavaToolApprovalRequests {
                 tool.sideEffecting(),
                 argumentsJson,
                 provider.descriptor().moduleId(),
-                attributes.get(POLICY_CHANNEL_ID)),
+                attributes.get(POLICY_CHANNEL_ID),
+                binding),
             Decision.PENDING,
             ApprovalScope.ONCE);
     entries.addFirst(entry);
@@ -687,6 +715,14 @@ public class ZalavaToolApprovalRequests {
               ? RequestSummary.from(
                   providerId, toolName, actorId, scope, policyTags, sideEffecting, argumentsJson)
               : summary;
+    }
+
+    public PolicyBinding policyBinding() {
+      try {
+        return PolicyBinding.valueOf(attributes.getOrDefault(POLICY_BINDING, "UNKNOWN"));
+      } catch (IllegalArgumentException invalid) {
+        return PolicyBinding.UNKNOWN;
+      }
     }
 
     boolean hasTaskReference(TaskReference reference) {
@@ -843,7 +879,8 @@ public class ZalavaToolApprovalRequests {
           sideEffecting,
           argumentsJson,
           null,
-          null);
+          null,
+          PolicyBinding.UNKNOWN);
     }
 
     static RequestSummary from(
@@ -855,26 +892,31 @@ public class ZalavaToolApprovalRequests {
         boolean sideEffecting,
         String argumentsJson,
         String moduleId,
-        String channel) {
+        String channel,
+        PolicyBinding binding) {
       String effect = sideEffecting ? "side-effecting" : "read-only";
       String safeProviderId = providerId == null ? "unknown-provider" : providerId;
       String safeToolName = toolName == null ? "unknown-tool" : toolName;
       String safeActorId = actorId == null ? "unknown-actor" : actorId;
       String safeModuleId = moduleId == null || moduleId.isBlank() ? "unknown-module" : moduleId;
       String safeChannel = channel == null || channel.isBlank() ? "unknown-channel" : channel;
-      boolean homeAction =
-          "zalava-module-home-assistant".equals(safeModuleId)
-              && "home_assistant_execute_action".equals(safeToolName);
+      boolean exact = binding == PolicyBinding.EXACT_INVOCATION;
       return new RequestSummary(
           "Zalava requests approval to run %s on provider %s from module %s for actor %s via %s."
               .formatted(safeToolName, safeProviderId, safeModuleId, safeActorId, safeChannel),
           effect,
-          homeAction ? argumentsJson : preview(argumentsJson),
+          exact ? argumentsJson : preview(argumentsJson),
           "Allow this exact request once.",
-          homeAction
-              ? "Allow this exact Home Assistant action, target and parameters in this conversation until revoked or the provider restarts."
-              : "Always allow actor %s to run tool %s on provider %s from module %s via %s without another prompt."
-                  .formatted(safeActorId, safeToolName, safeProviderId, safeModuleId, safeChannel),
+          switch (binding) {
+            case EXACT_INVOCATION ->
+                "Allow this exact request in this conversation until revoked or the provider restarts.";
+            case TOOL ->
+                "Always allow actor %s to run tool %s on provider %s from module %s via %s without another prompt."
+                    .formatted(
+                        safeActorId, safeToolName, safeProviderId, safeModuleId, safeChannel);
+            case UNKNOWN ->
+                "The scope of this policy is unavailable; review its details before allowing it.";
+          },
           "Deny this request and do not run the tool.",
           scope,
           policyTags);
