@@ -83,9 +83,22 @@ class HomeAssistantApprovalIntegrationTest {
           return ZalavaOperationResult.success(Map.of("accepted", true));
         }
       };
+  private final UUID hostGeneration = UUID.randomUUID();
+  private final ProviderCatalog catalog =
+      new ProviderCatalog() {
+        @Override
+        public Optional<ZalavaProvider> findProvider(String id) {
+          return Optional.of(provider);
+        }
+
+        @Override
+        public Optional<UUID> generationOf(ZalavaProvider value) {
+          return value == provider ? Optional.of(hostGeneration) : Optional.empty();
+        }
+      };
   private final DefaultProviderToolOperations operations =
       new DefaultProviderToolOperations(
-          id -> Optional.of(provider),
+          catalog,
           new ZalavaToolApprovalAdapter(approvals),
           List.of(),
           new MemberProviderCapabilityPolicy(),
@@ -121,6 +134,37 @@ class HomeAssistantApprovalIntegrationTest {
             + "}}",
         actor,
         null);
+  }
+
+  @Test
+  void providerWithoutHostIssuedGenerationCannotRequestOrExecuteAnAction() {
+    account(true);
+    var unowned =
+        new DefaultProviderToolOperations(
+            id -> Optional.of(provider),
+            new ZalavaToolApprovalAdapter(approvals),
+            List.of(),
+            new MemberProviderCapabilityPolicy(),
+            new JacksonToolArgumentDecoder(),
+            null,
+            accounts);
+    assertThatThrownBy(() -> unowned.invoke(command("light.room", 10)))
+        .hasMessageContaining("identity is unavailable");
+    assertThat(approvals.recentEntries()).isEmpty();
+    var legacy =
+        new ZalavaToolApprovalAdapter(approvals)
+            .createExactInvocation(
+                provider,
+                provider.listTools().getFirst(),
+                actor,
+                command("light.room", 10).argumentsJson(),
+                null);
+    assertThat(legacy.providerGeneration()).isNull();
+    assertThatThrownBy(() -> unowned.allowUnscoped(legacy.requestId()))
+        .hasMessageContaining("no longer matches");
+    assertThat(approvals.get(legacy.requestId()).decision())
+        .isEqualTo(ZalavaToolApprovalRequests.Decision.PENDING);
+    assertThat(calls).hasValue(0);
   }
 
   @Test
@@ -283,7 +327,7 @@ class HomeAssistantApprovalIntegrationTest {
     var adapter = spy(new ZalavaToolApprovalAdapter(approvals));
     var guarded =
         new DefaultProviderToolOperations(
-            id -> Optional.of(provider),
+            catalog,
             adapter,
             List.of(),
             new MemberProviderCapabilityPolicy(),
@@ -324,7 +368,7 @@ class HomeAssistantApprovalIntegrationTest {
     when(access.allowed(anyString(), any())).thenReturn(true);
     var guarded =
         new DefaultProviderToolOperations(
-            ignored -> Optional.of(provider),
+            catalog,
             new ZalavaToolApprovalAdapter(approvals),
             List.of(),
             new MemberProviderCapabilityPolicy(access),

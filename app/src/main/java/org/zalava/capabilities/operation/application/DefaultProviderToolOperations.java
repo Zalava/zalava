@@ -94,7 +94,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
           command.context(),
           arguments,
           "Home Assistant action is too large to review");
-    if (homeAction) requireHomeAction(provider, tool, arguments, command.context());
+    UUID exactGeneration =
+        homeAction ? requireHomeAction(provider, tool, arguments, command.context()) : null;
 
     Optional<Boolean> setting =
         confirmation == null || command.taskReference() != null
@@ -187,12 +188,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
           command,
           homeAction
               ? approvalPort.createExactInvocation(
-                  provider,
-                  tool,
-                  command.context(),
-                  command.argumentsJson(),
-                  null,
-                  providerCatalog.generationOf(provider).orElse(null))
+                  provider, tool, command.context(), command.argumentsJson(), null, exactGeneration)
               : approvalPort.create(
                   provider, tool, command.context(), command.argumentsJson(), null));
     }
@@ -246,7 +242,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
                 command.context(),
                 command.argumentsJson(),
                 command.taskReference(),
-                providerCatalog.generationOf(provider).orElse(null))
+                exactGeneration)
             : approvalPort.create(
                 provider,
                 tool,
@@ -428,9 +424,11 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
     requireMemberAccess(provider, tool, context);
     if (HomeAssistantActionPolicy.applies(provider, tool)) {
       ZalavaProvider current = findProvider(provider.descriptor().providerId());
+      var currentGeneration = providerCatalog.generationOf(current);
       if (!current.descriptor().moduleId().equals(provider.descriptor().moduleId())
           || !current.descriptor().scope().equals(provider.descriptor().scope())
-          || !providerCatalog.generationOf(provider).equals(providerCatalog.generationOf(current)))
+          || currentGeneration.isEmpty()
+          || !providerCatalog.generationOf(provider).equals(currentGeneration))
         throw deniedHome(
             provider, tool, context, arguments, "Home Assistant provider changed before dispatch");
       requireHomeAction(provider, tool, arguments, context);
@@ -500,7 +498,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
     }
   }
 
-  private void requireHomeAction(
+  private UUID requireHomeAction(
       ZalavaProvider provider,
       ZalavaToolDescriptor tool,
       Map<String, Object> arguments,
@@ -514,8 +512,17 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
         throw new ProviderToolOperationException(
             ProviderToolOperationException.Code.UNSUPPORTED,
             "Home Assistant action must be declared side-effecting");
+      UUID generation =
+          providerCatalog
+              .generationOf(provider)
+              .orElseThrow(
+                  () ->
+                      new ProviderToolOperationException(
+                          ProviderToolOperationException.Code.UNSUPPORTED,
+                          "Provider identity is unavailable"));
       conversationActorAuthorization.require(context);
       homeAssistantPolicy.require(arguments);
+      return generation;
     } catch (ProviderToolOperationException denied) {
       observe(
           provider,
@@ -556,6 +563,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
       ZalavaProvider provider,
       InvocationContext context,
       Map<String, Object> arguments) {
+    UUID currentGeneration = providerCatalog.generationOf(provider).orElse(null);
+    if (currentGeneration == null) return false;
     var recorded =
         new ApprovalBinding(
             approval.actorId(),
@@ -573,7 +582,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
             context.attributes().get("accountRole"),
             context.attributes().get("conversationId"),
             arguments,
-            providerCatalog.generationOf(provider).orElse(null));
+            currentGeneration);
     return recorded.matches(invocation);
   }
 
