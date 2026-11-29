@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Supplier;
 import org.zalava.api.InvocationContext;
 import org.zalava.api.ZalavaOperationResult;
@@ -19,6 +20,7 @@ import org.zalava.capabilities.operation.application.port.out.ToolApprovalPort;
 import org.zalava.capabilities.operation.application.port.out.ToolArgumentDecoder;
 import org.zalava.capabilities.operation.application.port.out.ToolInvocationObservation;
 import org.zalava.capabilities.operation.application.port.out.ToolInvocationObserver;
+import org.zalava.capabilities.operation.domain.ApprovalBinding;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 
 public final class DefaultProviderToolOperations implements ProviderToolOperations {
@@ -169,7 +171,10 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
               provider,
               tool,
               arguments,
-              approvedByToolPolicyContext(command.context(), policy.get().requestId())));
+              approvedByToolPolicyContext(
+                  command.context(),
+                  policy.get().requestId(),
+                  homeAction ? provider.descriptor().moduleId() : null)));
     }
 
     if (command.approvalMode() == ApprovalMode.OPERATOR) {
@@ -178,7 +183,11 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
           tool,
           arguments,
           command,
-          approvalPort.create(provider, tool, command.context(), command.argumentsJson(), null));
+          homeAction
+              ? approvalPort.createExactInvocation(
+                  provider, tool, command.context(), command.argumentsJson(), null)
+              : approvalPort.create(
+                  provider, tool, command.context(), command.argumentsJson(), null));
     }
 
     if (command.approvalMode() == ApprovalMode.TASK && setting.isEmpty()) {
@@ -214,8 +223,15 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
         tool,
         arguments,
         command,
-        approvalPort.create(
-            provider, tool, command.context(), command.argumentsJson(), command.taskReference()));
+        homeAction
+            ? approvalPort.createExactInvocation(
+                provider, tool, command.context(), command.argumentsJson(), command.taskReference())
+            : approvalPort.create(
+                provider,
+                tool,
+                command.context(),
+                command.argumentsJson(),
+                command.taskReference()));
   }
 
   private ToolInvocationOutcome pending(
@@ -496,14 +512,23 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
       ZalavaProvider provider,
       InvocationContext context,
       Map<String, Object> arguments) {
-    return approval.actorId().equals(context.actorId())
-        && provider.descriptor().moduleId().equals(approval.attributes().get("approvedModuleId"))
-        && approval.providerScope().equals(provider.descriptor().scope())
-        && Objects.equals(
-            approval.attributes().get("accountRole"), context.attributes().get("accountRole"))
-        && Objects.equals(
-            approval.attributes().get("conversationId"), context.attributes().get("conversationId"))
-        && decoder.decode(approval.argumentsJson()).equals(arguments);
+    var recorded =
+        new ApprovalBinding(
+            approval.actorId(),
+            approval.attributes().get("approvedModuleId"),
+            approval.providerScope(),
+            approval.attributes().get("accountRole"),
+            approval.attributes().get("conversationId"),
+            decoder.decode(approval.argumentsJson()));
+    var invocation =
+        new ApprovalBinding(
+            context.actorId(),
+            provider.descriptor().moduleId(),
+            provider.descriptor().scope(),
+            context.attributes().get("accountRole"),
+            context.attributes().get("conversationId"),
+            arguments);
+    return recorded.matches(invocation);
   }
 
   private static boolean isHomeApproval(ToolApproval approval) {
@@ -577,8 +602,14 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
   }
 
   private static InvocationContext approvedByToolPolicyContext(
-      InvocationContext context, String requestId) {
+      InvocationContext context, String requestId, String homeModuleId) {
     Map<String, String> approved = new LinkedHashMap<>(context.attributes());
+    approved.remove(ToolInvocationObservation.HOME_AUDIT_MODULE);
+    approved.remove(ToolInvocationObservation.HOME_AUDIT_EXECUTION);
+    if (homeModuleId != null) {
+      approved.put(ToolInvocationObservation.HOME_AUDIT_MODULE, homeModuleId);
+      approved.put(ToolInvocationObservation.HOME_AUDIT_EXECUTION, UUID.randomUUID().toString());
+    }
     approved.put("approvalPolicy", "tool");
     approved.put("approvalRequestId", requestId);
     return new InvocationContext(context.actorId(), true, Map.copyOf(approved));

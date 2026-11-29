@@ -10,6 +10,7 @@
 @import org.zalava.modules.development.CandidateEvaluation.Invocation
 @import org.zalava.web.control.application.port.in.InvocationLogQueries.Entry
 @import org.zalava.capabilities.approval.ZalavaToolApprovalRequests.Decision
+@import org.zalava.capabilities.approval.ZalavaToolApprovalRequests.PolicyBinding
 @import org.zalava.modules.catalog.LocalArtifactInstallRequest
 @import org.zalava.modules.catalog.ModuleReleaseInstallRequest
 
@@ -180,19 +181,21 @@
                                 <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                                     <h3 class="h6 mb-0">${policy.toolName()}</h3>
                                     <code class="small">${policy.providerId()}</code>
-                                    @if("home_assistant_execute_action".equals(policy.toolName()) && "zalava-module-home-assistant".equals(policy.attributes().get("approvedModuleId")))
+                                    @if(policy.policyBinding() == PolicyBinding.EXACT_INVOCATION)
                                         <span class="badge text-bg-success">allow this action</span>
-                                    @else
+                                    @elseif(policy.policyBinding() == PolicyBinding.TOOL)
                                         <span class="badge text-bg-success">always allow tool</span>
+                                    @else
+                                        <span class="badge text-bg-secondary">policy scope unavailable</span>
                                     @endif
                                 </div>
                                 <div class="text-body-secondary small">
                                     Actor ${policy.actorId()} · policy request <code>${policy.requestId()}</code>
                                 </div>
                                 <p class="small mt-2 mb-0">${policy.summary().allowToolPolicy()}</p>
-                                @if("home_assistant_execute_action".equals(policy.toolName()) && "zalava-module-home-assistant".equals(policy.attributes().get("approvedModuleId")))
-                                    <p class="small mt-2 mb-1">Approved action details</p>
-                                    <pre class="verification-body home-action-details small mb-0"><code>${policy.summary().argumentsPreview()}</code></pre>
+                                @if(policy.policyBinding() != PolicyBinding.TOOL)
+                                    <p class="small mt-2 mb-1">Original request details</p>
+                                    <pre class="verification-body exact-approval-details small mb-0"><code>${policy.summary().argumentsPreview()}</code></pre>
                                 @endif
                     <div class="text-body-secondary small">
                         Created <code>${policy.createdAt()}</code>
@@ -242,7 +245,7 @@
                     </div>
                 </div>
                 <form class="row g-2 mt-2" hx-post="/zalava/control/permission-policies/${policy.requestId()}/narrow" hx-target="#zalava-control" hx-swap="innerHTML">
-                    @if(!("home_assistant_execute_action".equals(policy.toolName()) && "zalava-module-home-assistant".equals(policy.attributes().get("approvedModuleId"))))
+                    @if(policy.policyBinding() == PolicyBinding.TOOL)
                     <div class="col-12 col-lg-3"><input class="form-control form-control-sm" name="scopeKey" maxlength="100" placeholder="Additional scope key"></div>
                     <div class="col-12 col-lg-3"><input class="form-control form-control-sm" name="scopeValue" maxlength="500" placeholder="Additional scope value"></div>
                     @endif
@@ -308,18 +311,22 @@
                                         Allow
                                     </button>
                                     <span class="visually-hidden">${request.summary().allowOnceDecision()}</span>
+                                    @if(request.policyBinding() != PolicyBinding.UNKNOWN)
                                     <button class="btn btn-sm btn-outline-success"
                                             type="button"
                                             hx-post="/api/zalava/permission-requests/${request.requestId()}/allow-tool"
                                             hx-swap="none"
                                             hx-on::after-request="htmx.ajax('GET', '/zalava/control/workspace', {target:'#zalava-control', swap:'innerHTML'})">
-                                        @if("home_assistant_execute_action".equals(request.toolName()) && "zalava-module-home-assistant".equals(request.attributes().get("approvedModuleId")))
+                                        @if(request.policyBinding() == PolicyBinding.EXACT_INVOCATION)
                                             Always allow this action
-                                        @else
+                                        @elseif(request.policyBinding() == PolicyBinding.TOOL)
                                             Always allow tool
                                         @endif
                                     </button>
                                     <span class="visually-hidden">${request.summary().allowToolPolicy()}</span>
+                                    @else
+                                    <span class="small text-body-secondary">Policy scope unavailable; allow once or deny this request.</span>
+                                    @endif
                                     <button class="btn btn-sm btn-outline-danger"
                                             type="button"
                                             hx-post="/api/zalava/permission-requests/${request.requestId()}/deny"
@@ -339,7 +346,7 @@
                         <div class="row g-3">
                             <div class="col-12 col-lg-6">
                                 <div class="small text-body-secondary mb-1">Arguments preview</div>
-                                <pre class="verification-body ${"home_assistant_execute_action".equals(request.toolName()) && "zalava-module-home-assistant".equals(request.attributes().get("approvedModuleId")) ? "home-action-details" : ""} small mb-0"><code>${request.summary().argumentsPreview()}</code></pre>
+                                <pre class="verification-body exact-approval-details small mb-0"><code>${request.summary().argumentsPreview()}</code></pre>
                             </div>
                             <div class="col-12 col-lg-6">
                                 <div class="small text-body-secondary mb-1">Scope and policy</div>

@@ -17,6 +17,16 @@ public interface ToolApprovalPort {
       String argumentsJson,
       TaskReference taskReference);
 
+  /** Create an approval whose durable policy applies only to this exact invocation. */
+  default ToolApproval createExactInvocation(
+      ZalavaProvider provider,
+      ZalavaToolDescriptor tool,
+      InvocationContext context,
+      String argumentsJson,
+      TaskReference taskReference) {
+    throw new UnsupportedOperationException("Exact-invocation approval unavailable");
+  }
+
   Optional<ToolApproval> consumeDecision(
       TaskReference taskReference, String providerId, String toolName, String argumentsJson);
 

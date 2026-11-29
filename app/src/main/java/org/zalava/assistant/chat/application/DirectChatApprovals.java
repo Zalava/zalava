@@ -47,7 +47,7 @@ public final class DirectChatApprovals {
     try {
       var outcome = operations.allowUnscoped(requestId);
       return outcome.result().success()
-          ? "Permission allowed once; operation completed."
+          ? "Permission allowed once; the provider returned success. External effects were not independently verified."
           : "Permission allowed once, but the operation returned an error. Check the result before retrying.";
     } catch (ProviderToolOperationException failure) {
       if (failure.code() != ProviderToolOperationException.Code.VALIDATION

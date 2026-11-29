@@ -21,6 +21,15 @@ through explicit inbound and outbound ports. Outbound adapters implement those
 ports and contain framework and infrastructure mapping. Dependencies point
 inward, and Spring wiring remains at a composition boundary.
 
+Zalava host code must not depend on a particular external module, provider ID,
+tool name, module-specific data schema, or vendor-specific text. Put integration
+behavior in the owning module and use provider-neutral, versioned contracts at
+the host boundary. The host retains authorization, fresh-state checks and other
+security decisions; module declarations must never grant permissions or bypass
+those decisions. Test generic behavior with unrelated modules and enforce known
+coupling regressions with architecture checks. Module-specific fixtures are
+permitted in tests, not in production host behavior.
+
 When designing or changing a use case, look for pure business rules that belong
 in its domain and keep host-port coordination in focused application components.
 Review long methods and dependency-heavy classes for distinct responsibilities;

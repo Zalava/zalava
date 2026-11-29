@@ -56,6 +56,8 @@ import org.junit.jupiter.api.Timeout;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
+import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
+import org.zalava.capabilities.approval.adapter.out.filesystem.FileSystemApprovalRequestStore;
 import org.zalava.capabilities.discovery.adapter.out.springai.ZalavaToolCallbackNames;
 import org.zalava.identity.accounts.domain.AccountId;
 import org.zalava.identity.accounts.domain.Actor;
@@ -244,7 +246,7 @@ class ReleasedModuleDistributableAcceptanceTest {
         assertThat(JSON.readTree(invalidTime.text()).path("success").booleanValue()).isFalse();
         assertThat(invalidTime.text()).contains("error");
 
-        verifyReleasedHomeAssistantAction(admin, page, postgres);
+        verifyReleasedHomeAssistantAction(admin, page, postgres, workspace);
 
         APIResponse denied =
             invoke(
@@ -370,7 +372,8 @@ class ReleasedModuleDistributableAcceptanceTest {
   }
 
   private void verifyReleasedHomeAssistantAction(
-      BrowserContext admin, Page page, PostgreSQLContainer postgres) throws Exception {
+      BrowserContext admin, Page page, PostgreSQLContainer postgres, Path workspace)
+      throws Exception {
     WireMockServer ha = new WireMockServer(0);
     ha.start();
     try {
@@ -445,9 +448,9 @@ class ReleasedModuleDistributableAcceptanceTest {
       page.navigate(baseUrl + "/zalava/control");
       var policy =
           page.getByText(
-              "Allow this exact Home Assistant action, target and parameters in this conversation until revoked or the provider restarts.");
+              "Allow this exact request in this conversation until revoked or the provider restarts.");
       policy.waitFor();
-      for (int width : List.of(375, 768, 1440)) {
+      for (int width : List.of(390, 768, 1440)) {
         page.setViewportSize(width, 900);
         page.navigate(baseUrl + "/zalava/control");
         policy.waitFor();
@@ -457,7 +460,7 @@ class ReleasedModuleDistributableAcceptanceTest {
         policy.scrollIntoViewIfNeeded();
         assertThat(
                 (Boolean)
-                    page.locator(".home-action-details")
+                    page.locator(".exact-approval-details")
                         .first()
                         .evaluate("el => el.scrollWidth <= el.clientWidth"))
             .as("action details fit the %s px viewport", width)
@@ -466,7 +469,7 @@ class ReleasedModuleDistributableAcceptanceTest {
             new Page.ScreenshotOptions()
                 .setPath(diagnostics.resolve("home-assistant-policy-" + width + ".png")));
       }
-      page.setViewportSize(375, 900);
+      page.setViewportSize(390, 900);
       page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Revoke"))
           .first()
           .focus();
@@ -478,7 +481,132 @@ class ReleasedModuleDistributableAcceptanceTest {
                       .evaluate("el => el === document.activeElement"))
           .as("keyboard can reach the policy expiry control")
           .isTrue();
+      APIResponse broadPending =
+          invoke(
+              admin,
+              page,
+              "shopping-list-household",
+              "add_item",
+              Map.of("name", "Policy review fixture"));
+      assertThat(broadPending.status()).isEqualTo(202);
+      String broadId = JSON.readTree(broadPending.text()).path("requestId").asString();
+      page.navigate(baseUrl + "/zalava/control");
+      var broadCard =
+          page.locator("article.card").filter(new Locator.FilterOptions().setHasText(broadId));
+      PlaywrightAssertions.assertThat(
+              broadCard.getByRole(
+                  AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Always allow tool")))
+          .isVisible();
+      for (int width : List.of(390, 768, 1440)) {
+        page.setViewportSize(width, 900);
+        if (width <= 1024)
+          page.waitForFunction(
+              "() => getComputedStyle(document.querySelector('#zalava-product-navigation')).visibility === 'hidden'");
+        broadCard.scrollIntoViewIfNeeded();
+        page.screenshot(
+            new Page.ScreenshotOptions()
+                .setPath(diagnostics.resolve("generic-broad-policy-" + width + ".png")));
+      }
+      assertThat(
+              post(admin, page, "/api/zalava/permission-requests/" + broadId + "/deny", Map.of())
+                  .status())
+          .isEqualTo(200);
       page.setViewportSize(1280, 720);
+      APIResponse covered = post(admin, page, endpoint, body);
+      assertThat(covered.status()).as("the exact-action grant works before restart").isEqualTo(200);
+      assertThat(JSON.readTree(covered.text()).path("success").booleanValue()).isTrue();
+      ha.verify(2, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      page.navigate(baseUrl + "/modules/zalava-module-home-assistant");
+      page.locator("form[action='/modules/zalava-module-home-assistant/stop'] button").click();
+      startModule(page, "zalava-module-home-assistant");
+      APIResponse afterRestart = post(admin, page, endpoint, body);
+      assertThat(afterRestart.status())
+          .as("a provider restart invalidates the previous exact-action grant")
+          .isEqualTo(202);
+      ha.verify(2, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      String afterRestartId = JSON.readTree(afterRestart.text()).path("requestId").asString();
+      assertThat(afterRestartId).isNotBlank();
+      assertThat(
+              post(
+                      admin,
+                      page,
+                      "/api/zalava/permission-requests/" + afterRestartId + "/allow-tool",
+                      Map.of())
+                  .status())
+          .isEqualTo(200);
+      APIResponse coveredBeforeHostRestart = post(admin, page, endpoint, body);
+      assertThat(coveredBeforeHostRestart.status())
+          .as("the replacement provider's new grant works before host restart")
+          .isEqualTo(200);
+      assertThat(JSON.readTree(coveredBeforeHostRestart.text()).path("success").booleanValue())
+          .isTrue();
+      ha.verify(4, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      stop();
+      String legacyId = UUID.randomUUID().toString();
+      new FileSystemApprovalRequestStore(workspace)
+          .save(
+              new ZalavaToolApprovalRequests.Entry(
+                  legacyId,
+                  Instant.now().toString(),
+                  null,
+                  null,
+                  null,
+                  "legacy-fixture",
+                  "legacy_write",
+                  accountId.toString(),
+                  Map.of("permissionPolicyChannel", "web"),
+                  Map.of(),
+                  List.of(),
+                  true,
+                  JSON.readTree("{}"),
+                  "{}",
+                  null,
+                  ZalavaToolApprovalRequests.Decision.PENDING,
+                  ZalavaToolApprovalRequests.ApprovalScope.ONCE));
+      start(postgres, workspace, "dev");
+      admin.clearCookies();
+      signIn(page, LOGIN, PASSWORD, false);
+      page.navigate(baseUrl + "/zalava/control");
+      var legacyCard =
+          page.locator("article.card").filter(new Locator.FilterOptions().setHasText(legacyId));
+      PlaywrightAssertions.assertThat(legacyCard)
+          .containsText("Policy scope unavailable; allow once or deny this request.");
+      PlaywrightAssertions.assertThat(
+              legacyCard.getByRole(
+                  AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Always allow tool")))
+          .hasCount(0);
+      for (int width : List.of(390, 768, 1440)) {
+        page.setViewportSize(width, 900);
+        if (width <= 1024)
+          page.waitForFunction(
+              "() => getComputedStyle(document.querySelector('#zalava-product-navigation')).visibility === 'hidden'");
+        legacyCard.scrollIntoViewIfNeeded();
+        page.screenshot(
+            new Page.ScreenshotOptions()
+                .setPath(diagnostics.resolve("generic-unknown-policy-" + width + ".png")));
+      }
+      assertThat(
+              post(admin, page, "/api/zalava/permission-requests/" + legacyId + "/deny", Map.of())
+                  .status())
+          .isEqualTo(200);
+      page.setViewportSize(1280, 720);
+      startModule(page, "zalava-module-home-assistant");
+      APIResponse afterHostRestart = post(admin, page, endpoint, body);
+      assertThat(afterHostRestart.status())
+          .as("a host restart invalidates the previous exact-action grant")
+          .isEqualTo(202);
+      ha.verify(4, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      String afterHostRestartId =
+          JSON.readTree(afterHostRestart.text()).path("requestId").asString();
+      assertThat(afterHostRestartId).isNotBlank();
+      assertThat(
+              post(
+                      admin,
+                      page,
+                      "/api/zalava/permission-requests/" + afterHostRestartId + "/deny",
+                      Map.of())
+                  .status())
+          .isEqualTo(200);
       var deniedBody =
           Map.<String, Object>of(
               "actorId",
@@ -496,7 +624,7 @@ class ReleasedModuleDistributableAcceptanceTest {
               "arguments",
               Map.of("domain", "script", "action", "turn_on", "entityId", "script.all"));
       assertThat(post(admin, page, endpoint, deniedBody).status()).isEqualTo(501);
-      ha.verify(1, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      ha.verify(4, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
     } finally {
       ha.stop();
     }
@@ -1156,6 +1284,17 @@ class ReleasedModuleDistributableAcceptanceTest {
                     + shoppingRelease.version()
                     + " installed")
             .waitFor();
+        Release homeAssistantRelease = downloadReleases(Set.of("home-assistant")).getFirst();
+        page.locator("[data-module-developer-options] summary").click();
+        page.locator("input[name=moduleJar]").setInputFiles(homeAssistantRelease.path());
+        page.locator("[data-action=upload-module]").click();
+        page.getByText(
+                "Uploaded "
+                    + homeAssistantRelease.moduleId()
+                    + " "
+                    + homeAssistantRelease.version()
+                    + " installed")
+            .waitFor();
         stop();
         admin.clearCookies();
         start(postgres, workspace, "dev");
@@ -1250,6 +1389,7 @@ class ReleasedModuleDistributableAcceptanceTest {
               new Page.ScreenshotOptions()
                   .setPath(diagnostics.resolve("released-time-member-inline.png")));
         }
+        proveReleasedHomeAssistantChat(page, browser, modelServer, postgres, workspace);
         proveDirectShoppingApprovals(page, modelServer);
         proveChatConfirmationSettings(page, browser, modelServer);
         proveUnifiedPermissions(page, modelServer);
@@ -1277,6 +1417,510 @@ class ReleasedModuleDistributableAcceptanceTest {
     } finally {
       modelServer.stop();
     }
+  }
+
+  private void proveReleasedHomeAssistantChat(
+      Page page,
+      Browser browser,
+      WireMockServer modelServer,
+      PostgreSQLContainer postgres,
+      Path workspace)
+      throws Exception {
+    page.setViewportSize(1440, 900);
+    WireMockServer ha = new WireMockServer(0);
+    ha.start();
+    try {
+      ha.stubFor(
+          get(urlEqualTo("/api/states"))
+              .willReturn(
+                  okJson(
+                      "[{\"entity_id\":\"light.room\",\"state\":\"off\",\"attributes\":{\"friendly_name\":\"Room light\"}},{\"entity_id\":\"light.denied\",\"state\":\"off\",\"attributes\":{\"friendly_name\":\"Other room light\"}}]")));
+      ha.stubFor(
+          get(urlEqualTo("/api/states/light.offline"))
+              .willReturn(okJson("{\"entity_id\":\"light.offline\",\"state\":\"unavailable\"}")));
+      ha.stubFor(
+          get(urlEqualTo("/api/services"))
+              .willReturn(
+                  okJson(
+                      "[{\"domain\":\"light\",\"services\":{\"turn_on\":{\"target\":{},\"fields\":{}},\"turn_off\":{\"target\":{},\"fields\":{}}}}]")));
+      ha.stubFor(
+          get(urlEqualTo("/api/states/light.room"))
+              .willReturn(okJson("{\"entity_id\":\"light.room\",\"state\":\"off\"}")));
+      ha.stubFor(
+          WireMock.post(urlEqualTo("/api/services/light/turn_on"))
+              .withHeader("Authorization", equalTo("Bearer ha-chat-secret"))
+              .withRequestBody(equalToJson("{\"entity_id\":\"light.room\"}"))
+              .willReturn(okJson("[]")));
+      page.navigate(baseUrl + "/modules/zalava-module-home-assistant");
+      page.locator("input[name='configuration.home-assistant.baseUrl']").fill(ha.baseUrl());
+      page.locator("input[name='configuration.home-assistant.tokenRef']").fill("ha-chat-token");
+      page.locator("input[data-secret-replacement='home-assistant.tokenRef']")
+          .fill("ha-chat-secret");
+      page.locator("#configuration button[type=submit]").first().click();
+      startModule(page, "zalava-module-home-assistant");
+
+      String discoveryMarker = "Home Assistant find entities and actions";
+      String entityCallback =
+          ZalavaToolCallbackNames.forTool("home-assistant", "home_assistant_entities");
+      String actionsCallback =
+          ZalavaToolCallbackNames.forTool("home-assistant", "home_assistant_actions");
+      String discoveryCalls =
+          """
+          data: {"id":"ha-discovery","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"ha-entities","type":"function","function":{"name":"%s","arguments":"{}"}},{"index":1,"id":"ha-actions","type":"function","function":{"name":"%s","arguments":"{}"}}]},"finish_reason":null}]}
+
+          data: {"id":"ha-discovery","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+          data: [DONE]
+
+          """
+              .formatted(entityCallback, actionsCallback);
+      modelServer.stubFor(
+          WireMock.post(urlEqualTo("/v1/chat/completions"))
+              .atPriority(-3)
+              .withRequestBody(
+                  matchingJsonPath(
+                      "$.messages[?(@.role == 'user')].content", containing(discoveryMarker)))
+              .willReturn(
+                  aResponse()
+                      .withHeader("Content-Type", "text/event-stream")
+                      .withBody(discoveryCalls)));
+      modelServer.stubFor(
+          WireMock.post(urlEqualTo("/v1/chat/completions"))
+              .atPriority(-4)
+              .withRequestBody(
+                  matchingJsonPath(
+                      "$.messages[?(@.role == 'user')].content", containing(discoveryMarker)))
+              .withRequestBody(matchingJsonPath("$.messages[?(@.role == 'tool')]"))
+              .willReturn(
+                  aResponse()
+                      .withHeader("Content-Type", "text/event-stream")
+                      .withBody(
+                          """
+          data: {"id":"ha-discovered","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{"role":"assistant","content":"Which room light do you mean?"},"finish_reason":null}]}
+
+          data: {"id":"ha-discovered","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+          data: [DONE]
+
+          """)));
+      page.navigate(baseUrl + "/chat");
+      page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
+      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("New conversation"))
+          .click();
+      page.locator("#message").fill(discoveryMarker);
+      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
+          .click();
+      page.getByText("Which room light do you mean?").waitFor();
+      ha.verify(1, getRequestedFor(urlEqualTo("/api/states")));
+      ha.verify(1, getRequestedFor(urlEqualTo("/api/services")));
+      ha.verify(0, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      modelServer.verify(
+          postRequestedFor(urlEqualTo("/v1/chat/completions"))
+              .withRequestBody(containing("light.room"))
+              .withRequestBody(containing("light.denied"))
+              .withRequestBody(containing("turn_on")));
+
+      String marker = "Home Assistant turn on light.room and light.denied";
+      String callback =
+          ZalavaToolCallbackNames.forTool("home-assistant", "home_assistant_execute_action");
+      String arguments =
+          JSON.writeValueAsString(
+              JSON.writeValueAsString(
+                  Map.of("domain", "light", "action", "turn_on", "entityId", "light.room")));
+      String deniedArguments =
+          JSON.writeValueAsString(
+              JSON.writeValueAsString(
+                  Map.of("domain", "light", "action", "turn_on", "entityId", "light.denied")));
+      String offlineArguments =
+          JSON.writeValueAsString(
+              JSON.writeValueAsString(
+                  Map.of("domain", "light", "action", "turn_on", "entityId", "light.offline")));
+      String call =
+          """
+          data: {"id":"ha","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"ha-action","type":"function","function":{"name":"%s","arguments":%s}},{"index":1,"id":"ha-denied","type":"function","function":{"name":"%s","arguments":%s}},{"index":2,"id":"ha-offline","type":"function","function":{"name":"%s","arguments":%s}}]},"finish_reason":null}]}
+
+          data: {"id":"ha","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+          data: [DONE]
+
+          """
+              .formatted(
+                  callback, arguments, callback, deniedArguments, callback, offlineArguments);
+      modelServer.stubFor(
+          WireMock.post(urlEqualTo("/v1/chat/completions"))
+              .atPriority(-1)
+              .withRequestBody(
+                  matchingJsonPath("$.messages[?(@.role == 'user')].content", containing(marker)))
+              .willReturn(
+                  aResponse().withHeader("Content-Type", "text/event-stream").withBody(call)));
+      modelServer.stubFor(
+          WireMock.post(urlEqualTo("/v1/chat/completions"))
+              .atPriority(-2)
+              .withRequestBody(
+                  matchingJsonPath("$.messages[?(@.role == 'user')].content", containing(marker)))
+              .withRequestBody(matchingJsonPath("$.messages[?(@.role == 'tool')]"))
+              .willReturn(
+                  aResponse()
+                      .withHeader("Content-Type", "text/event-stream")
+                      .withBody(
+                          """
+          data: {"id":"ha-result","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{"role":"assistant","content":"The light action awaits your approval."},"finish_reason":null}]}
+
+          data: {"id":"ha-result","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+          data: [DONE]
+
+          """)));
+      page.navigate(baseUrl + "/chat");
+      page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
+      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("New conversation"))
+          .click();
+      page.locator("#message").fill(marker);
+      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
+          .click();
+      page.getByText("The light action awaits your approval.").waitFor();
+      ha.verify(0, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions"))
+          .click();
+      var cards =
+          page.getByRole(
+              AriaRole.REGION, new Page.GetByRoleOptions().setName("Pending permission"));
+      PlaywrightAssertions.assertThat(cards).hasCount(3);
+      var approved = cards.filter(new Locator.FilterOptions().setHasText("light.room"));
+      var denied = cards.filter(new Locator.FilterOptions().setHasText("light.denied"));
+      var offline = cards.filter(new Locator.FilterOptions().setHasText("light.offline"));
+      var tool =
+          page.locator(".message.assistant")
+              .last()
+              .locator(".answer-tool")
+              .filter(new Locator.FilterOptions().setHasText("light.room"));
+      String preview = tool.locator("pre").last().textContent();
+      String requestId =
+          JSON.readTree(preview).path("content").path("approvalRequestId").asString();
+      assertThat(requestId).isNotBlank();
+      try (var outsider = browser.newContext()) {
+        Page outsiderPage = outsider.newPage();
+        signIn(outsiderPage, "released-clock-member", INITIAL_PASSWORD + "-changed", false);
+        outsiderPage.navigate(baseUrl + "/chat");
+        outsiderPage.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
+        String attempt =
+            (String)
+                outsiderPage.evaluate(
+                    """
+                    requestId => new Promise((resolve, reject) => {
+                      const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/ui/chat`);
+                      const timeout = setTimeout(() => { socket.close(); reject(new Error('permission response timed out')); }, 10000);
+                      socket.onmessage = event => {
+                        const message = JSON.parse(event.data);
+                        if (message.type === 'permission.direct') {
+                          if (JSON.stringify(message).includes(requestId)) {
+                            clearTimeout(timeout); socket.close(); reject(new Error('another user request was exposed')); return;
+                          }
+                          socket.send(JSON.stringify({protocol:'zalava.ui/v1', type:'permission.decide', requestId, decision:'allow-once'}));
+                        }
+                        if (message.type === 'failure') {
+                          clearTimeout(timeout); socket.close(); resolve(JSON.stringify(message));
+                        }
+                      };
+                      socket.onerror = () => { clearTimeout(timeout); reject(new Error('permission socket failed')); };
+                    })
+                    """,
+                    requestId);
+        assertThat(attempt).contains("failure");
+      }
+      ha.verify(0, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      PlaywrightAssertions.assertThat(cards).hasCount(3);
+      approved
+          .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Allow once"))
+          .click();
+      page.getByText(
+              "Permission allowed once; the provider returned success. External effects were not independently verified.")
+          .waitFor();
+      ha.verify(1, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      denied
+          .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Deny").setExact(true))
+          .click();
+      page.getByText("Permission denied; operation was not run.").waitFor();
+      ha.verify(1, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      offline
+          .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Allow once"))
+          .click();
+      page.getByText(
+              "Permission allowed once, but the operation returned an error. Check the result before retrying.")
+          .waitFor();
+      ha.verify(1, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      for (int width : new int[] {1440, 768, 390}) {
+        page.setViewportSize(width, 900);
+        if (width <= 1024)
+          page.waitForFunction(
+              "getComputedStyle(document.querySelector('.zalava-navbar .navbar-menu')).visibility==='hidden' && document.querySelector('.zalava-navbar .navbar-menu').getBoundingClientRect().right<=0");
+        page.getByText(
+                "Permission allowed once, but the operation returned an error. Check the result before retrying.")
+            .scrollIntoViewIfNeeded();
+        page.screenshot(
+            new Page.ScreenshotOptions()
+                .setPath(diagnostics.resolve("home-assistant-unavailable-" + width + ".png")));
+      }
+      page.setViewportSize(1440, 900);
+      var answer = page.locator(".message.assistant").last();
+      PlaywrightAssertions.assertThat(answer)
+          .containsText(
+              "the provider returned success; external effects were not independently verified.");
+      PlaywrightAssertions.assertThat(answer).containsText("permission denied or revoked.");
+      PlaywrightAssertions.assertThat(answer).containsText("failed after approval.");
+      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Workspace details"))
+          .click();
+      for (int width : new int[] {1440, 768, 390}) {
+        page.setViewportSize(width, 900);
+        if (width <= 1024)
+          page.waitForFunction(
+              "getComputedStyle(document.querySelector('.zalava-navbar .navbar-menu')).visibility==='hidden' && document.querySelector('.zalava-navbar .navbar-menu').getBoundingClientRect().right<=0");
+        assertThat((Boolean) page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+            .isTrue();
+        page.screenshot(
+            new Page.ScreenshotOptions()
+                .setPath(diagnostics.resolve("home-assistant-chat-outcome-" + width + ".png")));
+      }
+      page.setViewportSize(1440, 900);
+      page.reload();
+      PlaywrightAssertions.assertThat(page.locator(".message.assistant").last())
+          .containsText(
+              "the provider returned success; external effects were not independently verified.");
+      String retainedConversation =
+          page.getByRole(
+                  AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"))
+              .inputValue();
+      stop();
+      start(postgres, workspace, "dev");
+      page.context().clearCookies();
+      signIn(page, LOGIN, PASSWORD, false);
+      page.navigate(baseUrl + "/chat");
+      page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
+      page.getByRole(AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"))
+          .selectOption(retainedConversation);
+      var restored = page.locator(".message.assistant").last();
+      PlaywrightAssertions.assertThat(restored)
+          .containsText(
+              "the provider returned success; external effects were not independently verified.");
+      PlaywrightAssertions.assertThat(restored).containsText("permission denied or revoked.");
+      PlaywrightAssertions.assertThat(restored).containsText("failed after approval.");
+      restored.locator(".answer-execution > summary").click();
+      PlaywrightAssertions.assertThat(restored.locator(".answer-tool > summary").first())
+          .containsText("Timing unavailable");
+      ha.verify(1, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      for (int width : new int[] {1440, 768, 390}) {
+        page.setViewportSize(width, 900);
+        if (width <= 1024)
+          page.waitForFunction(
+              "getComputedStyle(document.querySelector('.zalava-navbar .navbar-menu')).visibility==='hidden' && document.querySelector('.zalava-navbar .navbar-menu').getBoundingClientRect().right<=0");
+        assertThat((Boolean) restored.evaluate("e => e.scrollWidth <= e.clientWidth")).isTrue();
+        page.screenshot(
+            new Page.ScreenshotOptions()
+                .setPath(
+                    diagnostics.resolve("home-assistant-restored-outcomes-" + width + ".png")));
+      }
+      page.setViewportSize(1440, 900);
+      proveStandingHomeActionHistory(page, browser, modelServer, ha, postgres, workspace);
+      startModule(page, "zalava-module-time");
+      startModule(page, "zalava-module-shopping-list");
+    } catch (Throwable failure) {
+      Files.writeString(diagnostics.resolve("home-assistant-chat-failure.html"), page.content());
+      page.screenshot(
+          new Page.ScreenshotOptions()
+              .setPath(diagnostics.resolve("home-assistant-chat-failure.png")));
+      Files.writeString(
+          diagnostics.resolve("home-assistant-chat-model-requests.txt"),
+          modelServer.getAllServeEvents().stream()
+              .map(event -> event.getRequest().getBodyAsString())
+              .toList()
+              .toString());
+      throw failure;
+    } finally {
+      ha.stop();
+    }
+  }
+
+  private void proveStandingHomeActionHistory(
+      Page page,
+      Browser browser,
+      WireMockServer modelServer,
+      WireMockServer ha,
+      PostgreSQLContainer postgres,
+      Path workspace)
+      throws Exception {
+    startModule(page, "zalava-module-home-assistant");
+    String firstMarker = "Home Assistant grant light.room";
+    String repeatMarker = "Home Assistant repeat light.room";
+    String unavailableMarker = "Home Assistant unavailable light.room";
+    String callback =
+        ZalavaToolCallbackNames.forTool("home-assistant", "home_assistant_execute_action");
+    String arguments =
+        JSON.writeValueAsString(
+            JSON.writeValueAsString(
+                Map.of("domain", "light", "action", "turn_on", "entityId", "light.room")));
+    String actionCall =
+        """
+        data: {"id":"ha-standing","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"standing-action","type":"function","function":{"name":"%s","arguments":%s}}]},"finish_reason":null}]}
+
+        data: {"id":"ha-standing","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+        data: [DONE]
+
+        """
+            .formatted(callback, arguments);
+    stubHomeActionTurn(
+        modelServer, firstMarker, -20, actionCall, "The light action needs approval.");
+    stubHomeActionTurn(
+        modelServer,
+        repeatMarker,
+        -22,
+        actionCall,
+        "Home Assistant accepted the action; its physical outcome is not verified.");
+    stubHomeActionTurn(
+        modelServer,
+        unavailableMarker,
+        -24,
+        actionCall,
+        "The target is unavailable; check its state before retrying.");
+    page.navigate(baseUrl + "/chat");
+    page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("New conversation"))
+        .click();
+    page.locator("#message").fill(firstMarker);
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
+        .click();
+    page.getByText("The light action needs approval.").waitFor();
+    String conversation =
+        page.getByRole(
+                AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"))
+            .inputValue();
+    var firstTool = page.locator(".message.assistant").last().locator(".answer-tool").first();
+    String requestId =
+        JSON.readTree(firstTool.locator("pre").last().textContent())
+            .path("content")
+            .path("approvalRequestId")
+            .asString();
+    assertThat(requestId).isNotBlank();
+    APIResponse grant =
+        post(
+            page.context(),
+            page,
+            "/api/zalava/permission-requests/" + requestId + "/allow-tool",
+            Map.of());
+    assertThat(grant.status()).isEqualTo(200);
+    assertThat(JSON.readTree(grant.text()).path("success").booleanValue()).isTrue();
+    ha.verify(2, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+    page.navigate(baseUrl + "/chat");
+    page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
+    page.getByRole(AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"))
+        .selectOption(conversation);
+    page.locator("#message").fill(repeatMarker);
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
+        .click();
+    page.getByText("Home Assistant accepted the action; its physical outcome is not verified.")
+        .waitFor();
+    ha.verify(3, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+    modelServer.verify(
+        postRequestedFor(urlEqualTo("/v1/chat/completions"))
+            .withRequestBody(containing(repeatMarker))
+            .withRequestBody(containing("physicalOutcomeVerified")));
+    var liveAnswer = page.locator(".message.assistant").last();
+    liveAnswer.locator(".answer-execution > summary").click();
+    PlaywrightAssertions.assertThat(liveAnswer.locator(".answer-tool > summary")).hasCount(1);
+    ha.stubFor(
+        get(urlEqualTo("/api/states/light.room"))
+            .atPriority(1)
+            .willReturn(okJson("{\"entity_id\":\"light.room\",\"state\":\"unavailable\"}")));
+    page.locator("#message").fill(unavailableMarker);
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
+        .click();
+    page.getByText("The target is unavailable; check its state before retrying.").waitFor();
+    ha.verify(3, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+    modelServer.verify(
+        postRequestedFor(urlEqualTo("/v1/chat/completions"))
+            .withRequestBody(containing(unavailableMarker))
+            .withRequestBody(containing("Target entity is unavailable")));
+
+    stop();
+    start(postgres, workspace, "dev");
+    page.context().clearCookies();
+    signIn(page, LOGIN, PASSWORD, false);
+    page.navigate(baseUrl + "/chat");
+    page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
+    page.getByRole(AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"))
+        .selectOption(conversation);
+    var restored =
+        page.locator(".message.assistant")
+            .filter(
+                new Locator.FilterOptions()
+                    .setHasText(
+                        "Home Assistant accepted the action; its physical outcome is not verified."));
+    PlaywrightAssertions.assertThat(restored)
+        .containsText(
+            "the provider returned success; external effects were not independently verified.");
+    restored.locator(".answer-execution > summary").click();
+    PlaywrightAssertions.assertThat(restored.locator(".answer-tool > summary")).hasCount(1);
+    restored.locator(".answer-tool > summary").first().click();
+    PlaywrightAssertions.assertThat(restored).containsText("Other parameters omitted");
+    var uncertain = page.locator(".message.assistant").last();
+    PlaywrightAssertions.assertThat(uncertain).containsText("action outcome is unavailable.");
+    uncertain.locator(".answer-execution > summary").click();
+    uncertain.locator(".answer-tool > summary").first().click();
+    PlaywrightAssertions.assertThat(uncertain)
+        .containsText("The action outcome could not be verified. Check its state before retrying.");
+    ha.verify(3, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+    try (var outsider = browser.newContext()) {
+      Page outsiderPage = outsider.newPage();
+      signIn(outsiderPage, "released-clock-member", INITIAL_PASSWORD + "-changed", false);
+      assertThat(outsider.request().get(baseUrl + "/chat/" + conversation + "/evidence").status())
+          .isEqualTo(404);
+    }
+    for (int width : new int[] {1440, 768, 390}) {
+      page.setViewportSize(width, 900);
+      if (width <= 1024)
+        page.waitForFunction(
+            "getComputedStyle(document.querySelector('.zalava-navbar .navbar-menu')).visibility==='hidden' && document.querySelector('.zalava-navbar .navbar-menu').getBoundingClientRect().right<=0");
+      assertThat((Boolean) restored.evaluate("e => e.scrollWidth <= e.clientWidth")).isTrue();
+      restored.locator(".answer-tool").first().scrollIntoViewIfNeeded();
+      page.screenshot(
+          new Page.ScreenshotOptions()
+              .setPath(diagnostics.resolve("home-assistant-standing-history-" + width + ".png")));
+      uncertain.locator(".answer-tool").first().scrollIntoViewIfNeeded();
+      assertThat((Boolean) uncertain.evaluate("e => e.scrollWidth <= e.clientWidth")).isTrue();
+      page.screenshot(
+          new Page.ScreenshotOptions()
+              .setPath(diagnostics.resolve("home-assistant-standing-unknown-" + width + ".png")));
+    }
+    page.setViewportSize(1440, 900);
+  }
+
+  private void stubHomeActionTurn(
+      WireMockServer modelServer, String marker, int priority, String actionCall, String reply) {
+    modelServer.stubFor(
+        WireMock.post(urlEqualTo("/v1/chat/completions"))
+            .atPriority(priority)
+            .withRequestBody(
+                matchingJsonPath("$.messages[?(@.role == 'user')].content", containing(marker)))
+            .willReturn(
+                aResponse().withHeader("Content-Type", "text/event-stream").withBody(actionCall)));
+    String completed =
+        """
+        data: {"id":"ha-standing-result","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{"role":"assistant","content":%s},"finish_reason":null}]}
+
+        data: {"id":"ha-standing-result","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+        data: [DONE]
+
+        """
+            .formatted(JSON.writeValueAsString(reply));
+    modelServer.stubFor(
+        WireMock.post(urlEqualTo("/v1/chat/completions"))
+            .atPriority(priority - 1)
+            .withRequestBody(
+                matchingJsonPath("$.messages[?(@.role == 'user')].content", containing(marker)))
+            .withRequestBody(matchingJsonPath("$.messages[?(@.role == 'tool')]"))
+            .willReturn(
+                aResponse().withHeader("Content-Type", "text/event-stream").withBody(completed)));
   }
 
   private void proveDirectShoppingApprovals(Page page, WireMockServer modelServer)
@@ -1367,7 +2011,9 @@ class ReleasedModuleDistributableAcceptanceTest {
     var bread = cards.filter(new Locator.FilterOptions().setHasText("Released denied bread"));
     milk.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Allow once")).focus();
     page.keyboard().press("Enter");
-    page.getByText("Permission allowed once; operation completed.").waitFor();
+    page.getByText(
+            "Permission allowed once; the provider returned success. External effects were not independently verified.")
+        .waitFor();
     PlaywrightAssertions.assertThat(cards).hasCount(1);
     bread
         .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Deny").setExact(true))
@@ -1375,7 +2021,9 @@ class ReleasedModuleDistributableAcceptanceTest {
     page.getByText("Permission denied; operation was not run.").waitFor();
     PlaywrightAssertions.assertThat(cards).hasCount(0);
     PlaywrightAssertions.assertThat(answer.locator(".approval-outcome")).hasCount(2);
-    PlaywrightAssertions.assertThat(answer).containsText("completed after approval.");
+    PlaywrightAssertions.assertThat(answer)
+        .containsText(
+            "the provider returned success; external effects were not independently verified.");
     PlaywrightAssertions.assertThat(answer).containsText("permission denied or revoked.");
     page.reload();
     PlaywrightAssertions.assertThat(
