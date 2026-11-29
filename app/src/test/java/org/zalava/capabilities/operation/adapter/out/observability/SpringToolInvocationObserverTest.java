@@ -15,6 +15,32 @@ import org.zalava.platform.observability.application.port.out.OperationalMetrics
 
 class SpringToolInvocationObserverTest {
   @Test
+  void auditEventUsesHostIssuedExecutionIdInsteadOfCallerAttributes() {
+    var events = mock(ApplicationEventPublisher.class);
+    var observer = new SpringToolInvocationObserver(events, mock(OperationalMetrics.class));
+    observer.observe(
+        new ToolInvocationObservation(
+            "fixture",
+            "write",
+            "actor",
+            Map.of("zalavaAuditHomeExecutionId", "forged"),
+            true,
+            "zalava_backed",
+            List.of(),
+            true,
+            true,
+            null,
+            null,
+            null,
+            1,
+            Map.of(),
+            new ToolInvocationObservation.ApprovalProvenance("fixture-module", "host-issued")));
+    var event = ArgumentCaptor.forClass(ZalavaToolInvocationAuditEvent.class);
+    verify(events).publishEvent(event.capture());
+    assertThat(event.getValue().executionId()).isEqualTo("host-issued");
+  }
+
+  @Test
   void boundsInputAndRedactsNestedCredentialsAndConfiguredSecrets() {
     var events = mock(ApplicationEventPublisher.class);
     var metrics = mock(OperationalMetrics.class);

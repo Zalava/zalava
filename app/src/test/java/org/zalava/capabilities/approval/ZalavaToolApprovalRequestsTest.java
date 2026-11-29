@@ -35,6 +35,65 @@ class ZalavaToolApprovalRequestsTest {
   }
 
   @Test
+  void generationIsHostSuppliedPersistedAndPartOfPendingRequestIdentity() throws Exception {
+    var provider = provider("fixture-module");
+    var tool = new ZalavaToolDescriptor("write", "Write", true);
+    var context =
+        new InvocationContext(
+            "actor", false, Map.of("providerGeneration", UUID.randomUUID().toString()));
+    var arguments = JSON.createObjectNode().put("target", "one");
+    var generation = UUID.randomUUID();
+    var entry =
+        requests.create(
+            provider,
+            tool,
+            context,
+            arguments,
+            null,
+            ZalavaToolApprovalRequests.PolicyBinding.EXACT_INVOCATION,
+            generation);
+    assertThat(
+            requests
+                .create(
+                    provider,
+                    tool,
+                    context,
+                    arguments,
+                    null,
+                    ZalavaToolApprovalRequests.PolicyBinding.EXACT_INVOCATION,
+                    generation)
+                .requestId())
+        .isEqualTo(entry.requestId());
+    assertThat(
+            requests
+                .create(
+                    provider,
+                    tool,
+                    context,
+                    arguments,
+                    null,
+                    ZalavaToolApprovalRequests.PolicyBinding.EXACT_INVOCATION,
+                    UUID.randomUUID())
+                .requestId())
+        .isNotEqualTo(entry.requestId());
+    requests.allowUnscopedTool(entry.requestId());
+    requests.recordExecutionOutcome(entry.requestId(), true);
+    var reopened = new ZalavaToolApprovalRequests(new FileSystemApprovalRequestStore(workspace));
+    assertThat(reopened.get(entry.requestId()).providerGeneration()).isEqualTo(generation);
+    reopened.revokeToolPolicy(entry.requestId());
+    assertThat(reopened.get(entry.requestId()).providerGeneration()).isEqualTo(generation);
+
+    Path file = workspace.resolve("approval-requests").resolve(entry.requestId() + ".json");
+    ObjectNode legacy = (ObjectNode) JSON.readTree(file.toFile());
+    legacy.remove("providerGeneration");
+    ((ObjectNode) legacy.get("attributes")).put("providerGeneration", generation.toString());
+    Files.writeString(file, JSON.writeValueAsString(legacy));
+    var legacyReloaded =
+        new ZalavaToolApprovalRequests(new FileSystemApprovalRequestStore(workspace));
+    assertThat(legacyReloaded.get(entry.requestId()).providerGeneration()).isNull();
+  }
+
+  @Test
   void policyPresentationUsesHostBindingRatherThanCallerAttributes() {
     var provider = provider("fixture-module");
     var tool = new ZalavaToolDescriptor("write", "Write", true);

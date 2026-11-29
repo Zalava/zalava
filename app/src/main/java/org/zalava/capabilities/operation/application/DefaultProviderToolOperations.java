@@ -20,7 +20,6 @@ import org.zalava.capabilities.operation.application.port.out.ToolApprovalPort;
 import org.zalava.capabilities.operation.application.port.out.ToolArgumentDecoder;
 import org.zalava.capabilities.operation.application.port.out.ToolInvocationObservation;
 import org.zalava.capabilities.operation.application.port.out.ToolInvocationObserver;
-import org.zalava.capabilities.operation.domain.ApprovalBinding;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 
 public final class DefaultProviderToolOperations implements ProviderToolOperations {
@@ -33,6 +32,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
   private final ChatToolConfirmation confirmation;
   private final HomeAssistantActionPolicy homeAssistantPolicy;
   private final ConversationActorAuthorization conversationActorAuthorization;
+  private final ExactApprovalBindingMatcher exactApprovalBindingMatcher;
 
   public DefaultProviderToolOperations(
       ProviderCatalog providerCatalog,
@@ -74,6 +74,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
     this.conversationActorAuthorization =
         accounts == null ? null : new ConversationActorAuthorization(accounts);
     this.decoder = Objects.requireNonNull(decoder);
+    this.exactApprovalBindingMatcher =
+        new ExactApprovalBindingMatcher(providerCatalog, this.decoder);
     this.providerCatalog = providerCatalog;
     this.approvalPort = approvalPort;
     this.observers = List.copyOf(observers);
@@ -94,7 +96,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
           command.context(),
           arguments,
           "Home Assistant action is too large to review");
-    if (homeAction) requireHomeAction(provider, tool, arguments, command.context());
+    UUID exactGeneration =
+        homeAction ? requireHomeAction(provider, tool, arguments, command.context()) : null;
 
     Optional<Boolean> setting =
         confirmation == null || command.taskReference() != null
@@ -129,7 +132,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
       if (decision.isPresent()) {
         ToolApproval approval = decision.get();
         if ((homeAction || isHomeApproval(approval))
-            && !matchesHomeApproval(approval, provider, command.context(), arguments)) {
+            && !exactApprovalBindingMatcher.matches(
+                approval, provider, command.context(), arguments)) {
           throw deniedHome(
               provider,
               tool,
@@ -166,7 +170,9 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
                     command.context(), provider, tool, command.argumentsJson())
                 : approvalPort.findAllowedToolPolicy(command.context(), provider, tool);
     if (homeAction) {
-      policy = policy.filter(p -> matchesHomeApproval(p, provider, command.context(), arguments));
+      policy =
+          policy.filter(
+              p -> exactApprovalBindingMatcher.matches(p, provider, command.context(), arguments));
     }
     if (policy.isPresent()) {
       return ToolInvocationOutcome.executed(
@@ -174,10 +180,9 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
               provider,
               tool,
               arguments,
-              approvedByToolPolicyContext(
-                  command.context(),
-                  policy.get().requestId(),
-                  homeAction ? provider.descriptor().moduleId() : null)));
+              approvedByToolPolicyContext(command.context(), policy.get().requestId()),
+              new ToolInvocationObservation.ApprovalProvenance(
+                  provider.descriptor().moduleId(), UUID.randomUUID().toString())));
     }
 
     if (command.approvalMode() == ApprovalMode.OPERATOR) {
@@ -188,7 +193,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
           command,
           homeAction
               ? approvalPort.createExactInvocation(
-                  provider, tool, command.context(), command.argumentsJson(), null)
+                  provider, tool, command.context(), command.argumentsJson(), null, exactGeneration)
               : approvalPort.create(
                   provider, tool, command.context(), command.argumentsJson(), null));
     }
@@ -213,6 +218,15 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
                       command.providerId(),
                       command.toolName(),
                       command.argumentsJson());
+      if (homeAction)
+        decision =
+            decision.filter(
+                approval ->
+                    approval.providerGeneration() == null
+                        || providerCatalog
+                            .generationOf(provider)
+                            .filter(approval.providerGeneration()::equals)
+                            .isPresent());
       if (decision.isPresent()) {
         ToolApproval approval = decision.get();
         if (approval.decision() == ToolApproval.Decision.DENIED)
@@ -228,7 +242,12 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
         command,
         homeAction
             ? approvalPort.createExactInvocation(
-                provider, tool, command.context(), command.argumentsJson(), command.taskReference())
+                provider,
+                tool,
+                command.context(),
+                command.argumentsJson(),
+                command.taskReference(),
+                exactGeneration)
             : approvalPort.create(
                 provider,
                 tool,
@@ -285,7 +304,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
     if (approval.argumentsJson().length() > 1000 && isHomeApproval(approval))
       throw deniedHome(
           provider, tool, context, arguments, "Home Assistant action is too large to review");
-    if (!matchesHomeApproval(approval, provider, context, arguments))
+    if (!exactApprovalBindingMatcher.matches(approval, provider, context, arguments))
       throw deniedHome(
           provider,
           tool,
@@ -308,7 +327,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
     ZalavaOperationResult result;
     try {
       if ((HomeAssistantActionPolicy.applies(provider, tool) || isHomeApproval(approval))
-          && !matchesHomeApproval(approval, provider, context, arguments)) {
+          && !exactApprovalBindingMatcher.matches(approval, provider, context, arguments)) {
         throw deniedHome(
             provider,
             tool,
@@ -398,11 +417,23 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
       ZalavaToolDescriptor tool,
       Map<String, Object> arguments,
       InvocationContext context) {
+    return execute(provider, tool, arguments, context, null);
+  }
+
+  private ZalavaOperationResult execute(
+      ZalavaProvider provider,
+      ZalavaToolDescriptor tool,
+      Map<String, Object> arguments,
+      InvocationContext context,
+      ToolInvocationObservation.ApprovalProvenance provenance) {
     requireMemberAccess(provider, tool, context);
     if (HomeAssistantActionPolicy.applies(provider, tool)) {
       ZalavaProvider current = findProvider(provider.descriptor().providerId());
+      var currentGeneration = providerCatalog.generationOf(current);
       if (!current.descriptor().moduleId().equals(provider.descriptor().moduleId())
-          || !current.descriptor().scope().equals(provider.descriptor().scope()))
+          || !current.descriptor().scope().equals(provider.descriptor().scope())
+          || currentGeneration.isEmpty()
+          || !providerCatalog.generationOf(provider).equals(currentGeneration))
         throw deniedHome(
             provider, tool, context, arguments, "Home Assistant provider changed before dispatch");
       requireHomeAction(provider, tool, arguments, context);
@@ -424,7 +455,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
           null,
           result,
           startedAt,
-          arguments);
+          arguments,
+          provenance);
       return result;
     } catch (UnsupportedOperationException ex) {
       observe(
@@ -436,7 +468,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
           ex.getMessage(),
           null,
           startedAt,
-          arguments);
+          arguments,
+          provenance);
       throw new ProviderToolOperationException(
           ProviderToolOperationException.Code.UNSUPPORTED, ex.getMessage(), ex);
     } catch (IllegalArgumentException ex) {
@@ -449,18 +482,28 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
           ex.getMessage(),
           null,
           startedAt,
-          arguments);
+          arguments,
+          provenance);
       throw new ProviderToolOperationException(
           ProviderToolOperationException.Code.VALIDATION, ex.getMessage(), ex);
     } catch (RuntimeException ex) {
       observe(
-          provider, tool, context, false, "execution", ex.getMessage(), null, startedAt, arguments);
+          provider,
+          tool,
+          context,
+          false,
+          "execution",
+          ex.getMessage(),
+          null,
+          startedAt,
+          arguments,
+          provenance);
       throw new ProviderToolOperationException(
           ProviderToolOperationException.Code.EXECUTION, "Zalava operation failed", ex);
     }
   }
 
-  private void requireHomeAction(
+  private UUID requireHomeAction(
       ZalavaProvider provider,
       ZalavaToolDescriptor tool,
       Map<String, Object> arguments,
@@ -474,8 +517,17 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
         throw new ProviderToolOperationException(
             ProviderToolOperationException.Code.UNSUPPORTED,
             "Home Assistant action must be declared side-effecting");
+      UUID generation =
+          providerCatalog
+              .generationOf(provider)
+              .orElseThrow(
+                  () ->
+                      new ProviderToolOperationException(
+                          ProviderToolOperationException.Code.UNSUPPORTED,
+                          "Provider identity is unavailable"));
       conversationActorAuthorization.require(context);
       homeAssistantPolicy.require(arguments);
+      return generation;
     } catch (ProviderToolOperationException denied) {
       observe(
           provider,
@@ -509,30 +561,6 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
         arguments);
     return new ProviderToolOperationException(
         ProviderToolOperationException.Code.UNSUPPORTED, message);
-  }
-
-  private boolean matchesHomeApproval(
-      ToolApproval approval,
-      ZalavaProvider provider,
-      InvocationContext context,
-      Map<String, Object> arguments) {
-    var recorded =
-        new ApprovalBinding(
-            approval.actorId(),
-            approval.attributes().get("approvedModuleId"),
-            approval.providerScope(),
-            approval.attributes().get("accountRole"),
-            approval.attributes().get("conversationId"),
-            decoder.decode(approval.argumentsJson()));
-    var invocation =
-        new ApprovalBinding(
-            context.actorId(),
-            provider.descriptor().moduleId(),
-            provider.descriptor().scope(),
-            context.attributes().get("accountRole"),
-            context.attributes().get("conversationId"),
-            arguments);
-    return recorded.matches(invocation);
   }
 
   private static boolean isHomeApproval(ToolApproval approval) {
@@ -581,6 +609,30 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
       ZalavaOperationResult result,
       long startedAt,
       Map<String, Object> arguments) {
+    observe(
+        provider,
+        tool,
+        context,
+        success,
+        errorType,
+        errorMessage,
+        result,
+        startedAt,
+        arguments,
+        null);
+  }
+
+  private void observe(
+      ZalavaProvider provider,
+      ZalavaToolDescriptor tool,
+      InvocationContext context,
+      boolean success,
+      String errorType,
+      String errorMessage,
+      ZalavaOperationResult result,
+      long startedAt,
+      Map<String, Object> arguments,
+      ToolInvocationObservation.ApprovalProvenance provenance) {
     ToolInvocationObservation observation =
         new ToolInvocationObservation(
             provider.descriptor().providerId(),
@@ -596,7 +648,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
             errorMessage,
             result,
             (System.nanoTime() - startedAt) / 1_000_000,
-            arguments);
+            arguments,
+            provenance);
     observers.forEach(observer -> observer.observe(observation));
   }
 
@@ -606,14 +659,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
   }
 
   private static InvocationContext approvedByToolPolicyContext(
-      InvocationContext context, String requestId, String homeModuleId) {
+      InvocationContext context, String requestId) {
     Map<String, String> approved = new LinkedHashMap<>(context.attributes());
-    approved.remove(ToolInvocationObservation.HOME_AUDIT_MODULE);
-    approved.remove(ToolInvocationObservation.HOME_AUDIT_EXECUTION);
-    if (homeModuleId != null) {
-      approved.put(ToolInvocationObservation.HOME_AUDIT_MODULE, homeModuleId);
-      approved.put(ToolInvocationObservation.HOME_AUDIT_EXECUTION, UUID.randomUUID().toString());
-    }
     approved.put("approvalPolicy", "tool");
     approved.put("approvalRequestId", requestId);
     return new InvocationContext(context.actorId(), true, Map.copyOf(approved));

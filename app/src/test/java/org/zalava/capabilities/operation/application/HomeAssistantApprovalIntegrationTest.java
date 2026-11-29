@@ -14,7 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.zalava.api.InvocationContext;
 import org.zalava.api.ProviderCapabilities;
@@ -27,6 +29,7 @@ import org.zalava.capabilities.operation.adapter.out.approval.ZalavaToolApproval
 import org.zalava.capabilities.operation.adapter.out.json.JacksonToolArgumentDecoder;
 import org.zalava.capabilities.operation.application.port.in.MemberToolAccess;
 import org.zalava.capabilities.operation.application.port.in.ProviderToolOperations;
+import org.zalava.capabilities.operation.application.port.out.ProviderCatalog;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.Account;
 import org.zalava.identity.accounts.domain.AccountId;
@@ -80,9 +83,22 @@ class HomeAssistantApprovalIntegrationTest {
           return ZalavaOperationResult.success(Map.of("accepted", true));
         }
       };
+  private final UUID hostGeneration = UUID.randomUUID();
+  private final ProviderCatalog catalog =
+      new ProviderCatalog() {
+        @Override
+        public Optional<ZalavaProvider> findProvider(String id) {
+          return Optional.of(provider);
+        }
+
+        @Override
+        public Optional<UUID> generationOf(ZalavaProvider value) {
+          return value == provider ? Optional.of(hostGeneration) : Optional.empty();
+        }
+      };
   private final DefaultProviderToolOperations operations =
       new DefaultProviderToolOperations(
-          id -> Optional.of(provider),
+          catalog,
           new ZalavaToolApprovalAdapter(approvals),
           List.of(),
           new MemberProviderCapabilityPolicy(),
@@ -118,6 +134,133 @@ class HomeAssistantApprovalIntegrationTest {
             + "}}",
         actor,
         null);
+  }
+
+  @Test
+  void providerWithoutHostIssuedGenerationCannotRequestOrExecuteAnAction() {
+    account(true);
+    var unowned =
+        new DefaultProviderToolOperations(
+            id -> Optional.of(provider),
+            new ZalavaToolApprovalAdapter(approvals),
+            List.of(),
+            new MemberProviderCapabilityPolicy(),
+            new JacksonToolArgumentDecoder(),
+            null,
+            accounts);
+    assertThatThrownBy(() -> unowned.invoke(command("light.room", 10)))
+        .hasMessageContaining("identity is unavailable");
+    assertThat(approvals.recentEntries()).isEmpty();
+    var legacy =
+        new ZalavaToolApprovalAdapter(approvals)
+            .createExactInvocation(
+                provider,
+                provider.listTools().getFirst(),
+                actor,
+                command("light.room", 10).argumentsJson(),
+                null);
+    assertThat(legacy.providerGeneration()).isNull();
+    assertThatThrownBy(() -> unowned.allowUnscoped(legacy.requestId()))
+        .hasMessageContaining("no longer matches");
+    assertThat(approvals.get(legacy.requestId()).decision())
+        .isEqualTo(ZalavaToolApprovalRequests.Decision.PENDING);
+    assertThat(calls).hasValue(0);
+  }
+
+  @Test
+  void replacementBetweenGrantLookupAndDispatchCannotReuseTheOldProvider() {
+    account(true);
+    var replacement =
+        new ZalavaProvider() {
+          public ProviderDescriptor descriptor() {
+            return provider.descriptor();
+          }
+
+          public ProviderCapabilities capabilities() {
+            return provider.capabilities();
+          }
+
+          public List<ZalavaToolDescriptor> listTools() {
+            return provider.listTools();
+          }
+
+          public ZalavaOperationResult callTool(
+              String name, Map<String, Object> args, InvocationContext ctx) {
+            return provider.callTool(name, args, ctx);
+          }
+        };
+    var current = new AtomicReference<ZalavaProvider>(provider);
+    var oldGeneration = UUID.randomUUID();
+    var newGeneration = UUID.randomUUID();
+    var armed = new AtomicBoolean(false);
+    var lookups = new AtomicInteger();
+    var catalog =
+        new ProviderCatalog() {
+          @Override
+          public Optional<ZalavaProvider> findProvider(String id) {
+            if (armed.get() && lookups.incrementAndGet() == 2) current.set(replacement);
+            return Optional.of(current.get());
+          }
+
+          @Override
+          public Optional<UUID> generationOf(ZalavaProvider value) {
+            if (value != current.get()) return Optional.empty();
+            return Optional.of(value == provider ? oldGeneration : newGeneration);
+          }
+        };
+    var service =
+        new DefaultProviderToolOperations(
+            catalog,
+            new ZalavaToolApprovalAdapter(approvals),
+            List.of(),
+            new MemberProviderCapabilityPolicy(),
+            new JacksonToolArgumentDecoder(),
+            null,
+            accounts);
+    var request = service.invoke(command("light.room", 10)).approval();
+    service.allowUnscopedTool(request.requestId());
+    assertThat(calls).hasValue(1);
+    armed.set(true);
+    assertThatThrownBy(() -> service.invoke(command("light.room", 10)))
+        .hasMessageContaining("provider changed");
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  void hostGenerationChangeInvalidatesAnExactRequestEvenWithUnchangedProviderScope() {
+    account(true);
+    var generation = new AtomicReference<>(UUID.randomUUID());
+    var catalog =
+        new ProviderCatalog() {
+          @Override
+          public Optional<ZalavaProvider> findProvider(String id) {
+            return Optional.of(provider);
+          }
+
+          @Override
+          public Optional<UUID> generationOf(ZalavaProvider value) {
+            return Optional.of(generation.get());
+          }
+        };
+    var service =
+        new DefaultProviderToolOperations(
+            catalog,
+            new ZalavaToolApprovalAdapter(approvals),
+            List.of(),
+            new MemberProviderCapabilityPolicy(),
+            new JacksonToolArgumentDecoder(),
+            null,
+            accounts);
+    var first = service.invoke(command("light.room", 10)).approval();
+    assertThat(approvals.get(first.requestId()).providerGeneration()).isEqualTo(generation.get());
+    generation.set(UUID.randomUUID());
+    assertThatThrownBy(() -> service.allowUnscoped(first.requestId()))
+        .hasMessageContaining("no longer matches");
+    assertThat(calls).hasValue(0);
+    var replacement = service.invoke(command("light.room", 10)).approval();
+    assertThat(replacement.requestId()).isNotEqualTo(first.requestId());
+    service.allowUnscoped(replacement.requestId());
+    assertThat(calls).hasValue(1);
   }
 
   @Test
@@ -184,7 +327,7 @@ class HomeAssistantApprovalIntegrationTest {
     var adapter = spy(new ZalavaToolApprovalAdapter(approvals));
     var guarded =
         new DefaultProviderToolOperations(
-            id -> Optional.of(provider),
+            catalog,
             adapter,
             List.of(),
             new MemberProviderCapabilityPolicy(),
@@ -225,7 +368,7 @@ class HomeAssistantApprovalIntegrationTest {
     when(access.allowed(anyString(), any())).thenReturn(true);
     var guarded =
         new DefaultProviderToolOperations(
-            ignored -> Optional.of(provider),
+            catalog,
             new ZalavaToolApprovalAdapter(approvals),
             List.of(),
             new MemberProviderCapabilityPolicy(access),

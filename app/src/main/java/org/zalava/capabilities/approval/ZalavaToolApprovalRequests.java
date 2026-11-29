@@ -87,7 +87,20 @@ public class ZalavaToolApprovalRequests {
       JsonNode arguments,
       TaskReference taskReference,
       PolicyBinding binding) {
+    return create(provider, tool, context, arguments, taskReference, binding, null);
+  }
+
+  public synchronized Entry create(
+      ZalavaProvider provider,
+      ZalavaToolDescriptor tool,
+      InvocationContext context,
+      JsonNode arguments,
+      TaskReference taskReference,
+      PolicyBinding binding,
+      UUID providerGeneration) {
     Objects.requireNonNull(binding);
+    if (providerGeneration != null && binding != PolicyBinding.EXACT_INVOCATION)
+      throw new IllegalArgumentException("Provider generation requires an exact approval");
     String argumentsJson = json(arguments);
     if (binding == PolicyBinding.EXACT_INVOCATION
         && argumentsJson.length() > RequestSummary.MAX_ARGUMENTS_PREVIEW) {
@@ -106,6 +119,7 @@ public class ZalavaToolApprovalRequests {
                     entry.attributes().get("accountRole"), context.attributes().get("accountRole")))
         .filter(entry -> channel(entry.attributes()).equals(channel(context.attributes())))
         .filter(entry -> entry.policyBinding() == binding)
+        .filter(entry -> Objects.equals(entry.providerGeneration(), providerGeneration))
         .filter(entry -> sameDirectChatRun(entry, context))
         .filter(entry -> entry.decision() == Decision.PENDING)
         .filter(
@@ -123,7 +137,16 @@ public class ZalavaToolApprovalRequests {
                         argumentsJson))
         .findFirst()
         .orElseGet(
-            () -> add(provider, tool, context, arguments, argumentsJson, taskReference, binding));
+            () ->
+                add(
+                    provider,
+                    tool,
+                    context,
+                    arguments,
+                    argumentsJson,
+                    taskReference,
+                    binding,
+                    providerGeneration));
   }
 
   public static final String EXECUTION_OUTCOME = "approvalExecutionOutcome";
@@ -557,7 +580,8 @@ public class ZalavaToolApprovalRequests {
       JsonNode arguments,
       String argumentsJson,
       TaskReference taskReference,
-      PolicyBinding binding) {
+      PolicyBinding binding,
+      UUID providerGeneration) {
     Map<String, String> attributes = new LinkedHashMap<>(context.attributes());
     attributes.remove(POLICY_BINDING);
     attributes.put(POLICY_CHANNEL_ID, channel(context.attributes()));
@@ -591,7 +615,8 @@ public class ZalavaToolApprovalRequests {
                 binding),
             Decision.PENDING,
             ApprovalScope.ONCE,
-            binding);
+            binding,
+            providerGeneration);
     entries.addFirst(entry);
     persist(entry);
     while (entries.size() > MAX_ENTRIES) {
@@ -708,7 +733,8 @@ public class ZalavaToolApprovalRequests {
       RequestSummary summary,
       Decision decision,
       ApprovalScope approvalScope,
-      PolicyBinding policyBinding) {
+      PolicyBinding policyBinding,
+      UUID providerGeneration) {
     public Entry {
       attributes = attributes == null ? Map.of() : Map.copyOf(attributes);
       scope = scope == null ? Map.of() : Map.copyOf(scope);
@@ -720,6 +746,47 @@ public class ZalavaToolApprovalRequests {
               ? RequestSummary.from(
                   providerId, toolName, actorId, scope, policyTags, sideEffecting, argumentsJson)
               : summary;
+    }
+
+    public Entry(
+        String requestId,
+        String createdAt,
+        String decidedAt,
+        String consumedAt,
+        String taskReference,
+        String providerId,
+        String toolName,
+        String actorId,
+        Map<String, String> attributes,
+        Map<String, String> scope,
+        List<String> policyTags,
+        boolean sideEffecting,
+        JsonNode arguments,
+        String argumentsJson,
+        RequestSummary summary,
+        Decision decision,
+        ApprovalScope approvalScope,
+        PolicyBinding policyBinding) {
+      this(
+          requestId,
+          createdAt,
+          decidedAt,
+          consumedAt,
+          taskReference,
+          providerId,
+          toolName,
+          actorId,
+          attributes,
+          scope,
+          policyTags,
+          sideEffecting,
+          arguments,
+          argumentsJson,
+          summary,
+          decision,
+          approvalScope,
+          policyBinding,
+          null);
     }
 
     public Entry(
@@ -845,7 +912,8 @@ public class ZalavaToolApprovalRequests {
           summary,
           decision,
           approvalScope,
-          policyBinding);
+          policyBinding,
+          providerGeneration);
     }
 
     Entry withConsumed(String consumedAt) {
@@ -867,7 +935,8 @@ public class ZalavaToolApprovalRequests {
           summary,
           decision,
           approvalScope,
-          policyBinding);
+          policyBinding,
+          providerGeneration);
     }
 
     Entry withPolicy(Map<String, String> scope, Map<String, String> attributes, String decidedAt) {
@@ -889,7 +958,8 @@ public class ZalavaToolApprovalRequests {
           summary,
           decision,
           approvalScope,
-          policyBinding);
+          policyBinding,
+          providerGeneration);
     }
   }
 

@@ -5,9 +5,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class ApprovalBindingTest {
+  @Test
+  void recordedGenerationMustMatchWhileLegacyBindingsRemainCompatible() {
+    var generation = UUID.randomUUID();
+    var recorded =
+        new ApprovalBinding("actor", "module", Map.of(), "MEMBER", "chat", Map.of(), generation);
+    var same =
+        new ApprovalBinding("actor", "module", Map.of(), "MEMBER", "chat", Map.of(), generation);
+    var replaced =
+        new ApprovalBinding(
+            "actor", "module", Map.of(), "MEMBER", "chat", Map.of(), UUID.randomUUID());
+    var unavailable = new ApprovalBinding("actor", "module", Map.of(), "MEMBER", "chat", Map.of());
+    assertThat(recorded.matches(same)).isTrue();
+    assertThat(recorded.matches(replaced)).isFalse();
+    assertThat(recorded.matches(unavailable)).isFalse();
+    assertThat(unavailable.matches(same)).isTrue();
+  }
+
   @Test
   void matchesOnlyTheSameActorModuleScopeRoleConversationAndArguments() {
     var args = new LinkedHashMap<String, Object>();
