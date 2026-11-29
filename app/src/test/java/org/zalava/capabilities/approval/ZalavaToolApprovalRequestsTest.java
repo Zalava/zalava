@@ -3,6 +3,7 @@ package org.zalava.capabilities.approval;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
@@ -19,6 +20,7 @@ import org.zalava.api.ZalavaToolDescriptor;
 import org.zalava.capabilities.approval.adapter.out.filesystem.FileSystemApprovalRequestStore;
 import org.zalava.identity.channels.application.InvocationChannelContext;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 class ZalavaToolApprovalRequestsTest {
 
@@ -70,6 +72,25 @@ class ZalavaToolApprovalRequestsTest {
     var reopened = new ZalavaToolApprovalRequests(new FileSystemApprovalRequestStore(workspace));
     assertThat(reopened.get(exact.requestId()).policyBinding())
         .isEqualTo(ZalavaToolApprovalRequests.PolicyBinding.EXACT_INVOCATION);
+  }
+
+  @Test
+  void legacyAttributesCannotSpoofTheHostPolicyBinding() throws Exception {
+    var entry =
+        requests.create(
+            provider("fixture-module"),
+            new ZalavaToolDescriptor("write", "Write", true),
+            new InvocationContext("actor", false, Map.of()),
+            JSON.createObjectNode());
+    Path file = workspace.resolve("approval-requests").resolve(entry.requestId() + ".json");
+    ObjectNode legacy = (ObjectNode) JSON.readTree(file.toFile());
+    legacy.remove("policyBinding");
+    ((ObjectNode) legacy.get("attributes")).put("zalavaApprovalPolicyBinding", "EXACT_INVOCATION");
+    Files.writeString(file, JSON.writeValueAsString(legacy));
+
+    var reopened = new ZalavaToolApprovalRequests(new FileSystemApprovalRequestStore(workspace));
+    assertThat(reopened.get(entry.requestId()).policyBinding())
+        .isEqualTo(ZalavaToolApprovalRequests.PolicyBinding.UNKNOWN);
   }
 
   @Test

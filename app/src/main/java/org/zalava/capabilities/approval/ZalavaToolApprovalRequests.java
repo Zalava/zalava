@@ -557,7 +557,6 @@ public class ZalavaToolApprovalRequests {
       PolicyBinding binding) {
     Map<String, String> attributes = new LinkedHashMap<>(context.attributes());
     attributes.remove(POLICY_BINDING);
-    attributes.put(POLICY_BINDING, binding.name());
     attributes.put(POLICY_CHANNEL_ID, channel(context.attributes()));
     attributes.put(POLICY_MODULE_ID, provider.descriptor().moduleId());
     Entry entry =
@@ -588,7 +587,8 @@ public class ZalavaToolApprovalRequests {
                 attributes.get(POLICY_CHANNEL_ID),
                 binding),
             Decision.PENDING,
-            ApprovalScope.ONCE);
+            ApprovalScope.ONCE,
+            binding);
     entries.addFirst(entry);
     persist(entry);
     while (entries.size() > MAX_ENTRIES) {
@@ -704,12 +704,14 @@ public class ZalavaToolApprovalRequests {
       String argumentsJson,
       RequestSummary summary,
       Decision decision,
-      ApprovalScope approvalScope) {
+      ApprovalScope approvalScope,
+      PolicyBinding policyBinding) {
     public Entry {
       attributes = attributes == null ? Map.of() : Map.copyOf(attributes);
       scope = scope == null ? Map.of() : Map.copyOf(scope);
       policyTags = policyTags == null ? List.of() : List.copyOf(policyTags);
       approvalScope = approvalScope == null ? ApprovalScope.ONCE : approvalScope;
+      policyBinding = policyBinding == null ? PolicyBinding.UNKNOWN : policyBinding;
       summary =
           summary == null
               ? RequestSummary.from(
@@ -717,12 +719,43 @@ public class ZalavaToolApprovalRequests {
               : summary;
     }
 
-    public PolicyBinding policyBinding() {
-      try {
-        return PolicyBinding.valueOf(attributes.getOrDefault(POLICY_BINDING, "UNKNOWN"));
-      } catch (IllegalArgumentException invalid) {
-        return PolicyBinding.UNKNOWN;
-      }
+    public Entry(
+        String requestId,
+        String createdAt,
+        String decidedAt,
+        String consumedAt,
+        String taskReference,
+        String providerId,
+        String toolName,
+        String actorId,
+        Map<String, String> attributes,
+        Map<String, String> scope,
+        List<String> policyTags,
+        boolean sideEffecting,
+        JsonNode arguments,
+        String argumentsJson,
+        RequestSummary summary,
+        Decision decision,
+        ApprovalScope approvalScope) {
+      this(
+          requestId,
+          createdAt,
+          decidedAt,
+          consumedAt,
+          taskReference,
+          providerId,
+          toolName,
+          actorId,
+          attributes,
+          scope,
+          policyTags,
+          sideEffecting,
+          arguments,
+          argumentsJson,
+          summary,
+          decision,
+          approvalScope,
+          PolicyBinding.UNKNOWN);
     }
 
     boolean hasTaskReference(TaskReference reference) {
@@ -800,7 +833,8 @@ public class ZalavaToolApprovalRequests {
           argumentsJson,
           summary,
           decision,
-          approvalScope);
+          approvalScope,
+          policyBinding);
     }
 
     Entry withConsumed(String consumedAt) {
@@ -821,7 +855,8 @@ public class ZalavaToolApprovalRequests {
           argumentsJson,
           summary,
           decision,
-          approvalScope);
+          approvalScope,
+          policyBinding);
     }
 
     Entry withPolicy(Map<String, String> scope, Map<String, String> attributes, String decidedAt) {
@@ -842,7 +877,8 @@ public class ZalavaToolApprovalRequests {
           argumentsJson,
           summary,
           decision,
-          approvalScope);
+          approvalScope,
+          policyBinding);
     }
   }
 
