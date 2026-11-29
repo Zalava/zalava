@@ -20,7 +20,6 @@ import org.zalava.capabilities.operation.application.port.out.ToolApprovalPort;
 import org.zalava.capabilities.operation.application.port.out.ToolArgumentDecoder;
 import org.zalava.capabilities.operation.application.port.out.ToolInvocationObservation;
 import org.zalava.capabilities.operation.application.port.out.ToolInvocationObserver;
-import org.zalava.capabilities.operation.domain.ApprovalBinding;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 
 public final class DefaultProviderToolOperations implements ProviderToolOperations {
@@ -33,6 +32,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
   private final ChatToolConfirmation confirmation;
   private final HomeAssistantActionPolicy homeAssistantPolicy;
   private final ConversationActorAuthorization conversationActorAuthorization;
+  private final ExactApprovalBindingMatcher exactApprovalBindingMatcher;
 
   public DefaultProviderToolOperations(
       ProviderCatalog providerCatalog,
@@ -74,6 +74,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
     this.conversationActorAuthorization =
         accounts == null ? null : new ConversationActorAuthorization(accounts);
     this.decoder = Objects.requireNonNull(decoder);
+    this.exactApprovalBindingMatcher =
+        new ExactApprovalBindingMatcher(providerCatalog, this.decoder);
     this.providerCatalog = providerCatalog;
     this.approvalPort = approvalPort;
     this.observers = List.copyOf(observers);
@@ -130,7 +132,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
       if (decision.isPresent()) {
         ToolApproval approval = decision.get();
         if ((homeAction || isHomeApproval(approval))
-            && !matchesHomeApproval(approval, provider, command.context(), arguments)) {
+            && !exactApprovalBindingMatcher.matches(
+                approval, provider, command.context(), arguments)) {
           throw deniedHome(
               provider,
               tool,
@@ -167,7 +170,9 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
                     command.context(), provider, tool, command.argumentsJson())
                 : approvalPort.findAllowedToolPolicy(command.context(), provider, tool);
     if (homeAction) {
-      policy = policy.filter(p -> matchesHomeApproval(p, provider, command.context(), arguments));
+      policy =
+          policy.filter(
+              p -> exactApprovalBindingMatcher.matches(p, provider, command.context(), arguments));
     }
     if (policy.isPresent()) {
       return ToolInvocationOutcome.executed(
@@ -299,7 +304,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
     if (approval.argumentsJson().length() > 1000 && isHomeApproval(approval))
       throw deniedHome(
           provider, tool, context, arguments, "Home Assistant action is too large to review");
-    if (!matchesHomeApproval(approval, provider, context, arguments))
+    if (!exactApprovalBindingMatcher.matches(approval, provider, context, arguments))
       throw deniedHome(
           provider,
           tool,
@@ -322,7 +327,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
     ZalavaOperationResult result;
     try {
       if ((HomeAssistantActionPolicy.applies(provider, tool) || isHomeApproval(approval))
-          && !matchesHomeApproval(approval, provider, context, arguments)) {
+          && !exactApprovalBindingMatcher.matches(approval, provider, context, arguments)) {
         throw deniedHome(
             provider,
             tool,
@@ -556,34 +561,6 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
         arguments);
     return new ProviderToolOperationException(
         ProviderToolOperationException.Code.UNSUPPORTED, message);
-  }
-
-  private boolean matchesHomeApproval(
-      ToolApproval approval,
-      ZalavaProvider provider,
-      InvocationContext context,
-      Map<String, Object> arguments) {
-    UUID currentGeneration = providerCatalog.generationOf(provider).orElse(null);
-    if (currentGeneration == null) return false;
-    var recorded =
-        new ApprovalBinding(
-            approval.actorId(),
-            approval.attributes().get("approvedModuleId"),
-            approval.providerScope(),
-            approval.attributes().get("accountRole"),
-            approval.attributes().get("conversationId"),
-            decoder.decode(approval.argumentsJson()),
-            approval.providerGeneration());
-    var invocation =
-        new ApprovalBinding(
-            context.actorId(),
-            provider.descriptor().moduleId(),
-            provider.descriptor().scope(),
-            context.attributes().get("accountRole"),
-            context.attributes().get("conversationId"),
-            arguments,
-            currentGeneration);
-    return recorded.matches(invocation);
   }
 
   private static boolean isHomeApproval(ToolApproval approval) {
