@@ -424,6 +424,7 @@ public class ZalavaToolApprovalRequests {
     return entries.stream()
         .filter(entry -> entry.decision() == Decision.ALLOWED)
         .filter(entry -> entry.approvalScope() == ApprovalScope.TOOL)
+        .filter(Entry::mayMatchToolWidePolicy)
         .filter(entry -> entry.actorId().equals(actorId))
         .filter(entry -> entry.providerId().equals(providerId))
         .filter(entry -> entry.toolName().equals(toolName))
@@ -435,6 +436,7 @@ public class ZalavaToolApprovalRequests {
       InvocationContext context, ZalavaProvider provider, ZalavaToolDescriptor tool) {
     String channel = channel(context.attributes());
     return entries.stream()
+        .filter(Entry::mayMatchToolWidePolicy)
         .filter(entry -> entry.matchesPolicy(context.actorId(), provider, tool, channel))
         .max(
             Comparator.comparingInt(Entry::policySpecificity)
@@ -453,6 +455,7 @@ public class ZalavaToolApprovalRequests {
       JsonNode arguments) {
     String channel = channel(context.attributes());
     return entries.stream()
+        .filter(Entry::mayMatchExactPolicy)
         .filter(entry -> entry.matchesPolicy(context.actorId(), provider, tool, channel))
         .filter(entry -> entry.arguments().equals(arguments))
         .filter(entry -> entry.scope().equals(provider.descriptor().scope()))
@@ -756,6 +759,14 @@ public class ZalavaToolApprovalRequests {
           decision,
           approvalScope,
           PolicyBinding.UNKNOWN);
+    }
+
+    boolean mayMatchToolWidePolicy() {
+      return policyBinding() != PolicyBinding.EXACT_INVOCATION;
+    }
+
+    boolean mayMatchExactPolicy() {
+      return policyBinding() != PolicyBinding.TOOL;
     }
 
     boolean hasTaskReference(TaskReference reference) {

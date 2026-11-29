@@ -113,6 +113,64 @@ class ZalavaToolApprovalRequestsTest {
     assertThat(requests.recentEntries()).isEmpty();
   }
 
+  @Test
+  void exactAndToolWideLookupsCannotSubstituteForEachOther() {
+    var provider = provider("fixture-module", Map.of("tenant", "one"));
+    var tool = new ZalavaToolDescriptor("write", "Write", true);
+    var context =
+        new InvocationContext(
+            "actor",
+            false,
+            Map.of(
+                "permissionPolicyChannel",
+                "web",
+                "accountRole",
+                "MEMBER",
+                "conversationId",
+                "chat"));
+    var args = JSON.createObjectNode().put("target", "one");
+    var exact =
+        requests.create(
+            provider,
+            tool,
+            context,
+            args,
+            null,
+            ZalavaToolApprovalRequests.PolicyBinding.EXACT_INVOCATION);
+    requests.allowUnscopedTool(exact.requestId());
+    assertThat(requests.findAllowedToolPolicy(context, provider, tool)).isEmpty();
+    assertThat(
+            requests.findAllowedToolPolicy(
+                "actor", "test-provider", "write", provider.descriptor().scope()))
+        .isEmpty();
+    assertThat(requests.findAllowedToolPolicy(context, provider, tool, args)).isPresent();
+    assertThat(
+            requests.findAllowedToolPolicy(
+                context, provider, tool, JSON.createObjectNode().put("target", "two")))
+        .isEmpty();
+    requests.revokeToolPolicy(exact.requestId());
+    assertThat(requests.findAllowedToolPolicy(context, provider, tool, args)).isEmpty();
+
+    var broad =
+        requests.create(
+            provider, tool, context, args, null, ZalavaToolApprovalRequests.PolicyBinding.TOOL);
+    requests.allowUnscopedTool(broad.requestId());
+    assertThat(requests.findAllowedToolPolicy(context, provider, tool)).isPresent();
+    assertThat(requests.findAllowedToolPolicy(context, provider, tool, args)).isEmpty();
+  }
+
+  @Test
+  void legacyUnclassifiedPolicyRetainsItsPreviousLookupBehavior() {
+    var provider = provider("fixture-module");
+    var tool = new ZalavaToolDescriptor("write", "Write", true);
+    var context = new InvocationContext("actor", false, Map.of("permissionPolicyChannel", "web"));
+    var args = JSON.createObjectNode().put("target", "one");
+    var legacy = requests.create(provider, tool, context, args);
+    requests.allowUnscopedTool(legacy.requestId());
+    assertThat(requests.findAllowedToolPolicy(context, provider, tool)).isPresent();
+    assertThat(requests.findAllowedToolPolicy(context, provider, tool, args)).isPresent();
+  }
+
   private String addPending(String provider, String tool, String actor) {
     var entry =
         new ZalavaToolApprovalRequests.Entry(
