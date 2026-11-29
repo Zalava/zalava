@@ -2,6 +2,7 @@ package org.zalava.capabilities.operation.application.port.out;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import org.zalava.api.InvocationContext;
 import org.zalava.api.ZalavaProvider;
 import org.zalava.api.ZalavaToolDescriptor;
@@ -25,6 +26,19 @@ public interface ToolApprovalPort {
       String argumentsJson,
       TaskReference taskReference) {
     throw new UnsupportedOperationException("Exact-invocation approval unavailable");
+  }
+
+  /** The generation is supplied by the host catalog, never by invocation attributes. */
+  default ToolApproval createExactInvocation(
+      ZalavaProvider provider,
+      ZalavaToolDescriptor tool,
+      InvocationContext context,
+      String argumentsJson,
+      TaskReference taskReference,
+      UUID providerGeneration) {
+    if (providerGeneration != null)
+      throw new UnsupportedOperationException("Provider-generation binding unavailable");
+    return createExactInvocation(provider, tool, context, argumentsJson, taskReference);
   }
 
   Optional<ToolApproval> consumeDecision(

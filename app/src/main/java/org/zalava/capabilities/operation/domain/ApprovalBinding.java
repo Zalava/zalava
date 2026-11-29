@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 /** The actor, provider and exact invocation to which an approval is bound. */
 public record ApprovalBinding(
@@ -12,7 +13,18 @@ public record ApprovalBinding(
     Map<String, String> providerScope,
     String role,
     String conversationId,
-    Map<String, Object> arguments) {
+    Map<String, Object> arguments,
+    UUID providerGeneration) {
+  public ApprovalBinding(
+      String actorId,
+      String moduleId,
+      Map<String, String> providerScope,
+      String role,
+      String conversationId,
+      Map<String, Object> arguments) {
+    this(actorId, moduleId, providerScope, role, conversationId, arguments, null);
+  }
+
   public ApprovalBinding {
     providerScope = Collections.unmodifiableMap(new LinkedHashMap<>(providerScope));
     arguments = Collections.unmodifiableMap(new LinkedHashMap<>(arguments));
@@ -27,6 +39,7 @@ public record ApprovalBinding(
         && providerScope.equals(invocation.providerScope)
         && Objects.equals(role, invocation.role)
         && Objects.equals(conversationId, invocation.conversationId)
-        && arguments.equals(invocation.arguments);
+        && arguments.equals(invocation.arguments)
+        && (providerGeneration == null || providerGeneration.equals(invocation.providerGeneration));
   }
 }

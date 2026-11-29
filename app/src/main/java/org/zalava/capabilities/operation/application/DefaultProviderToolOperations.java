@@ -187,7 +187,12 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
           command,
           homeAction
               ? approvalPort.createExactInvocation(
-                  provider, tool, command.context(), command.argumentsJson(), null)
+                  provider,
+                  tool,
+                  command.context(),
+                  command.argumentsJson(),
+                  null,
+                  providerCatalog.generationOf(provider).orElse(null))
               : approvalPort.create(
                   provider, tool, command.context(), command.argumentsJson(), null));
     }
@@ -212,6 +217,15 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
                       command.providerId(),
                       command.toolName(),
                       command.argumentsJson());
+      if (homeAction)
+        decision =
+            decision.filter(
+                approval ->
+                    approval.providerGeneration() == null
+                        || providerCatalog
+                            .generationOf(provider)
+                            .filter(approval.providerGeneration()::equals)
+                            .isPresent());
       if (decision.isPresent()) {
         ToolApproval approval = decision.get();
         if (approval.decision() == ToolApproval.Decision.DENIED)
@@ -227,7 +241,12 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
         command,
         homeAction
             ? approvalPort.createExactInvocation(
-                provider, tool, command.context(), command.argumentsJson(), command.taskReference())
+                provider,
+                tool,
+                command.context(),
+                command.argumentsJson(),
+                command.taskReference(),
+                providerCatalog.generationOf(provider).orElse(null))
             : approvalPort.create(
                 provider,
                 tool,
@@ -410,7 +429,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
     if (HomeAssistantActionPolicy.applies(provider, tool)) {
       ZalavaProvider current = findProvider(provider.descriptor().providerId());
       if (!current.descriptor().moduleId().equals(provider.descriptor().moduleId())
-          || !current.descriptor().scope().equals(provider.descriptor().scope()))
+          || !current.descriptor().scope().equals(provider.descriptor().scope())
+          || !providerCatalog.generationOf(provider).equals(providerCatalog.generationOf(current)))
         throw deniedHome(
             provider, tool, context, arguments, "Home Assistant provider changed before dispatch");
       requireHomeAction(provider, tool, arguments, context);
@@ -543,7 +563,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
             approval.providerScope(),
             approval.attributes().get("accountRole"),
             approval.attributes().get("conversationId"),
-            decoder.decode(approval.argumentsJson()));
+            decoder.decode(approval.argumentsJson()),
+            approval.providerGeneration());
     var invocation =
         new ApprovalBinding(
             context.actorId(),
@@ -551,7 +572,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
             provider.descriptor().scope(),
             context.attributes().get("accountRole"),
             context.attributes().get("conversationId"),
-            arguments);
+            arguments,
+            providerCatalog.generationOf(provider).orElse(null));
     return recorded.matches(invocation);
   }
 
