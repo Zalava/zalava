@@ -11,6 +11,7 @@ import com.tngtech.archunit.lang.ArchRule;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.stereotype.Controller;
@@ -21,6 +22,33 @@ import org.zalava.architecture.fixture.domain.SpringCoupledDomainFixture;
 
 @AnalyzeClasses(packages = "org.zalava", importOptions = ImportOption.DoNotIncludeTests.class)
 class PortsAndAdaptersArchitectureTest {
+  @Test
+  void knownLegacyModuleCouplingCannotSpreadAcrossTheHost() throws Exception {
+    var knownCoupling =
+        Map.of(
+            "assistant/chat/adapter/out/filesystem/FileSystemStandingHomeActionEvidenceStore.java",
+                18L,
+            "assistant/chat/adapter/out/observability/HomeActionConversationEvidence.java", 11L,
+            "assistant/chat/adapter/out/observability/StandingHomeActionObserver.java", 11L,
+            "assistant/chat/application/port/out/StandingHomeActionEvidenceStore.java", 4L,
+            "capabilities/operation/adapter/out/runtime/ZalavaRuntimeProviderCatalog.java", 1L,
+            "capabilities/operation/application/DefaultProviderToolOperations.java", 36L,
+            "capabilities/operation/application/HomeAssistantActionPolicy.java", 6L);
+    var forbidden =
+        Pattern.compile(
+            "home[ _-]?assistant|home[ _-]?action|shopping[ _-]?list", Pattern.CASE_INSENSITIVE);
+    var root = Path.of("src/main/java/org/zalava");
+    try (var files = Files.walk(root)) {
+      for (var file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
+        String relative = root.relativize(file).toString().replace('\\', '/');
+        long count = forbidden.matcher(Files.readString(file)).results().count();
+        assertThat(count)
+            .as("Known external-module coupling must not increase in %s", relative)
+            .isLessThanOrEqualTo(knownCoupling.getOrDefault(relative, 0L));
+      }
+    }
+  }
+
   @Test
   void genericChatMustNotHardCodeKnownExternalModules() throws Exception {
     var forbidden =
