@@ -2,13 +2,9 @@ package org.zalava.capabilities.operation.application;
 
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
-import org.zalava.api.InvocationContext;
 import org.zalava.api.ZalavaProvider;
 import org.zalava.api.ZalavaToolDescriptor;
 import org.zalava.capabilities.operation.application.port.in.ProviderToolOperationException;
-import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
-import org.zalava.identity.accounts.domain.AccountId;
 
 /** Host-owned boundary for dynamic Home Assistant side effects. */
 final class HomeAssistantActionPolicy {
@@ -32,29 +28,13 @@ final class HomeAssistantActionPolicy {
                   "media_stop"));
   private static final Set<String> TARGET_KEYS =
       Set.of("entity_id", "area_id", "device_id", "floor_id", "label_id", "target");
-  private final AccountLifecycle accounts;
-
-  HomeAssistantActionPolicy(AccountLifecycle accounts) {
-    this.accounts = accounts;
-  }
 
   static boolean applies(ZalavaProvider provider, ZalavaToolDescriptor tool) {
     return "zalava-module-home-assistant".equals(provider.descriptor().moduleId())
         && "home_assistant_execute_action".equals(tool.name());
   }
 
-  void require(InvocationContext context, Map<String, Object> args) {
-    if (context.attributes().getOrDefault("permissionPolicyChannel", "").isBlank()
-        || context.attributes().getOrDefault("conversationId", "").isBlank()) deny();
-    try {
-      var account =
-          accounts.findById(new AccountId(UUID.fromString(context.actorId()))).orElseThrow();
-      if (!account.enabled()
-          || account.passwordChangeRequired()
-          || !account.role().name().equals(context.attributes().get("accountRole"))) deny();
-    } catch (RuntimeException invalid) {
-      deny();
-    }
+  void require(Map<String, Object> args) {
     if (!Set.of("domain", "action", "entityId", "serviceData", "returnResponse")
         .containsAll(args.keySet())) deny();
     Object domain = args.get("domain"), action = args.get("action"), target = args.get("entityId");

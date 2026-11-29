@@ -32,6 +32,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
   private final MemberProviderCapabilityPolicy memberCapabilities;
   private final ChatToolConfirmation confirmation;
   private final HomeAssistantActionPolicy homeAssistantPolicy;
+  private final ConversationActorAuthorization conversationActorAuthorization;
 
   public DefaultProviderToolOperations(
       ProviderCatalog providerCatalog,
@@ -69,7 +70,9 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
       ChatToolConfirmation confirmation,
       AccountLifecycle accounts) {
     this.confirmation = confirmation;
-    this.homeAssistantPolicy = accounts == null ? null : new HomeAssistantActionPolicy(accounts);
+    this.homeAssistantPolicy = accounts == null ? null : new HomeAssistantActionPolicy();
+    this.conversationActorAuthorization =
+        accounts == null ? null : new ConversationActorAuthorization(accounts);
     this.decoder = Objects.requireNonNull(decoder);
     this.providerCatalog = providerCatalog;
     this.approvalPort = approvalPort;
@@ -471,7 +474,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
         throw new ProviderToolOperationException(
             ProviderToolOperationException.Code.UNSUPPORTED,
             "Home Assistant action must be declared side-effecting");
-      homeAssistantPolicy.require(context, arguments);
+      conversationActorAuthorization.require(context);
+      homeAssistantPolicy.require(arguments);
     } catch (ProviderToolOperationException denied) {
       observe(
           provider,

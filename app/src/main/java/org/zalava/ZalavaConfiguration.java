@@ -571,7 +571,7 @@ public class ZalavaConfiguration {
             # Zalava provider tool grounding
 
             Installed Zalava provider tools are the source of truth for provider-managed
-            state such as shopping lists, files, jobs, and module-owned data.
+            state such as files, jobs, and module-owned data.
             For requests that read or change provider-managed state, use an
             applicable direct provider callback when it is available. Otherwise use
             searchZalavaProviderTools, loadZalavaProviderTool when schema details are
