@@ -35,8 +35,8 @@ public final class StandingHomeActionObserver implements ToolInvocationObserver 
                 || !Set.of("execution", "validation", "unsupported")
                     .contains(observation.errorType())))
         || !"tool".equals(observation.attributes().get("approvalPolicy"))
-        || !"zalava-module-home-assistant"
-            .equals(observation.attributes().get(ToolInvocationObservation.HOME_AUDIT_MODULE))
+        || observation.approvalProvenance() == null
+        || !"zalava-module-home-assistant".equals(observation.approvalProvenance().moduleId())
         || !"web".equals(observation.attributes().get("permissionPolicyChannel"))) return;
     try {
       Actor actor = new Actor(new AccountId(UUID.fromString(observation.actorId())));
@@ -55,7 +55,7 @@ public final class StandingHomeActionObserver implements ToolInvocationObserver 
               Instant.now().toString(),
               conversation,
               runId,
-              observation.attributes().get(ToolInvocationObservation.HOME_AUDIT_EXECUTION),
+              observation.approvalProvenance().executionId(),
               domainValue,
               actionValue,
               entityValue,

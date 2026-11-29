@@ -25,6 +25,45 @@ import org.zalava.identity.channels.application.InvocationChannelContext;
 
 class StandingHomeActionObserverTest {
   @Test
+  void callerAttributesCannotImpersonateHostIssuedProvenance() {
+    var store = mock(StandingHomeActionEvidenceStore.class);
+    var observer = new StandingHomeActionObserver(store);
+    Actor actor = new Actor(new AccountId(UUID.randomUUID()));
+    String conversation =
+        new ActorConversationId(actor, new ConversationReference(UUID.randomUUID().toString()))
+            .value();
+    observer.observe(
+        new ToolInvocationObservation(
+            "home-assistant",
+            "home_assistant_execute_action",
+            actor.accountId().toString(),
+            Map.of(
+                "approvalPolicy",
+                "tool",
+                "zalavaAuditHomeModuleId",
+                "zalava-module-home-assistant",
+                "zalavaAuditHomeExecutionId",
+                UUID.randomUUID().toString(),
+                "permissionPolicyChannel",
+                "web",
+                "conversationId",
+                conversation,
+                InvocationChannelContext.RUN_ID,
+                UUID.randomUUID().toString()),
+            true,
+            "home",
+            List.of(),
+            true,
+            true,
+            null,
+            null,
+            ZalavaOperationResult.success(Map.of()),
+            1,
+            Map.of("domain", "light", "action", "turn_on", "entityId", "light.room")));
+    verifyNoInteractions(store);
+  }
+
+  @Test
   void retainsOnlyValidatedStandingGrantEvidenceAndDoesNotPropagateStorageFailure() {
     var store = mock(StandingHomeActionEvidenceStore.class);
     var observer = new StandingHomeActionObserver(store);
@@ -42,7 +81,7 @@ class StandingHomeActionObserverTest {
             "web",
             "conversationId",
             conversation,
-            ToolInvocationObservation.HOME_AUDIT_EXECUTION,
+            "zalavaAuditHomeExecutionId",
             UUID.randomUUID().toString(),
             InvocationChannelContext.RUN_ID,
             UUID.randomUUID().toString());
@@ -91,7 +130,7 @@ class StandingHomeActionObserverTest {
             "web",
             "conversationId",
             foreign,
-            ToolInvocationObservation.HOME_AUDIT_EXECUTION,
+            "zalavaAuditHomeExecutionId",
             UUID.randomUUID().toString(),
             InvocationChannelContext.RUN_ID,
             UUID.randomUUID().toString());
@@ -114,7 +153,7 @@ class StandingHomeActionObserverTest {
                 "web",
                 "conversationId",
                 owned,
-                ToolInvocationObservation.HOME_AUDIT_EXECUTION,
+                "zalavaAuditHomeExecutionId",
                 UUID.randomUUID().toString(),
                 InvocationChannelContext.RUN_ID,
                 UUID.randomUUID().toString()),
@@ -134,7 +173,7 @@ class StandingHomeActionObserverTest {
                 "web",
                 "conversationId",
                 owned,
-                ToolInvocationObservation.HOME_AUDIT_EXECUTION,
+                "zalavaAuditHomeExecutionId",
                 UUID.randomUUID().toString(),
                 InvocationChannelContext.RUN_ID,
                 UUID.randomUUID().toString()),
@@ -161,7 +200,7 @@ class StandingHomeActionObserverTest {
                 "web",
                 "conversationId",
                 owned,
-                ToolInvocationObservation.HOME_AUDIT_EXECUTION,
+                "zalavaAuditHomeExecutionId",
                 UUID.randomUUID().toString(),
                 InvocationChannelContext.RUN_ID,
                 UUID.randomUUID().toString()),
@@ -191,6 +230,9 @@ class StandingHomeActionObserverTest {
         null,
         result,
         12,
-        arguments);
+        arguments,
+        new ToolInvocationObservation.ApprovalProvenance(
+            attributes.get("zalavaAuditHomeModuleId"),
+            attributes.get("zalavaAuditHomeExecutionId")));
   }
 }

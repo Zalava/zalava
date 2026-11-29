@@ -16,7 +16,8 @@ public record ZalavaToolInvocationAuditEvent(
     String errorType,
     String errorMessage,
     String resultPreview,
-    long durationMillis) {
+    long durationMillis,
+    String executionId) {
   public ZalavaToolInvocationAuditEvent {
     attributes = attributes == null ? Map.of() : Map.copyOf(attributes);
     policyTags = policyTags == null ? List.of() : List.copyOf(policyTags);

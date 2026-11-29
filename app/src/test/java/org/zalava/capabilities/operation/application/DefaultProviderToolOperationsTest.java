@@ -101,6 +101,35 @@ class DefaultProviderToolOperationsTest {
   }
 
   @Test
+  void toolGrantProvenanceIsIssuedByHostAndCannotBeSuppliedByCaller() {
+    var context =
+        new InvocationContext(
+            "operator-1",
+            false,
+            Map.of(
+                "approvalPolicy",
+                "tool",
+                "zalavaAuditHomeModuleId",
+                "forged-module",
+                "zalavaAuditHomeExecutionId",
+                "forged-execution"));
+    var command =
+        ProviderToolOperations.ToolInvocationCommand.operator(
+            "test-provider", "write", "{\"path\":\"notes/a.txt\"}", context);
+    var pending = operations.invoke(command);
+    operations.allowUnscopedTool(pending.approval().requestId());
+    assertThat(observer.observations.getLast().approvalProvenance()).isNull();
+
+    operations.invoke(command);
+    var first = observer.observations.getLast().approvalProvenance();
+    assertThat(first.moduleId()).isEqualTo("test-module");
+    assertThat(first.executionId()).isNotBlank().isNotEqualTo("forged-execution");
+    operations.invoke(command);
+    assertThat(observer.observations.getLast().approvalProvenance().executionId())
+        .isNotEqualTo(first.executionId());
+  }
+
+  @Test
   void executesSafeToolAndRecordsSuccess() {
     ProviderToolOperations.ToolInvocationOutcome outcome =
         operations.invoke(

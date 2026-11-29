@@ -174,10 +174,9 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
               provider,
               tool,
               arguments,
-              approvedByToolPolicyContext(
-                  command.context(),
-                  policy.get().requestId(),
-                  homeAction ? provider.descriptor().moduleId() : null)));
+              approvedByToolPolicyContext(command.context(), policy.get().requestId()),
+              new ToolInvocationObservation.ApprovalProvenance(
+                  provider.descriptor().moduleId(), UUID.randomUUID().toString())));
     }
 
     if (command.approvalMode() == ApprovalMode.OPERATOR) {
@@ -398,6 +397,15 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
       ZalavaToolDescriptor tool,
       Map<String, Object> arguments,
       InvocationContext context) {
+    return execute(provider, tool, arguments, context, null);
+  }
+
+  private ZalavaOperationResult execute(
+      ZalavaProvider provider,
+      ZalavaToolDescriptor tool,
+      Map<String, Object> arguments,
+      InvocationContext context,
+      ToolInvocationObservation.ApprovalProvenance provenance) {
     requireMemberAccess(provider, tool, context);
     if (HomeAssistantActionPolicy.applies(provider, tool)) {
       ZalavaProvider current = findProvider(provider.descriptor().providerId());
@@ -424,7 +432,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
           null,
           result,
           startedAt,
-          arguments);
+          arguments,
+          provenance);
       return result;
     } catch (UnsupportedOperationException ex) {
       observe(
@@ -436,7 +445,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
           ex.getMessage(),
           null,
           startedAt,
-          arguments);
+          arguments,
+          provenance);
       throw new ProviderToolOperationException(
           ProviderToolOperationException.Code.UNSUPPORTED, ex.getMessage(), ex);
     } catch (IllegalArgumentException ex) {
@@ -449,12 +459,22 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
           ex.getMessage(),
           null,
           startedAt,
-          arguments);
+          arguments,
+          provenance);
       throw new ProviderToolOperationException(
           ProviderToolOperationException.Code.VALIDATION, ex.getMessage(), ex);
     } catch (RuntimeException ex) {
       observe(
-          provider, tool, context, false, "execution", ex.getMessage(), null, startedAt, arguments);
+          provider,
+          tool,
+          context,
+          false,
+          "execution",
+          ex.getMessage(),
+          null,
+          startedAt,
+          arguments,
+          provenance);
       throw new ProviderToolOperationException(
           ProviderToolOperationException.Code.EXECUTION, "Zalava operation failed", ex);
     }
@@ -581,6 +601,30 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
       ZalavaOperationResult result,
       long startedAt,
       Map<String, Object> arguments) {
+    observe(
+        provider,
+        tool,
+        context,
+        success,
+        errorType,
+        errorMessage,
+        result,
+        startedAt,
+        arguments,
+        null);
+  }
+
+  private void observe(
+      ZalavaProvider provider,
+      ZalavaToolDescriptor tool,
+      InvocationContext context,
+      boolean success,
+      String errorType,
+      String errorMessage,
+      ZalavaOperationResult result,
+      long startedAt,
+      Map<String, Object> arguments,
+      ToolInvocationObservation.ApprovalProvenance provenance) {
     ToolInvocationObservation observation =
         new ToolInvocationObservation(
             provider.descriptor().providerId(),
@@ -596,7 +640,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
             errorMessage,
             result,
             (System.nanoTime() - startedAt) / 1_000_000,
-            arguments);
+            arguments,
+            provenance);
     observers.forEach(observer -> observer.observe(observation));
   }
 
@@ -606,14 +651,8 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
   }
 
   private static InvocationContext approvedByToolPolicyContext(
-      InvocationContext context, String requestId, String homeModuleId) {
+      InvocationContext context, String requestId) {
     Map<String, String> approved = new LinkedHashMap<>(context.attributes());
-    approved.remove(ToolInvocationObservation.HOME_AUDIT_MODULE);
-    approved.remove(ToolInvocationObservation.HOME_AUDIT_EXECUTION);
-    if (homeModuleId != null) {
-      approved.put(ToolInvocationObservation.HOME_AUDIT_MODULE, homeModuleId);
-      approved.put(ToolInvocationObservation.HOME_AUDIT_EXECUTION, UUID.randomUUID().toString());
-    }
     approved.put("approvalPolicy", "tool");
     approved.put("approvalRequestId", requestId);
     return new InvocationContext(context.actorId(), true, Map.copyOf(approved));

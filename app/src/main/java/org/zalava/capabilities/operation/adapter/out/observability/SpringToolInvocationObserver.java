@@ -59,7 +59,10 @@ public final class SpringToolInvocationObserver implements ToolInvocationObserve
               observation.errorType(),
               truncate(observation.errorMessage()),
               resultPreview(observation.result()),
-              observation.durationMillis()));
+              observation.durationMillis(),
+              observation.approvalProvenance() == null
+                  ? null
+                  : observation.approvalProvenance().executionId()));
       metrics.toolInvocation(
           observation.providerId(),
           observation.toolName(),

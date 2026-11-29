@@ -20,9 +20,43 @@ public record ToolInvocationObservation(
     String errorMessage,
     ZalavaOperationResult result,
     long durationMillis,
-    Map<String, Object> arguments) {
-  public static final String HOME_AUDIT_MODULE = "zalavaAuditHomeModuleId";
-  public static final String HOME_AUDIT_EXECUTION = "zalavaAuditHomeExecutionId";
+    Map<String, Object> arguments,
+    ApprovalProvenance approvalProvenance) {
+  /** Host-issued evidence that execution was authorized by an existing tool grant. */
+  public record ApprovalProvenance(String moduleId, String executionId) {}
+
+  public ToolInvocationObservation(
+      String providerId,
+      String toolName,
+      String actorId,
+      Map<String, String> attributes,
+      boolean confirmed,
+      String classification,
+      List<String> policyTags,
+      boolean sideEffecting,
+      boolean success,
+      String errorType,
+      String errorMessage,
+      ZalavaOperationResult result,
+      long durationMillis,
+      Map<String, Object> arguments) {
+    this(
+        providerId,
+        toolName,
+        actorId,
+        attributes,
+        confirmed,
+        classification,
+        policyTags,
+        sideEffecting,
+        success,
+        errorType,
+        errorMessage,
+        result,
+        durationMillis,
+        arguments,
+        null);
+  }
 
   public ToolInvocationObservation(
       String providerId,
@@ -52,7 +86,8 @@ public record ToolInvocationObservation(
         errorMessage,
         result,
         durationMillis,
-        Map.of());
+        Map.of(),
+        null);
   }
 
   public ToolInvocationObservation {
