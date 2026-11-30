@@ -29,7 +29,8 @@
     @template.ui.navigation(items = navigation.items(), activePage = "advanced", csrfName = navigation.csrfParameter(), csrfValue = navigation.csrfToken(), accountName = navigation.accountName())
 
   @if(metricsEnabled)<div class="advanced-destinations px-4 pt-3"><a href="/zalava/control/metrics">Runtime metrics</a></div>@endif
-  <main id="zalava-control" class="container-fluid px-4 py-4">
+  <main id="zalava-control" class="container-fluid px-4 py-4"
+        hx-on::after-settle="this.querySelector('#approval-outcome')?.focus()">
         @template.zalava.control.workspace(model = model)
     </main>
 </body>

@@ -3,6 +3,7 @@ package org.zalava.modules.managedservices.application;
 import java.time.Instant;
 import java.util.Objects;
 import org.zalava.api.extensions.managed.ManagedServiceDesiredState;
+import org.zalava.api.extensions.managed.ManagedServiceLifecycle;
 import org.zalava.api.extensions.managed.ManagedServiceResourceGrant;
 
 /**
@@ -76,6 +77,11 @@ public record ManagedServiceRecord(
         consecutiveFailures,
         nextAttemptAt,
         state == ManagedServiceObservedState.FAILED ? failureReason : null);
+  }
+
+  boolean canResumeAtStartup() {
+    return desiredState.lifecycle() == ManagedServiceLifecycle.RUNNING
+        && desiredRevision.equals(observedRevision);
   }
 
   public ManagedServiceRecord failed(Instant retryAt) {

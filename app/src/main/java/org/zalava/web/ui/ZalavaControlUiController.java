@@ -17,6 +17,8 @@ import org.zalava.api.ModuleDescriptor;
 import org.zalava.api.ProviderDescriptor;
 import org.zalava.api.ZalavaToolDescriptor;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
+import org.zalava.capabilities.operation.application.port.in.ProviderToolOperationException;
+import org.zalava.capabilities.operation.application.port.in.ProviderToolOperations;
 import org.zalava.modules.catalog.LocalArtifactInstallRequest;
 import org.zalava.modules.catalog.LocalArtifactModuleMetadataLoader;
 import org.zalava.modules.catalog.ModuleReleaseInstallRequest;
@@ -76,6 +78,7 @@ public class ZalavaControlUiController {
   private final AdministratorControlAuthorization authorization;
   private final InvocationLogQueries invocationLog;
   private final ZalavaToolApprovalRequests permissionRequests;
+  private final ProviderToolOperations toolOperations;
   private final LocalArtifactModuleInstallation localArtifactModuleInstallation;
 
   private final ModuleReleaseInstallation moduleReleaseInstallation;
@@ -89,6 +92,7 @@ public class ZalavaControlUiController {
       AdministratorControlAuthorization authorization,
       InvocationLogQueries invocationLog,
       ZalavaToolApprovalRequests permissionRequests,
+      ProviderToolOperations toolOperations,
       LocalArtifactModuleInstallation localArtifactModuleInstallation,
       ModuleReleaseInstallation moduleReleaseInstallation,
       ModuleLocatorInstallation moduleLocatorInstallation,
@@ -99,6 +103,7 @@ public class ZalavaControlUiController {
     this.authorization = authorization;
     this.invocationLog = invocationLog;
     this.permissionRequests = permissionRequests;
+    this.toolOperations = toolOperations;
     this.localArtifactModuleInstallation = localArtifactModuleInstallation;
     this.moduleReleaseInstallation = moduleReleaseInstallation;
     this.moduleLocatorInstallation = moduleLocatorInstallation;
@@ -304,6 +309,36 @@ public class ZalavaControlUiController {
     }
     model.addAttribute(MODEL_ATTRIBUTE, buildModel(error));
     return WORKSPACE_TEMPLATE;
+  }
+
+  @PostMapping("/permission-requests/{requestId}/{decision:allow|allow-tool|deny}")
+  String decidePermissionRequest(
+      @PathVariable String requestId, @PathVariable String decision, Model model) {
+    try {
+      String notice =
+          authorization.call(
+              "provider-tool-approval:" + decision,
+              () -> {
+                if ("deny".equals(decision)) {
+                  toolOperations.denyUnscoped(requestId);
+                  return "Permission denied. The action was not run.";
+                }
+                var outcome =
+                    "allow-tool".equals(decision)
+                        ? toolOperations.allowUnscopedTool(requestId)
+                        : toolOperations.allowUnscoped(requestId);
+                if (outcome.result() != null && outcome.result().success()) {
+                  return "The provider reported success. External effects were not independently verified.";
+                }
+                model.addAttribute("approvalFailed", true);
+                return "The provider did not report success. Check the action outcome before retrying.";
+              });
+      model.addAttribute("approvalNotice", notice);
+    } catch (ProviderToolOperationException failure) {
+      model.addAttribute("approvalNotice", controlError(failure));
+      model.addAttribute("approvalFailed", true);
+    }
+    return renderWorkspace(model, null, null);
   }
 
   @PostMapping("/permission-policies/{requestId}/narrow")

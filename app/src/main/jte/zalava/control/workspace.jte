@@ -15,6 +15,8 @@
 @import org.zalava.modules.catalog.ModuleReleaseInstallRequest
 
 @param ZalavaControlUiModel model
+@param String approvalNotice = null
+@param boolean approvalFailed = false
 
 <section class="d-flex flex-column flex-lg-row align-items-lg-end justify-content-between gap-3 mb-4">
                     <div>
@@ -266,6 +268,11 @@
         <span class="badge text-bg-secondary">${model.permissionRequests().size()}</span>
     </div>
 
+    @if(approvalNotice != null)
+        <p id="approval-outcome" tabindex="-1" class="alert ${approvalFailed ? "alert-danger" : "alert-success"}"
+           role="${approvalFailed ? "alert" : "status"}">${approvalNotice}</p>
+    @endif
+
     <div class="vstack gap-3">
         @if(model.permissionRequests().isEmpty())
             <div class="card shadow-sm">
@@ -302,21 +309,21 @@
                                 </div>
                             </div>
                             @if(request.decision() == Decision.PENDING && request.taskReference() == null)
-                                <div class="d-flex flex-wrap gap-2">
+                                <div class="d-flex flex-wrap gap-2" data-approval-actions
+                                     hx-target="#zalava-control" hx-swap="innerHTML"
+                                     hx-sync="closest [data-approval-actions]:drop">
                                     <button class="btn btn-sm btn-success"
                                             type="button"
-                                            hx-post="/api/zalava/permission-requests/${request.requestId()}/allow"
-                                            hx-swap="none"
-                                            hx-on::after-request="htmx.ajax('GET', '/zalava/control/workspace', {target:'#zalava-control', swap:'innerHTML'})">
+                                            hx-post="/zalava/control/permission-requests/${request.requestId()}/allow"
+                                            hx-disabled-elt="this">
                                         Allow
                                     </button>
                                     <span class="visually-hidden">${request.summary().allowOnceDecision()}</span>
                                     @if(request.policyBinding() != PolicyBinding.UNKNOWN)
                                     <button class="btn btn-sm btn-outline-success"
                                             type="button"
-                                            hx-post="/api/zalava/permission-requests/${request.requestId()}/allow-tool"
-                                            hx-swap="none"
-                                            hx-on::after-request="htmx.ajax('GET', '/zalava/control/workspace', {target:'#zalava-control', swap:'innerHTML'})">
+                                            hx-post="/zalava/control/permission-requests/${request.requestId()}/allow-tool"
+                                            hx-disabled-elt="this">
                                         @if(request.policyBinding() == PolicyBinding.EXACT_INVOCATION)
                                             Always allow this action
                                         @elseif(request.policyBinding() == PolicyBinding.TOOL)
@@ -329,9 +336,8 @@
                                     @endif
                                     <button class="btn btn-sm btn-outline-danger"
                                             type="button"
-                                            hx-post="/api/zalava/permission-requests/${request.requestId()}/deny"
-                                            hx-swap="none"
-                                            hx-on::after-request="htmx.ajax('GET', '/zalava/control/workspace', {target:'#zalava-control', swap:'innerHTML'})">
+                                            hx-post="/zalava/control/permission-requests/${request.requestId()}/deny"
+                                            hx-disabled-elt="this">
                                         Deny
                                     </button>
                                     <span class="visually-hidden">${request.summary().denyDecision()}</span>

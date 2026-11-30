@@ -3,10 +3,12 @@ package org.zalava.modules.managedservices;
 import java.io.IOException;
 import java.time.Clock;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
@@ -25,6 +27,7 @@ import org.zalava.modules.managedservices.application.DefaultModuleManagedServic
 import org.zalava.modules.managedservices.application.ManagedServiceInstallPlanning;
 import org.zalava.modules.managedservices.application.ManagedServiceInstallRequest;
 import org.zalava.modules.managedservices.application.ManagedServiceReconciler;
+import org.zalava.modules.managedservices.application.ManagedServiceStartup;
 import org.zalava.modules.managedservices.application.ManagedServiceUpgradeRequest;
 import org.zalava.modules.managedservices.application.port.in.DeclaredManagedServices;
 import org.zalava.modules.managedservices.application.port.in.ManagedServiceDiagnostics;
@@ -42,9 +45,8 @@ import org.zalava.web.control.application.AdministratorControlAuthorization;
 
 /**
  * Wires the managed-service reconciler to the module-provided engine and exposes the administrator
- * install, upgrade, and diagnostics workflows. The reconciler runs only when these workflows drive
- * it; no background scheduler is registered. Startup recovery runs against the raw upgrade service
- * because it continues an already-administrator-approved operation.
+ * install, upgrade, diagnostics and startup recovery workflows. Startup continues already approved
+ * operations without an administrator session.
  */
 @Configuration
 class ManagedServiceConfiguration {
@@ -138,15 +140,28 @@ class ManagedServiceConfiguration {
 
   /** Continuation of approved work; must not require an administrator security context. */
   @Bean
-  org.springframework.boot.ApplicationRunner managedServiceUpgradeRecovery(
-      @Qualifier("rawManagedServiceUpgrade") ManagedServiceUpgrade rawUpgrades) {
+  ApplicationRunner managedServiceRecovery(
+      @Qualifier("rawManagedServiceUpgrade") ManagedServiceUpgrade rawUpgrades,
+      ModuleManagedServiceEngine engine,
+      RuntimeQueries runtime,
+      ManagedServiceStateStore states,
+      ManagedServiceReconciler reconciler) {
+    var startup = new ManagedServiceStartup(states, reconciler);
     return args -> {
       try {
         rawUpgrades.recover();
+        if (!engine.isEngineAvailable()) return;
+        var activeModules =
+            runtime.activeModules().stream()
+                .map(module -> module.descriptor().moduleId())
+                .collect(Collectors.toUnmodifiableSet());
+        if (!activeModules.isEmpty()) {
+          var failed = startup.restore(activeModules);
+          if (!failed.isEmpty())
+            log.warn("Managed services could not resume at startup: {}", failed);
+        }
       } catch (RuntimeException ex) {
-        // Recovery failure must not prevent startup; the request keeps its persisted phase and an
-        // administrator can retry or deny it after inspecting the diagnostics surface.
-        log.warn("Managed-service upgrade recovery failed at startup: {}", ex.getMessage());
+        log.warn("Managed-service recovery failed at startup ({})", ex.getClass().getSimpleName());
       }
     };
   }

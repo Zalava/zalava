@@ -29,6 +29,54 @@ class ManagedServiceReconcilerTest {
           states, engine, Clock.fixed(Instant.parse("2026-09-09T12:00:00Z"), ZoneOffset.UTC));
 
   @Test
+  void startupResumesAnExistingServiceOnceWithoutReplacingIt() {
+    var record = record(ManagedServiceLifecycle.RUNNING);
+    states.save(record.observed(ManagedServiceObservedState.RUNNING, record.desiredRevision()));
+    engine.exists = true;
+    engine.readyAfterStart = true;
+    var startup = new ManagedServiceStartup(states, reconciler);
+
+    assertThat(startup.restore(Set.of("home-module"))).isEmpty();
+    assertThat(startup.restore(Set.of("home-module"))).isEmpty();
+    assertThat(engine.running).isTrue();
+    assertThat(engine.starts).isEqualTo(1);
+    assertThat(engine.creates + engine.stops + engine.removes).isZero();
+    assertThat(states.find(record.serviceId()))
+        .contains(record.observed(ManagedServiceObservedState.RUNNING, record.desiredRevision()));
+  }
+
+  @Test
+  void startupLeavesDisabledStoppedUnapprovedAndMissingServicesAlone() {
+    var startup = new ManagedServiceStartup(states, reconciler);
+    var running = record(ManagedServiceLifecycle.RUNNING);
+    var stopped = record(ManagedServiceLifecycle.STOPPED);
+    engine.exists = true;
+    states.save(running.observed(ManagedServiceObservedState.RUNNING, running.desiredRevision()));
+    assertThat(startup.restore(Set.of("another-module"))).isEmpty();
+    states.save(running);
+    assertThat(startup.restore(Set.of("home-module"))).isEmpty();
+    states.save(stopped.observed(ManagedServiceObservedState.STOPPED, stopped.desiredRevision()));
+    assertThat(startup.restore(Set.of("home-module"))).isEmpty();
+    engine.exists = false;
+    states.save(running.observed(ManagedServiceObservedState.RUNNING, running.desiredRevision()));
+    assertThat(startup.restore(Set.of("home-module"))).isEmpty();
+
+    assertThat(engine.creates + engine.starts + engine.stops + engine.removes).isZero();
+  }
+
+  @Test
+  void startupCannotStartAForeignServiceWithTheSameName() {
+    var record = record(ManagedServiceLifecycle.RUNNING);
+    states.save(record.observed(ManagedServiceObservedState.RUNNING, record.desiredRevision()));
+    engine.exists = true;
+    engine.owner = "foreign-module";
+
+    assertThat(new ManagedServiceStartup(states, reconciler).restore(Set.of("home-module")))
+        .containsExactly(record.serviceId());
+    assertThat(engine.creates + engine.starts + engine.stops + engine.removes).isZero();
+  }
+
+  @Test
   void recordsSafeActionableReasonForNameConflictWithoutLeakingEngineErrors() {
     engine.createFailure =
         "A foreign container occupies the deterministic Zalava name: home-service";
