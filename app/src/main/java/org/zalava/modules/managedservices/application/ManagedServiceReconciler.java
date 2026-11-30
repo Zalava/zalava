@@ -26,6 +26,16 @@ public final class ManagedServiceReconciler {
 
   public ManagedServiceRecord reconcile(
       ManagedServiceAuthority authority, ManagedServiceRecord record) {
+    return reconcile(authority, record, false);
+  }
+
+  ManagedServiceRecord resumeExisting(
+      ManagedServiceAuthority authority, ManagedServiceRecord record) {
+    return reconcile(authority, record, true);
+  }
+
+  private ManagedServiceRecord reconcile(
+      ManagedServiceAuthority authority, ManagedServiceRecord record, boolean existingOnly) {
     if (ManagedServiceValidator.validate(authority, record.desiredState(), record.grant())
         instanceof ManagedServiceLifecycleResult.Rejected rejected) {
       throw new IllegalStateException("managed-service grant rejected: " + rejected.failures());
@@ -34,6 +44,7 @@ public final class ManagedServiceReconciler {
     if (record.nextAttemptAt() != null && now.isBefore(record.nextAttemptAt()))
       return states.save(record);
     OciServiceEngine.Observation actual = engine.inspect(record.serviceId());
+    if (existingOnly && (!actual.exists() || actual.running())) return record;
     if (actual.exists()
         && (!authority.moduleId().equals(actual.ownerModuleId())
             || !record.ownedDataIdentity().equals(actual.dataIdentity()))) {
