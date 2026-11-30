@@ -2,6 +2,7 @@ package org.zalava.web.ui;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -27,14 +28,20 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.zalava.api.InvocationContext;
 import org.zalava.api.ProviderDescriptor;
+import org.zalava.api.ZalavaOperationResult;
 import org.zalava.api.ZalavaProvider;
 import org.zalava.api.ZalavaToolDescriptor;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
+import org.zalava.capabilities.operation.application.port.in.ProviderToolOperationException;
+import org.zalava.capabilities.operation.application.port.in.ProviderToolOperations;
+import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.modules.catalog.LocalArtifactInstallRequest;
 import org.zalava.modules.catalog.ModuleReleaseIndex;
 import org.zalava.modules.catalog.SourceModuleIndex;
@@ -45,9 +52,11 @@ import org.zalava.modules.catalog.install.application.port.out.ModuleLocatorRele
 import org.zalava.modules.development.DevelopmentRequestId;
 import org.zalava.modules.development.ModuleDevelopmentContract;
 import org.zalava.support.AuthenticatedMockMvcTestConfiguration;
+import org.zalava.support.ComponentTestAccounts;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
+@ActiveProfiles("local")
 @AutoConfigureMockMvc
 @Import({
   ZalavaControlWorkspaceComponentTest.CatalogTestConfiguration.class,
@@ -62,6 +71,8 @@ class ZalavaControlWorkspaceComponentTest {
   @Autowired private MockMvc mockMvc;
   @Autowired private LocalArtifactModuleInstallation localArtifactInstallations;
   @Autowired private ZalavaToolApprovalRequests approvals;
+  @Autowired private ComponentTestAccounts testAccounts;
+  @MockitoBean private ProviderToolOperations operations;
   @Autowired private org.zalava.identity.accounts.application.port.in.AccountLifecycle accounts;
 
   @BeforeEach
@@ -124,13 +135,14 @@ class ZalavaControlWorkspaceComponentTest {
     var tool = new ZalavaToolDescriptor("write", "Write", true);
     var context =
         new InvocationContext("fixture-actor", false, Map.of("permissionPolicyChannel", "web"));
-    approvals.create(
-        provider,
-        tool,
-        context,
-        JSON.createObjectNode().put("target", "exact"),
-        null,
-        ZalavaToolApprovalRequests.PolicyBinding.EXACT_INVOCATION);
+    var exact =
+        approvals.create(
+            provider,
+            tool,
+            context,
+            JSON.createObjectNode().put("target", "exact"),
+            null,
+            ZalavaToolApprovalRequests.PolicyBinding.EXACT_INVOCATION);
     approvals.create(
         provider,
         tool,
@@ -143,11 +155,72 @@ class ZalavaControlWorkspaceComponentTest {
         .perform(get("/zalava/control/workspace"))
         .andExpect(status().isOk())
         .andExpect(content().string(containsString("Always allow this action")))
+        .andExpect(
+            content()
+                .string(
+                    containsString(
+                        "/zalava/control/permission-requests/"
+                            + exact.requestId()
+                            + "/allow-tool")))
         .andExpect(content().string(containsString("Always allow tool")))
         .andExpect(
             content()
                 .string(
                     containsString("Policy scope unavailable; allow once or deny this request.")));
+  }
+
+  @Test
+  void localControlApprovesAnExactActionWithoutEnablingTheDevelopmentApi() throws Exception {
+    when(operations.allowUnscopedTool("request-1"))
+        .thenReturn(
+            ProviderToolOperations.ToolInvocationOutcome.executed(
+                ZalavaOperationResult.success(Map.of())));
+    mockMvc
+        .perform(post("/api/zalava/permission-requests/request-1/allow-tool").with(csrf()))
+        .andExpect(status().isNotFound());
+    mockMvc
+        .perform(
+            post("/zalava/control/permission-requests/request-1/allow-tool")
+                .with(csrf().useInvalidToken()))
+        .andExpect(status().isForbidden());
+    mockMvc
+        .perform(
+            post("/zalava/control/permission-requests/request-1/allow-tool")
+                .with(testAccounts.authenticatedAs(testAccounts.newActivated(AccountRole.MEMBER)))
+                .with(csrf()))
+        .andExpect(status().isForbidden());
+    mockMvc
+        .perform(post("/zalava/control/permission-requests/request-1/allow-tool").with(csrf()))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("The provider reported success.")));
+    verify(operations).allowUnscopedTool("request-1");
+  }
+
+  @Test
+  void localControlShowsFailedDispatchAndRejectedApproval() throws Exception {
+    when(operations.allowUnscoped("request-2"))
+        .thenReturn(
+            ProviderToolOperations.ToolInvocationOutcome.executed(
+                ZalavaOperationResult.failure(Map.of())));
+    when(operations.allowUnscopedTool("request-2"))
+        .thenThrow(
+            new ProviderToolOperationException(
+                ProviderToolOperationException.Code.UNSUPPORTED,
+                "Exact approval no longer matches the provider"));
+    mockMvc
+        .perform(post("/zalava/control/permission-requests/request-2/allow").with(csrf()))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("The provider did not report success.")));
+    mockMvc
+        .perform(post("/zalava/control/permission-requests/request-2/allow-tool").with(csrf()))
+        .andExpect(status().isOk())
+        .andExpect(
+            content().string(containsString("Exact approval no longer matches the provider")));
+    mockMvc
+        .perform(post("/zalava/control/permission-requests/request-2/deny").with(csrf()))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("Permission denied. The action was not run.")));
+    verify(operations).denyUnscoped("request-2");
   }
 
   @Test

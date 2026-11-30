@@ -526,14 +526,20 @@ class ReleasedModuleDistributableAcceptanceTest {
       ha.verify(2, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
       String afterRestartId = JSON.readTree(afterRestart.text()).path("requestId").asString();
       assertThat(afterRestartId).isNotBlank();
-      assertThat(
-              post(
-                      admin,
-                      page,
-                      "/api/zalava/permission-requests/" + afterRestartId + "/allow-tool",
-                      Map.of())
-                  .status())
-          .isEqualTo(200);
+      page.navigate(baseUrl + "/zalava/control");
+      var requestCard =
+          page.locator("article.card")
+              .filter(new Locator.FilterOptions().setHasText(afterRestartId));
+      var grantButton =
+          requestCard.getByRole(
+              AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Always allow this action"));
+      var feedback = page.locator("#approval-outcome");
+      captureApprovalState(page, grantButton, "pending");
+      grantButton.focus();
+      grantButton.press("Enter");
+      PlaywrightAssertions.assertThat(feedback).containsText("The provider reported success.");
+      PlaywrightAssertions.assertThat(feedback).isFocused();
+      captureApprovalState(page, feedback, "success");
       APIResponse coveredBeforeHostRestart = post(admin, page, endpoint, body);
       assertThat(coveredBeforeHostRestart.status())
           .as("the replacement provider's new grant works before host restart")
@@ -599,14 +605,29 @@ class ReleasedModuleDistributableAcceptanceTest {
       String afterHostRestartId =
           JSON.readTree(afterHostRestart.text()).path("requestId").asString();
       assertThat(afterHostRestartId).isNotBlank();
-      assertThat(
-              post(
-                      admin,
-                      page,
-                      "/api/zalava/permission-requests/" + afterHostRestartId + "/deny",
-                      Map.of())
-                  .status())
-          .isEqualTo(200);
+      page.navigate(baseUrl + "/zalava/control");
+      page.locator("article.card")
+          .filter(new Locator.FilterOptions().setHasText(afterHostRestartId))
+          .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Deny"))
+          .click();
+      PlaywrightAssertions.assertThat(feedback)
+          .containsText("Permission denied. The action was not run.");
+      ha.stubFor(
+          get(urlEqualTo("/api/states/light.room"))
+              .atPriority(1)
+              .willReturn(okJson("{\"entity_id\":\"light.room\",\"state\":\"unavailable\"}")));
+      APIResponse unavailable = post(admin, page, endpoint, body);
+      assertThat(unavailable.status()).isEqualTo(202);
+      String unavailableId = JSON.readTree(unavailable.text()).path("requestId").stringValue();
+      page.navigate(baseUrl + "/zalava/control");
+      page.locator("article.card")
+          .filter(new Locator.FilterOptions().setHasText(unavailableId))
+          .getByRole(
+              AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Allow").setExact(true))
+          .click();
+      PlaywrightAssertions.assertThat(feedback)
+          .containsText("The provider did not report success.");
+      captureApprovalState(page, feedback, "failure");
       var deniedBody =
           Map.<String, Object>of(
               "actorId",
@@ -627,6 +648,20 @@ class ReleasedModuleDistributableAcceptanceTest {
       ha.verify(4, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
     } finally {
       ha.stop();
+    }
+  }
+
+  private void captureApprovalState(Page page, Locator focus, String state) {
+    for (int width : List.of(390, 768, 1440)) {
+      page.setViewportSize(width, 900);
+      if (width <= 1024)
+        page.waitForFunction(
+            "() => getComputedStyle(document.querySelector('#zalava-product-navigation')).visibility === 'hidden'");
+      focus.scrollIntoViewIfNeeded();
+      assertThat(focus.boundingBox().x + focus.boundingBox().width).isLessThanOrEqualTo(width);
+      page.screenshot(
+          new Page.ScreenshotOptions()
+              .setPath(diagnostics.resolve("exact-approval-" + state + "-" + width + ".png")));
     }
   }
 
