@@ -124,16 +124,16 @@ default-branch commits and successful publication workflows.
 
 ## Private plan ownership (user directive, 2026-10-03)
 
-Keep every dated roadmap/execution plan and private acceptance record only in
-`cordin/zalava-dev` (`/home/cordin/Projects/zalava-projects/zalava-dev`). Never create or copy
+Keep dated roadmap/execution plans and private acceptance records in the
+private maintainer repository. Never create or copy
 `docs/plans/` in this public product repository. Public contributor, architecture,
 API, and product documentation stays here. Publication must take an explicit
 private-plan path and must not stage that plan in the product PR.
 
 ## UX/UI design requirements
 
-All coding agents (including Codex, Claude Code and other contributors) MUST follow [UX/UI design standards](docs/development/ux-design-standards.md) when adding or changing user-facing UI. Use Nielsen's usability heuristics, WCAG 2.2 AA, Material Design 3 and IBM Carbon as evaluation references, not as reasons to replace the existing React, JTE/htmx or Playwright architecture.
+All coding agents (including Antigravity, Codex, Claude Code and other contributors) MUST follow [UX/UI design standards](docs/development/ux-design-standards.md) when adding or changing user-facing UI. Use Nielsen's usability heuristics, WCAG 2.2 AA, Material Design 3 and IBM Carbon as evaluation references, not as reasons to replace the existing React, JTE/htmx or Playwright architecture.
 
-Before completing a UI change, inspect phone, tablet and desktop viewports and keyboard navigation; verify visible feedback and relevant pending, loading, empty, error, disabled and success states. Reuse established tokens and components. Document visual evidence, accessibility checks and gaps in the PR and private acceptance record in `cordin/zalava-dev`; do not put private plans or screenshots in the public repository. Documentation-only updates do not require browser screenshots.
+Before completing a UI change, inspect phone, tablet and desktop viewports and keyboard navigation; verify visible feedback and relevant pending, loading, empty, error, disabled and success states. Reuse established tokens and components. Document visual evidence, accessibility checks and gaps in the PR and private acceptance record; do not put private plans or screenshots in the public repository. Documentation-only updates do not require browser screenshots.
 
-For substantive user-facing UI work, use the portable [UX designer and reviewer](.agents/skills/zalava-ux-review/SKILL.md) for a task-focused design pass and a separate rendered-screen critique. For independent Codex review, use the project `zalava_ux_reviewer` agent; its model and reasoning settings are in `.codex/agents/zalava-ux-reviewer.toml`. Agents without skill discovery can read and follow the linked instructions directly.
+For substantive user-facing UI work, use the portable [UX designer and reviewer](.agents/skills/zalava-ux-review/SKILL.md) for a task-focused design pass and a separate rendered-screen critique. For an independent review pass, use a read-only subagent referencing `docs/development/ux-design-standards.md` and `.agents/skills/zalava-ux-review/SKILL.md` in Antigravity, or the project `zalava_ux_reviewer` agent (`.codex/agents/zalava-ux-reviewer.toml`) in Codex. Agents without skill discovery can read and follow the linked instructions directly.
