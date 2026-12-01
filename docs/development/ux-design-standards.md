@@ -36,7 +36,7 @@ Use WCAG 2.2 AA as the accessibility target. Consult Material Design 3 for adapt
 2. Exercise keyboard-only navigation, focus visibility/order, dialogs, forms, and affected assistive-technology semantics. Check WCAG 2.2 AA requirements relevant to the change.
 3. Exercise normal, hover/focus/pressed, disabled, loading/pending, empty, error, success and recovery states as applicable; verify click feedback and prevent unintended duplicate actions.
 4. Run relevant Playwright/browser acceptance checks and focused regressions. Automated tests supplement, but do not replace, visual inspection.
-5. Record screens, viewports, interactions, results and any blockers in the PR and the **private** execution/acceptance plan in `cordin/zalava-dev`. Do not commit screenshots, traces, local data or private plans to the public repository.
+5. Record screens, viewports, interactions, results and any blockers in the PR and the **private** execution/acceptance plan. Do not commit screenshots, traces, local data or private plans to the public repository.
 
 For documentation-only changes, review the standards and links for consistency; browser verification is required when UI behavior or appearance is actually modified.
 

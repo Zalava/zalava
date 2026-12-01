@@ -116,7 +116,7 @@ class WorkflowBoundaryTest(unittest.TestCase):
         other.write_text('Unowned')
         result = self.invoke('publish', '--plan', str(other),
                              '--body-file', str(self.repo / 'body.md'), '--title', 'Test', '--file', 'body.md')
-        self.assertIn('private zalava-dev docs/plans', result.stderr)
+        self.assertIn('private maintainer repository docs/plans', result.stderr)
 
     def test_rejects_non_root_repository(self):
         child = self.repo / 'child'
