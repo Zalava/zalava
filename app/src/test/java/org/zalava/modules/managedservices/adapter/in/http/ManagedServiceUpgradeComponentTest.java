@@ -6,7 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -34,6 +33,7 @@ import org.zalava.modules.managedservices.application.port.out.ManagedServiceSta
 import org.zalava.modules.managedservices.application.port.out.OciServiceEngine;
 import org.zalava.support.AuthenticatedMockMvcTestConfiguration;
 import org.zalava.support.PostgreSqlTestDatabase;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -238,7 +238,7 @@ class ManagedServiceUpgradeComponentTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    String installRequestId = JSON.readTree(response).get("requestId").asText();
+    String installRequestId = JSON.readTree(response).get("requestId").asString();
     mockMvc
         .perform(post("/api/zalava/managed-service-installations/" + installRequestId + "/allow"))
         .andExpect(status().isOk())
@@ -256,7 +256,7 @@ class ManagedServiceUpgradeComponentTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    return JSON.readTree(response).get("requestId").asText();
+    return JSON.readTree(response).get("requestId").asString();
   }
 
   private long generationOf(String requestId) throws Exception {

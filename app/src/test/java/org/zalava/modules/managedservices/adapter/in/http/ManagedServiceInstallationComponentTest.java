@@ -33,6 +33,7 @@ import org.zalava.modules.managedservices.application.port.out.ManagedServiceSta
 import org.zalava.modules.managedservices.application.port.out.OciServiceEngine;
 import org.zalava.support.AuthenticatedMockMvcTestConfiguration;
 import org.zalava.support.PostgreSqlTestDatabase;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -204,10 +205,7 @@ class ManagedServiceInstallationComponentTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    return new com.fasterxml.jackson.databind.ObjectMapper()
-        .readTree(response)
-        .get("requestId")
-        .asText();
+    return new ObjectMapper().readTree(response).get("requestId").asString();
   }
 
   private static String serviceJson(String serviceId, String dependencies) {

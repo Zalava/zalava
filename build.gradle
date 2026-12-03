@@ -43,11 +43,11 @@ def nonSpringManagedDependencies = [
         'com.anthropic:anthropic-java-client-okhttp'             : '2.52.0',
         'com.microsoft.playwright:playwright'                    : '1.63.0',
         'com.networknt:json-schema-validator'                    : '3.0.8',
-        'org.jobrunr:jobrunr-spring-boot-4-starter'              : '9.0.1',
+        'org.jobrunr:jobrunr-spring-boot-4-starter'              : '9.0.5',
         'org.springaicommunity:spring-ai-agent-utils'            : '0.13.0',
         'org.telegram:telegrambots-client'                       : '10.3.0',
         'org.telegram:telegrambots-springboot-longpolling-starter': '10.3.0',
-        'gg.jte:jte-spring-boot-starter-4'                       : '3.2.4',
+        'gg.jte:jte-spring-boot-starter-4'                       : '3.2.5',
         'com.tngtech.archunit:archunit-junit5'                   : '1.5.1'
 ]
 

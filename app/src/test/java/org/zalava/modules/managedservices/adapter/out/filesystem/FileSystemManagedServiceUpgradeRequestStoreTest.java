@@ -3,7 +3,6 @@ package org.zalava.modules.managedservices.adapter.out.filesystem;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -17,6 +16,8 @@ import org.zalava.api.extensions.managed.ManagedServiceLimits;
 import org.zalava.modules.managedservices.application.ManagedServiceUpgradeRequest;
 import org.zalava.modules.managedservices.application.ManagedServiceUpgradeRequest.Phase;
 import org.zalava.modules.managedservices.application.ManagedServiceUpgradeRequest.Status;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
 
 class FileSystemManagedServiceUpgradeRequestStoreTest {
   @TempDir Path root;
@@ -36,7 +37,11 @@ class FileSystemManagedServiceUpgradeRequestStoreTest {
 
   @Test
   void preservesIsolationAndReadsOlderRequests() throws Exception {
-    var mapper = new ObjectMapper().findAndRegisterModules();
+    var mapper =
+        new ObjectMapper()
+            .rebuild()
+            .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+            .build();
     var old = planned("database").candidateState();
     var isolated =
         new ManagedServiceDesiredState(

@@ -1,6 +1,5 @@
 package org.zalava.modules.managedservices.adapter.out.filesystem;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,6 +9,9 @@ import java.util.List;
 import java.util.Optional;
 import org.zalava.modules.managedservices.application.ManagedServiceUpgradeRequest;
 import org.zalava.modules.managedservices.application.port.out.ManagedServiceUpgradeRequestStore;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Atomic filesystem persistence for aggregate upgrade decisions and their per-service phases, so
@@ -18,7 +20,11 @@ import org.zalava.modules.managedservices.application.port.out.ManagedServiceUpg
 public final class FileSystemManagedServiceUpgradeRequestStore
     implements ManagedServiceUpgradeRequestStore {
 
-  private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+  private static final ObjectMapper JSON =
+      new ObjectMapper()
+          .rebuild()
+          .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+          .build();
   private final Path directory;
 
   public FileSystemManagedServiceUpgradeRequestStore(Path root) {
@@ -39,7 +45,7 @@ public final class FileSystemManagedServiceUpgradeRequestStore
       Files.move(
           temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
       return request;
-    } catch (IOException ex) {
+    } catch (IOException | JacksonException ex) {
       throw new IllegalStateException(
           "Unable to persist managed-upgrade request: " + request.requestId(), ex);
     } finally {
@@ -56,7 +62,7 @@ public final class FileSystemManagedServiceUpgradeRequestStore
     if (!Files.isRegularFile(path)) return Optional.empty();
     try {
       return Optional.of(JSON.readValue(path.toFile(), ManagedServiceUpgradeRequest.class));
-    } catch (IOException ex) {
+    } catch (JacksonException ex) {
       throw new IllegalStateException("Unable to read managed-upgrade request: " + requestId, ex);
     }
   }
@@ -79,7 +85,7 @@ public final class FileSystemManagedServiceUpgradeRequestStore
   private ManagedServiceUpgradeRequest read(Path path) {
     try {
       return JSON.readValue(path.toFile(), ManagedServiceUpgradeRequest.class);
-    } catch (IOException ex) {
+    } catch (JacksonException ex) {
       throw new IllegalStateException(
           "Unable to read managed-upgrade request: " + path.getFileName(), ex);
     }
