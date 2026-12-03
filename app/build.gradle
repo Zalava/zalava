@@ -74,7 +74,7 @@ dependencies {
     implementation 'org.springframework.ai:spring-ai-starter-model-bedrock-converse'
     implementation 'org.springframework.ai:spring-ai-tool-search-tool'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    implementation 'org.springframework.cloud:spring-cloud-context:5.0.3'
+    implementation 'org.springframework.cloud:spring-cloud-context'
     runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     implementation 'org.springframework.boot:spring-boot-starter-security'

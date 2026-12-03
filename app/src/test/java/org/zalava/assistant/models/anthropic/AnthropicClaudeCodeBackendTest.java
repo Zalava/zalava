@@ -33,7 +33,7 @@ class AnthropicClaudeCodeBackendTest {
     requestBody.put("max_tokens", 1024);
 
     HttpRequest prepared = backend.prepareRequest(buildRequest(requestBody));
-    JsonNode result = readBodyJson(prepared.body());
+    JsonNode result = readBodyJson(prepared.body().orElseThrow());
 
     JsonNode system = result.get("system");
     assertThat(system).isNotNull();
@@ -54,7 +54,7 @@ class AnthropicClaudeCodeBackendTest {
     requestBody.put("system", "You are a helpful assistant.");
 
     HttpRequest prepared = backend.prepareRequest(buildRequest(requestBody));
-    JsonNode result = readBodyJson(prepared.body());
+    JsonNode result = readBodyJson(prepared.body().orElseThrow());
 
     JsonNode system = result.get("system");
     assertThat(system.isArray()).isTrue();
@@ -88,7 +88,7 @@ class AnthropicClaudeCodeBackendTest {
     requestBody.set("system", existingSystem);
 
     HttpRequest prepared = backend.prepareRequest(buildRequest(requestBody));
-    JsonNode result = readBodyJson(prepared.body());
+    JsonNode result = readBodyJson(prepared.body().orElseThrow());
 
     JsonNode system = result.get("system");
     assertThat(system.isArray()).isTrue();

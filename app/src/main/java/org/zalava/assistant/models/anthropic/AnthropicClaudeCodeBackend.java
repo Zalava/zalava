@@ -42,11 +42,12 @@ class AnthropicClaudeCodeBackend implements Backend {
   public HttpRequest prepareRequest(HttpRequest request) {
     // return delegate.prepareRequest(request);
     HttpRequest prepared = delegate.prepareRequest(request);
-    HttpRequestBody originalBody = prepared.body();
-    if (originalBody == null) {
-      return prepared;
-    }
-    return prepared.toBuilder().body(new ClaudeCodeRequestBody(originalBody)).build();
+    return prepared
+        .body()
+        .map(
+            originalBody ->
+                prepared.toBuilder().body(new ClaudeCodeRequestBody(originalBody)).build())
+        .orElse(prepared);
   }
 
   @Override

@@ -25,7 +25,7 @@ class AnthropicClaudeCodeBackendMoreTest {
   void prepareRequestLeavesBodiesWithoutContentUnwrapped() {
     HttpRequest prepared = backend.prepareRequest(buildRequest(null));
 
-    assertThat(prepared.body()).isNull();
+    assertThat(prepared.body()).isEmpty();
   }
 
   @Test
@@ -56,7 +56,7 @@ class AnthropicClaudeCodeBackendMoreTest {
   void contentLengthAndRepeatableReflectTheModifiedBody() throws Exception {
     HttpRequest prepared = backend.prepareRequest(buildRequest(minimalBody()));
 
-    HttpRequestBody body = prepared.body();
+    HttpRequestBody body = prepared.body().orElseThrow();
     assertThat(body.repeatable()).isTrue();
     assertThat(body.contentLength()).isEqualTo(bytesOf(body).length);
     assertThat(body.contentType()).isEqualTo("application/json");
@@ -105,7 +105,7 @@ class AnthropicClaudeCodeBackendMoreTest {
                 .build());
 
     ByteArrayOutputStream out = new ByteArrayOutputStream();
-    prepared.body().writeTo(out);
+    prepared.body().orElseThrow().writeTo(out);
     assertThat(out.toString(java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("not-json");
   }
 
@@ -195,7 +195,7 @@ class AnthropicClaudeCodeBackendMoreTest {
 
     HttpRequest prepared = backend.prepareRequest(buildRequest(requestBody));
     ByteArrayOutputStream out = new ByteArrayOutputStream();
-    prepared.body().writeTo(out);
+    prepared.body().orElseThrow().writeTo(out);
     JsonNode result = objectMapper.readTree(out.toByteArray());
 
     assertThat(result.get("system").size()).isEqualTo(2);
@@ -209,7 +209,7 @@ class AnthropicClaudeCodeBackendMoreTest {
 
     HttpRequest prepared = backend.prepareRequest(buildRequest(requestBody));
     ByteArrayOutputStream out = new ByteArrayOutputStream();
-    prepared.body().writeTo(out);
+    prepared.body().orElseThrow().writeTo(out);
     JsonNode result = objectMapper.readTree(out.toByteArray());
 
     assertThat(result.get("system").size()).isEqualTo(1);
