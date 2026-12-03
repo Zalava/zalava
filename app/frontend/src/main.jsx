@@ -749,7 +749,7 @@ function Chat() {
             <button className="zalava-button zalava-button--secondary composer-options-toggle" type="button" aria-label="File options" title="Attach files" aria-expanded={fileOptionsOpen} aria-controls="composer-file-options" onClick={() => setFileOptionsOpen((open) => !open)}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m8 12 7-7a3 3 0 0 1 4 4L9 19a5 5 0 0 1-7-7L13 1" /></svg>
             </button>
-            {fileOptionsOpen && <div id="composer-file-options" className="composer-options-menu" role="group" aria-label="Attach files">
+            <div id="composer-file-options" className="composer-options-menu" role="group" aria-label="Attach files" hidden={!fileOptionsOpen}>
               <p className="composer-help" id="composer-help">Alt+↑/↓ recalls sent messages.</p>
               <div className="document-processing-notice" role="status">
                 {documentProcessing === null ? <p>Checking document-processing support…</p> : documentProcessing ? <p>An active document-processing module can read attached files. Supported formats depend on that module; unreadable files show an error. Up to 5 files, 5 MB each; large extracted documents may need smaller parts.</p> : <><strong>A document-processing module is needed to read files.</strong><p>Files can be stored now. Reading attachments and processing Knowledge imports need an installed, configured and active module.</p>{providerSetupAllowed ? <a href="/modules">Find a document-processing module</a> : <p>Ask your workspace administrator to install and start a document-processing module.</p>}</>}
@@ -766,7 +766,7 @@ function Chat() {
         </details>}
 
 
-            </div>}
+            </div>
           </div>
           <ComposerPrimitive.Send className="zalava-button composer-send">Send</ComposerPrimitive.Send>
         </div>

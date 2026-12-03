@@ -7,14 +7,14 @@
     "build": "node --test src/action-outcomes.test.js && vite build"
   },
   "dependencies": {
-    "@assistant-ui/react": "^0.15.22",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
+    "@assistant-ui/react": "^0.15.38",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "6.1.1",
-    "vite": "8.3.0"
+    "@vitejs/plugin-react": "6.3.1",
+    "vite": "8.4.1"
   }
 }
