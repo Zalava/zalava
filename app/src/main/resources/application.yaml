@@ -50,6 +50,10 @@ management:
     metrics:
       export:
         enabled: ${zalava.observability.enabled:false}
+  otlp:
+    metrics:
+      export:
+        enabled: ${zalava.observability.otlp.enabled:false}
   info:
     env:
       enabled: false
@@ -59,6 +63,8 @@ zalava:
     dispatcher-enabled: false
   observability:
     enabled: false
+    otlp:
+      enabled: false
   release:
     image: unknown
     revision: unknown
