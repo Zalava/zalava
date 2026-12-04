@@ -1,1 +1,1 @@
-ghcr.io/zalava/ci-playwright@sha256:d29ebdb6d00965f5cc4a2f0ba61b47653db83a4942f1be82043dafc59650975d
+ghcr.io/zalava/ci-playwright@sha256:d0c90db02e69efb20c76aaa272fa1479df2f20da94e801599beed44b1d65c60c
