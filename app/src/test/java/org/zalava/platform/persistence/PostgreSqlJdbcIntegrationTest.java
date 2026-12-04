@@ -18,7 +18,7 @@ class PostgreSqlJdbcIntegrationTest {
 
   @Container
   static final PostgreSQLContainer postgres =
-      new PostgreSQLContainer(DockerImageName.parse("postgres:18.4-alpine"))
+      new PostgreSQLContainer(DockerImageName.parse("postgres:19.0-alpine"))
           .withDatabaseName("zalava_test")
           .withUsername("zalava_test")
           .withPassword("test-only-password");

@@ -34,7 +34,7 @@ class LeydenImageIntegrationTest {
 
     try (Network network = Network.newNetwork();
         PostgreSQLContainer postgres =
-            new PostgreSQLContainer(DockerImageName.parse("postgres:18.4-alpine"))
+            new PostgreSQLContainer(DockerImageName.parse("postgres:19.0-alpine"))
                 .withDatabaseName("zalava_leyden")
                 .withUsername("zalava_leyden")
                 .withPassword(databasePassword)

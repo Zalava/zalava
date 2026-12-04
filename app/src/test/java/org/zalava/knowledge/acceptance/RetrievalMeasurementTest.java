@@ -53,7 +53,7 @@ class RetrievalMeasurementTest {
   private static final Map<String, String> DATABASE_OVERRIDE =
       Map.of(
           "spring.datasource.url",
-          "jdbc:tc:postgresql:18.4-alpine:///zalava_retrieval_"
+          "jdbc:tc:postgresql:19.0-alpine:///zalava_retrieval_"
               + UUID.randomUUID().toString().replace("-", "")
               + "?TC_DAEMON=true");
 

@@ -6,7 +6,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 public final class PostgreSqlTestDatabase {
 
   private static final String JDBC_URL =
-      "jdbc:tc:postgresql:18.4-alpine:///zalava_test?TC_DAEMON=true";
+      "jdbc:tc:postgresql:19.0-alpine:///zalava_test?TC_DAEMON=true";
 
   private PostgreSqlTestDatabase() {}
 
@@ -24,7 +24,7 @@ public final class PostgreSqlTestDatabase {
   }
 
   public static String isolatedJdbcUrl() {
-    return "jdbc:tc:postgresql:18.4-alpine:///zalava_"
+    return "jdbc:tc:postgresql:19.0-alpine:///zalava_"
         + UUID.randomUUID().toString().replace("-", "")
         + "?TC_DAEMON=true";
   }

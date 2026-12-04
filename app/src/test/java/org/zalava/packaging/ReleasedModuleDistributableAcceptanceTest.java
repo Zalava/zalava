@@ -111,7 +111,7 @@ class ReleasedModuleDistributableAcceptanceTest {
                     .orElseThrow()
                     .path());
         PostgreSQLContainer postgres =
-            new PostgreSQLContainer(DockerImageName.parse("postgres:18.4-alpine"))
+            new PostgreSQLContainer(DockerImageName.parse("postgres:19.0-alpine"))
                 .withDatabaseName("zalava_acceptance")
                 .withUsername("zalava_acceptance")
                 .withPassword(UUID.randomUUID().toString());
@@ -897,7 +897,7 @@ class ReleasedModuleDistributableAcceptanceTest {
     Release releasedTime = downloadReleases(Set.of("time")).getFirst();
     try (CatalogReleaseProxy proxy = new CatalogReleaseProxy(diagnostics, releasedTime.path());
         PostgreSQLContainer postgres =
-            new PostgreSQLContainer(DockerImageName.parse("postgres:18.4-alpine"))
+            new PostgreSQLContainer(DockerImageName.parse("postgres:19.0-alpine"))
                 .withDatabaseName("zalava_public_catalog")
                 .withUsername("zalava_public_catalog")
                 .withPassword(UUID.randomUUID().toString());
@@ -1002,7 +1002,7 @@ class ReleasedModuleDistributableAcceptanceTest {
 
             """)));
     try (PostgreSQLContainer postgres =
-            new PostgreSQLContainer(DockerImageName.parse("postgres:18.4-alpine"))
+            new PostgreSQLContainer(DockerImageName.parse("postgres:19.0-alpine"))
                 .withDatabaseName("provider_acceptance")
                 .withUsername("provider_acceptance")
                 .withPassword(UUID.randomUUID().toString());

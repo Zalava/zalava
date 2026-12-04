@@ -16,7 +16,7 @@ import org.testcontainers.utility.DockerImageName;
 class ChannelLinkChallengeMigrationTest {
   @Container
   static final PostgreSQLContainer postgres =
-      new PostgreSQLContainer(DockerImageName.parse("postgres:18.4-alpine"));
+      new PostgreSQLContainer(DockerImageName.parse("postgres:19.0-alpine"));
 
   @Test
   void upgradesExistingChallengesWithAnAccountIndexAndPreservesForeignKeyEnforcement()
