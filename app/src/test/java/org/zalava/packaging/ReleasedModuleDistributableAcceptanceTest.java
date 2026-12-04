@@ -1462,30 +1462,7 @@ class ReleasedModuleDistributableAcceptanceTest {
       Path workspace)
       throws Exception {
     page.setViewportSize(1440, 900);
-    WireMockServer ha = new WireMockServer(0);
-    ha.start();
-    try {
-      ha.stubFor(
-          get(urlEqualTo("/api/states"))
-              .willReturn(
-                  okJson(
-                      "[{\"entity_id\":\"light.room\",\"state\":\"off\",\"attributes\":{\"friendly_name\":\"Room light\"}},{\"entity_id\":\"light.denied\",\"state\":\"off\",\"attributes\":{\"friendly_name\":\"Other room light\"}}]")));
-      ha.stubFor(
-          get(urlEqualTo("/api/states/light.offline"))
-              .willReturn(okJson("{\"entity_id\":\"light.offline\",\"state\":\"unavailable\"}")));
-      ha.stubFor(
-          get(urlEqualTo("/api/services"))
-              .willReturn(
-                  okJson(
-                      "[{\"domain\":\"light\",\"services\":{\"turn_on\":{\"target\":{},\"fields\":{}},\"turn_off\":{\"target\":{},\"fields\":{}}}}]")));
-      ha.stubFor(
-          get(urlEqualTo("/api/states/light.room"))
-              .willReturn(okJson("{\"entity_id\":\"light.room\",\"state\":\"off\"}")));
-      ha.stubFor(
-          WireMock.post(urlEqualTo("/api/services/light/turn_on"))
-              .withHeader("Authorization", equalTo("Bearer ha-chat-secret"))
-              .withRequestBody(equalToJson("{\"entity_id\":\"light.room\"}"))
-              .willReturn(okJson("[]")));
+    try (var ha = new HomeAssistantDiscoveryFixture("ha-chat-secret")) {
       page.navigate(baseUrl + "/modules/zalava-module-home-assistant");
       page.locator("input[name='configuration.home-assistant.baseUrl']").fill(ha.baseUrl());
       page.locator("input[name='configuration.home-assistant.tokenRef']").fill("ha-chat-token");
@@ -1494,21 +1471,26 @@ class ReleasedModuleDistributableAcceptanceTest {
       page.locator("#configuration button[type=submit]").first().click();
       startModule(page, "zalava-module-home-assistant");
 
-      String discoveryMarker = "Home Assistant find entities and actions";
+      String discoveryMarker = "Find the room light in the living room and its actions";
       String entityCallback =
           ZalavaToolCallbackNames.forTool("home-assistant", "home_assistant_entities");
       String actionsCallback =
           ZalavaToolCallbackNames.forTool("home-assistant", "home_assistant_actions");
       String discoveryCalls =
           """
-          data: {"id":"ha-discovery","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"ha-entities","type":"function","function":{"name":"%s","arguments":"{}"}},{"index":1,"id":"ha-actions","type":"function","function":{"name":"%s","arguments":"{}"}}]},"finish_reason":null}]}
+          data: {"id":"ha-discovery","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"ha-entities","type":"function","function":{"name":"%s","arguments":%s}},{"index":1,"id":"ha-actions","type":"function","function":{"name":"%s","arguments":"{}"}}]},"finish_reason":null}]}
 
           data: {"id":"ha-discovery","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
 
           data: [DONE]
 
           """
-              .formatted(entityCallback, actionsCallback);
+              .formatted(
+                  entityCallback,
+                  JSON.writeValueAsString(
+                      JSON.writeValueAsString(
+                          Map.of("area", "Living room", "domain", "light", "query", "Room light"))),
+                  actionsCallback);
       modelServer.stubFor(
           WireMock.post(urlEqualTo("/v1/chat/completions"))
               .atPriority(-3)
@@ -1546,14 +1528,66 @@ class ReleasedModuleDistributableAcceptanceTest {
       page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
           .click();
       page.getByText("Which room light do you mean?").waitFor();
-      ha.verify(1, getRequestedFor(urlEqualTo("/api/states")));
-      ha.verify(1, getRequestedFor(urlEqualTo("/api/services")));
-      ha.verify(0, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      assertThat(ha.stateLists()).isEqualTo(1);
+      assertThat(ha.serviceLists()).isEqualTo(1);
+      assertThat(ha.actionRequests()).hasSize(0);
       modelServer.verify(
           postRequestedFor(urlEqualTo("/v1/chat/completions"))
               .withRequestBody(containing("light.room"))
               .withRequestBody(containing("light.denied"))
-              .withRequestBody(containing("turn_on")));
+              .withRequestBody(containing("turn_on"))
+              .withRequestBody(containing("Warm scene"))
+              .withRequestBody(notContaining("light.other_area"))
+              .withRequestBody(notContaining("light.registry_only")));
+      for (int width : new int[] {1440, 768, 390}) {
+        page.setViewportSize(width, 900);
+        if (width <= 1024) {
+          page.waitForFunction(
+              "getComputedStyle(document.querySelector('.zalava-navbar .navbar-menu')).visibility==='hidden' && document.querySelector('.zalava-navbar .navbar-menu').getBoundingClientRect().right<=0");
+        }
+        var clarification = page.getByText("Which room light do you mean?");
+        clarification.scrollIntoViewIfNeeded();
+        assertThat((Boolean) clarification.evaluate("e => e.scrollWidth <= e.clientWidth"))
+            .isTrue();
+        page.screenshot(
+            new Page.ScreenshotOptions()
+                .setPath(diagnostics.resolve("home-assistant-clarification-" + width + ".png")));
+      }
+      page.setViewportSize(1440, 900);
+      APIResponse lookup =
+          post(
+              page.context(),
+              page,
+              "/api/zalava/providers/home-assistant/tools/home_assistant_entities/invoke",
+              Map.of("arguments", Map.of("area", "living_room", "query", "light.room")));
+      assertThat(lookup.status()).isEqualTo(200);
+      var lookupResult = JSON.readTree(lookup.text());
+      assertThat(lookupResult.path("success").asBoolean()).isTrue();
+      assertThat(lookupResult.path("content").path("entities")).hasSize(1);
+      assertThat(lookupResult.path("content").path("entities").get(0).path("entityId").asString())
+          .isEqualTo("light.room");
+
+      String missingAreaMarker = "Find the room light in the missing annex";
+      stubHomeActionTurn(
+          modelServer,
+          missingAreaMarker,
+          -5,
+          homeAssistantToolCall(entityCallback, Map.of("area", "Missing annex", "domain", "light")),
+          "I could not find that area. Give me the light's name or entity ID.");
+      page.navigate(baseUrl + "/chat");
+      page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
+      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("New conversation"))
+          .click();
+      page.locator("#message").fill(missingAreaMarker);
+      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
+          .click();
+      page.getByText("I could not find that area. Give me the light's name or entity ID.")
+          .waitFor();
+      modelServer.verify(
+          postRequestedFor(urlEqualTo("/v1/chat/completions"))
+              .withRequestBody(containing(missingAreaMarker))
+              .withRequestBody(containing("No Home Assistant area matched")));
+      assertThat(ha.actionRequests()).hasSize(0);
 
       String marker = "Home Assistant turn on light.room and light.denied";
       String callback =
@@ -1561,7 +1595,15 @@ class ReleasedModuleDistributableAcceptanceTest {
       String arguments =
           JSON.writeValueAsString(
               JSON.writeValueAsString(
-                  Map.of("domain", "light", "action", "turn_on", "entityId", "light.room")));
+                  Map.of(
+                      "domain",
+                      "light",
+                      "action",
+                      "turn_on",
+                      "entityId",
+                      "light.room",
+                      "serviceData",
+                      Map.of("effect", "warm"))));
       String deniedArguments =
           JSON.writeValueAsString(
               JSON.writeValueAsString(
@@ -1614,7 +1656,7 @@ class ReleasedModuleDistributableAcceptanceTest {
       page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
           .click();
       page.getByText("The light action awaits your approval.").waitFor();
-      ha.verify(0, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      assertThat(ha.actionRequests()).hasSize(0);
       page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions"))
           .click();
       var cards =
@@ -1663,7 +1705,7 @@ class ReleasedModuleDistributableAcceptanceTest {
                     requestId);
         assertThat(attempt).contains("failure");
       }
-      ha.verify(0, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      assertThat(ha.actionRequests()).hasSize(0);
       PlaywrightAssertions.assertThat(cards).hasCount(3);
       approved
           .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Allow once"))
@@ -1671,19 +1713,21 @@ class ReleasedModuleDistributableAcceptanceTest {
       page.getByText(
               "Permission allowed once; the provider returned success. External effects were not independently verified.")
           .waitFor();
-      ha.verify(1, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      assertThat(ha.actionRequests()).hasSize(1);
+      assertThat(ha.actionRequests())
+          .containsExactly(JSON.valueToTree(Map.of("entity_id", "light.room", "effect", "warm")));
       denied
           .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Deny").setExact(true))
           .click();
       page.getByText("Permission denied; operation was not run.").waitFor();
-      ha.verify(1, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      assertThat(ha.actionRequests()).hasSize(1);
       offline
           .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Allow once"))
           .click();
       page.getByText(
               "Permission allowed once, but the operation returned an error. Check the result before retrying.")
           .waitFor();
-      ha.verify(1, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      assertThat(ha.actionRequests()).hasSize(1);
       for (int width : new int[] {1440, 768, 390}) {
         page.setViewportSize(width, 900);
         if (width <= 1024)
@@ -1742,7 +1786,7 @@ class ReleasedModuleDistributableAcceptanceTest {
       restored.locator(".answer-execution > summary").click();
       PlaywrightAssertions.assertThat(restored.locator(".answer-tool > summary").first())
           .containsText("Timing unavailable");
-      ha.verify(1, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+      assertThat(ha.actionRequests()).hasSize(1);
       for (int width : new int[] {1440, 768, 390}) {
         page.setViewportSize(width, 900);
         if (width <= 1024)
@@ -1770,8 +1814,6 @@ class ReleasedModuleDistributableAcceptanceTest {
               .toList()
               .toString());
       throw failure;
-    } finally {
-      ha.stop();
     }
   }
 
@@ -1779,7 +1821,7 @@ class ReleasedModuleDistributableAcceptanceTest {
       Page page,
       Browser browser,
       WireMockServer modelServer,
-      WireMockServer ha,
+      HomeAssistantDiscoveryFixture ha,
       PostgreSQLContainer postgres,
       Path workspace)
       throws Exception {
@@ -1792,7 +1834,15 @@ class ReleasedModuleDistributableAcceptanceTest {
     String arguments =
         JSON.writeValueAsString(
             JSON.writeValueAsString(
-                Map.of("domain", "light", "action", "turn_on", "entityId", "light.room")));
+                Map.of(
+                    "domain",
+                    "light",
+                    "action",
+                    "turn_on",
+                    "entityId",
+                    "light.room",
+                    "serviceData",
+                    Map.of("effect", "warm"))));
     String actionCall =
         """
         data: {"id":"ha-standing","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"standing-action","type":"function","function":{"name":"%s","arguments":%s}}]},"finish_reason":null}]}
@@ -1814,7 +1864,7 @@ class ReleasedModuleDistributableAcceptanceTest {
     stubHomeActionTurn(
         modelServer,
         unavailableMarker,
-        -24,
+        -26,
         actionCall,
         "The target is unavailable; check its state before retrying.");
     page.navigate(baseUrl + "/chat");
@@ -1844,7 +1894,7 @@ class ReleasedModuleDistributableAcceptanceTest {
             Map.of());
     assertThat(grant.status()).isEqualTo(200);
     assertThat(JSON.readTree(grant.text()).path("success").booleanValue()).isTrue();
-    ha.verify(2, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+    assertThat(ha.actionRequests()).hasSize(2);
     page.navigate(baseUrl + "/chat");
     page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
     page.getByRole(AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"))
@@ -1854,7 +1904,7 @@ class ReleasedModuleDistributableAcceptanceTest {
         .click();
     page.getByText("Home Assistant accepted the action; its physical outcome is not verified.")
         .waitFor();
-    ha.verify(3, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+    assertThat(ha.actionRequests()).hasSize(3);
     modelServer.verify(
         postRequestedFor(urlEqualTo("/v1/chat/completions"))
             .withRequestBody(containing(repeatMarker))
@@ -1862,15 +1912,30 @@ class ReleasedModuleDistributableAcceptanceTest {
     var liveAnswer = page.locator(".message.assistant").last();
     liveAnswer.locator(".answer-execution > summary").click();
     PlaywrightAssertions.assertThat(liveAnswer.locator(".answer-tool > summary")).hasCount(1);
-    ha.stubFor(
-        get(urlEqualTo("/api/states/light.room"))
-            .atPriority(1)
-            .willReturn(okJson("{\"entity_id\":\"light.room\",\"state\":\"unavailable\"}")));
+    String staleOptionMarker = "Try the previous Home Assistant scene again";
+    stubHomeActionTurn(
+        modelServer,
+        staleOptionMarker,
+        -24,
+        actionCall,
+        "That effect is no longer available. Choose an updated option.");
+    ha.setEffect("cool");
+    page.locator("#message").fill(staleOptionMarker);
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
+        .click();
+    page.getByText("That effect is no longer available. Choose an updated option.").waitFor();
+    modelServer.verify(
+        postRequestedFor(urlEqualTo("/v1/chat/completions"))
+            .withRequestBody(containing(staleOptionMarker))
+            .withRequestBody(containing("must use a listed option value")));
+    assertThat(ha.actionRequests()).hasSize(3);
+    ha.setEffect("warm");
+    ha.setRoomState("unavailable");
     page.locator("#message").fill(unavailableMarker);
     page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
         .click();
     page.getByText("The target is unavailable; check its state before retrying.").waitFor();
-    ha.verify(3, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+    assertThat(ha.actionRequests()).hasSize(3);
     modelServer.verify(
         postRequestedFor(urlEqualTo("/v1/chat/completions"))
             .withRequestBody(containing(unavailableMarker))
@@ -1903,7 +1968,7 @@ class ReleasedModuleDistributableAcceptanceTest {
     uncertain.locator(".answer-tool > summary").first().click();
     PlaywrightAssertions.assertThat(uncertain)
         .containsText("The action outcome could not be verified. Check its state before retrying.");
-    ha.verify(3, postRequestedFor(urlEqualTo("/api/services/light/turn_on")));
+    assertThat(ha.actionRequests()).hasSize(3);
     try (var outsider = browser.newContext()) {
       Page outsiderPage = outsider.newPage();
       signIn(outsiderPage, "released-clock-member", INITIAL_PASSWORD + "-changed", false);
@@ -1927,6 +1992,18 @@ class ReleasedModuleDistributableAcceptanceTest {
               .setPath(diagnostics.resolve("home-assistant-standing-unknown-" + width + ".png")));
     }
     page.setViewportSize(1440, 900);
+  }
+
+  private static String homeAssistantToolCall(String callback, Map<String, Object> arguments) {
+    return """
+        data: {"id":"ha-lookup","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"ha-area-lookup","type":"function","function":{"name":"%s","arguments":%s}}]},"finish_reason":null}]}
+
+        data: {"id":"ha-lookup","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+        data: [DONE]
+
+        """
+        .formatted(callback, JSON.writeValueAsString(JSON.writeValueAsString(arguments)));
   }
 
   private void stubHomeActionTurn(

@@ -94,6 +94,7 @@ dependencies {
     testImplementation 'com.deque.html.axe-core:playwright:4.14.0'
     testImplementation 'org.springframework.ai:spring-ai-tool-search-advisor'
     testImplementation 'org.wiremock:wiremock-standalone:3.13.2'
+    testImplementation 'io.undertow:undertow-core:2.4.3.Final'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
