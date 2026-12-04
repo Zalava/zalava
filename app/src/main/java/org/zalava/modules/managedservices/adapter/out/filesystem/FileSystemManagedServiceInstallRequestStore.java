@@ -1,6 +1,5 @@
 package org.zalava.modules.managedservices.adapter.out.filesystem;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,12 +9,19 @@ import java.util.List;
 import java.util.Optional;
 import org.zalava.modules.managedservices.application.ManagedServiceInstallRequest;
 import org.zalava.modules.managedservices.application.port.out.ManagedServiceInstallRequestStore;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
 
 /** Atomic filesystem persistence for aggregate install decisions across application restarts. */
 public final class FileSystemManagedServiceInstallRequestStore
     implements ManagedServiceInstallRequestStore {
 
-  private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+  private static final ObjectMapper JSON =
+      new ObjectMapper()
+          .rebuild()
+          .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+          .build();
   private final Path directory;
 
   public FileSystemManagedServiceInstallRequestStore(Path root) {
@@ -37,7 +43,7 @@ public final class FileSystemManagedServiceInstallRequestStore
       Files.move(
           temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
       return request;
-    } catch (IOException ex) {
+    } catch (IOException | JacksonException ex) {
       throw new IllegalStateException(
           "Unable to persist managed-install request: " + request.requestId(), ex);
     } finally {
@@ -54,7 +60,7 @@ public final class FileSystemManagedServiceInstallRequestStore
     if (!Files.isRegularFile(path)) return Optional.empty();
     try {
       return Optional.of(JSON.readValue(path.toFile(), ManagedServiceInstallRequest.class));
-    } catch (IOException ex) {
+    } catch (JacksonException ex) {
       throw new IllegalStateException("Unable to read managed-install request: " + requestId, ex);
     }
   }
@@ -80,7 +86,7 @@ public final class FileSystemManagedServiceInstallRequestStore
   private ManagedServiceInstallRequest read(Path path) {
     try {
       return JSON.readValue(path.toFile(), ManagedServiceInstallRequest.class);
-    } catch (IOException ex) {
+    } catch (JacksonException ex) {
       throw new IllegalStateException(
           "Unable to read managed-install request: " + path.getFileName(), ex);
     }

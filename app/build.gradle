@@ -3,7 +3,7 @@ import org.springframework.boot.gradle.tasks.run.BootRun
 plugins {
     id 'java-library'
     id 'org.springframework.boot'
-    id 'gg.jte.gradle' version '3.2.4'
+    id 'gg.jte.gradle' version '3.2.5'
 }
 
 // Deliberately separate from runtimeClasspath, developmentOnly and test runtimes.
@@ -50,8 +50,10 @@ rootProject.tasks.named('spotlessJava') {
     mustRunAfter tasks.named('buildFrontend')
 }
 
+def bootuiVersion = '2.6.0'
+
 dependencies {
-    bootuiRuntime 'com.julien-dubois.bootui:bootui-spring-boot-starter:2.1.0'
+    bootuiRuntime "com.julien-dubois.bootui:bootui-spring-boot-starter:${bootuiVersion}"
 
     implementation project(':module-api')
     externalModuleFixtureImplementation project(':module-api')
@@ -72,7 +74,7 @@ dependencies {
     implementation 'org.springframework.ai:spring-ai-starter-model-bedrock-converse'
     implementation 'org.springframework.ai:spring-ai-tool-search-tool'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    implementation 'org.springframework.cloud:spring-cloud-context:5.0.3'
+    implementation 'org.springframework.cloud:spring-cloud-context'
     runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     implementation 'org.springframework.boot:spring-boot-starter-security'
@@ -637,7 +639,7 @@ tasks.register('verifyBootuiIsolation') {
             }
         }
         def starter = consoleRuntime.files.find {
-            it.name == 'bootui-spring-boot-starter-2.1.0.jar'
+            it.name == "bootui-spring-boot-starter-${bootuiVersion}.jar"
         }
         if (starter == null || !consoleClasspath.contains(starter)) {
             throw new GradleException('BootUI must be present only on bootuiRun')
