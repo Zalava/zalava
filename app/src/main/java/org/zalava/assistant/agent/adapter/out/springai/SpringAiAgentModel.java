@@ -3,6 +3,7 @@ package org.zalava.assistant.agent.adapter.out.springai;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import org.springaicommunity.agent.advisors.InterruptAdvisor;
 import org.springframework.ai.chat.client.AdvisorParams;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ChatClientRequest;
@@ -40,6 +41,11 @@ import tools.jackson.databind.ObjectMapper;
 
 @Component
 public final class SpringAiAgentModel implements AgentModel {
+  private static final InterruptAdvisor INTERRUPT_ADVISOR =
+      InterruptAdvisor.builder()
+          .interruptSignal(() -> Thread.currentThread().isInterrupted())
+          .build();
+
   private final ChatClient chatClient;
   private final ModelGenerationSource<ChatClient> generations;
   private final WorkspaceAgentPrompt systemPrompt;
@@ -272,6 +278,7 @@ public final class SpringAiAgentModel implements AgentModel {
         .tools(generation.toolCallingEnabled() ? callbacks(tools).toArray() : new Object[0])
         .advisors(
             a -> {
+              a.advisors(INTERRUPT_ADVISOR);
               a.param(ChatMemory.CONVERSATION_ID, conversationId);
               a.param(AgentModelInput.ADVISOR_KEY, input);
               AgentRunContext.current().ifPresent(id -> a.param(AgentRunContext.KEY, id));
