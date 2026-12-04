@@ -10,13 +10,11 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+import org.zalava.support.PostgreSqlTestDatabase;
 
 @Testcontainers
 class ChannelLinkChallengeMigrationTest {
-  @Container
-  static final PostgreSQLContainer postgres =
-      new PostgreSQLContainer(DockerImageName.parse("postgres:19.0-alpine"));
+  @Container static final PostgreSQLContainer postgres = PostgreSqlTestDatabase.newContainer();
 
   @Test
   void upgradesExistingChallengesWithAnAccountIndexAndPreservesForeignKeyEnforcement()

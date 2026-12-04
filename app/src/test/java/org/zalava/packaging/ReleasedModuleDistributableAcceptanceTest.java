@@ -55,7 +55,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.capabilities.approval.adapter.out.filesystem.FileSystemApprovalRequestStore;
 import org.zalava.capabilities.discovery.adapter.out.springai.ZalavaToolCallbackNames;
@@ -63,6 +62,7 @@ import org.zalava.identity.accounts.domain.AccountId;
 import org.zalava.identity.accounts.domain.Actor;
 import org.zalava.support.AcceptanceTiming;
 import org.zalava.support.DigitalPdfFixture;
+import org.zalava.support.PostgreSqlTestDatabase;
 import org.zalava.tasks.adapter.in.jobrunr.TaskHandler;
 import org.zalava.tasks.adapter.out.filesystem.ActorFileSystemTaskStore;
 import org.zalava.tasks.domain.ActorTaskExecutionReference;
@@ -111,7 +111,7 @@ class ReleasedModuleDistributableAcceptanceTest {
                     .orElseThrow()
                     .path());
         PostgreSQLContainer postgres =
-            new PostgreSQLContainer(DockerImageName.parse("postgres:19.0-alpine"))
+            PostgreSqlTestDatabase.newContainer()
                 .withDatabaseName("zalava_acceptance")
                 .withUsername("zalava_acceptance")
                 .withPassword(UUID.randomUUID().toString());
@@ -897,7 +897,7 @@ class ReleasedModuleDistributableAcceptanceTest {
     Release releasedTime = downloadReleases(Set.of("time")).getFirst();
     try (CatalogReleaseProxy proxy = new CatalogReleaseProxy(diagnostics, releasedTime.path());
         PostgreSQLContainer postgres =
-            new PostgreSQLContainer(DockerImageName.parse("postgres:19.0-alpine"))
+            PostgreSqlTestDatabase.newContainer()
                 .withDatabaseName("zalava_public_catalog")
                 .withUsername("zalava_public_catalog")
                 .withPassword(UUID.randomUUID().toString());
@@ -1002,7 +1002,7 @@ class ReleasedModuleDistributableAcceptanceTest {
 
             """)));
     try (PostgreSQLContainer postgres =
-            new PostgreSQLContainer(DockerImageName.parse("postgres:19.0-alpine"))
+            PostgreSqlTestDatabase.newContainer()
                 .withDatabaseName("provider_acceptance")
                 .withUsername("provider_acceptance")
                 .withPassword(UUID.randomUUID().toString());

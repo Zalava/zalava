@@ -12,9 +12,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
+import org.zalava.support.PostgreSqlTestDatabase;
 
 @Tag("postgresql")
 @SpringBootTest
@@ -23,7 +23,7 @@ class PostgreSqlSchemaParityIntegrationTest {
 
   @Container
   static final PostgreSQLContainer postgres =
-      new PostgreSQLContainer(DockerImageName.parse("postgres:19.0-alpine"))
+      PostgreSqlTestDatabase.newContainer()
           .withDatabaseName("zalava_schema_parity")
           .withUsername("zalava_test")
           .withPassword("test-only-password");
