@@ -64,6 +64,8 @@ dependencies {
     implementation 'org.jobrunr:jobrunr-spring-boot-4-starter'
     implementation 'org.springaicommunity:spring-ai-agent-utils'
     implementation 'org.springframework.ai:spring-ai-client-chat'
+    implementation 'org.springframework.ai:spring-ai-session'
+    implementation 'org.springframework.ai:spring-ai-session-advisor'
     implementation 'org.springframework.ai:spring-ai-starter-mcp-client'
     implementation 'org.springframework.ai:spring-ai-starter-model-anthropic'
     implementation 'org.springframework.ai:spring-ai-starter-model-ollama'

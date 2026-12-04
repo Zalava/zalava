@@ -11,7 +11,6 @@ import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.StructuredOutputValidationAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
-import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -19,6 +18,7 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.model.tool.ToolExecutionResult;
+import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.resolution.StaticToolCallbackResolver;
 import org.springframework.beans.factory.ObjectProvider;
@@ -279,7 +279,7 @@ public final class SpringAiAgentModel implements AgentModel {
         .advisors(
             a -> {
               a.advisors(INTERRUPT_ADVISOR);
-              a.param(ChatMemory.CONVERSATION_ID, conversationId);
+              a.param(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, conversationId);
               a.param(AgentModelInput.ADVISOR_KEY, input);
               AgentRunContext.current().ifPresent(id -> a.param(AgentRunContext.KEY, id));
             });

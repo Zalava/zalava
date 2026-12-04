@@ -17,6 +17,11 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.session.CreateSessionRequest;
+import org.springframework.ai.session.DefaultSessionService;
+import org.springframework.ai.session.EventFilter;
+import org.springframework.ai.session.SessionEvent;
+import org.springframework.ai.session.SessionService;
 import org.zalava.assistant.conversation.adapter.out.filesystem.FileSystemConversationStore;
 import org.zalava.assistant.conversation.application.port.in.ConversationRepository;
 import org.zalava.assistant.conversation.domain.ConversationMessage;
@@ -28,58 +33,51 @@ class SpringAiChatMemoryRepositoryPersistenceTest {
   @Test
   void fullHistoryIsRetainedWhileTheReadViewIsWindowed() {
     FileSystemConversationStore store = new FileSystemConversationStore(workspace);
-    SpringAiChatMemoryRepository repository = new SpringAiChatMemoryRepository(store);
-    MessageWindowChatMemory memory = memory(repository, 3);
+    ZalavaSessionRepository repository = new ZalavaSessionRepository(store);
+    SessionService service = sessionService(repository);
+    service.findOrCreate(CreateSessionRequest.builder().id("web").build());
 
-    memory.add(
-        "web",
-        List.of(
-            new UserMessage("m1"),
-            new UserMessage("m2"),
-            new UserMessage("m3"),
-            new UserMessage("m4"),
-            new UserMessage("m5")));
+    for (String text : List.of("m1", "m2", "m3", "m4", "m5")) {
+      service.appendMessage("web", new UserMessage(text));
+    }
 
-    assertThat(texts(memory.get("web"))).containsExactly("m3", "m4", "m5");
-    assertThat(texts(repository.findByConversationId("web")))
-        .containsExactly("m1", "m2", "m3", "m4", "m5");
+    assertThat(texts(windowed(service, "web", 3))).containsExactly("m3", "m4", "m5");
+    assertThat(texts(service.getMessages("web"))).containsExactly("m1", "m2", "m3", "m4", "m5");
   }
 
   @Test
   void restartReconstructsTheSameWindowFromPersistedHistory() {
-    SpringAiChatMemoryRepository repository =
-        new SpringAiChatMemoryRepository(new FileSystemConversationStore(workspace));
-    MessageWindowChatMemory memory = memory(repository, 3);
-    memory.add(
-        "web",
-        List.of(
-            new UserMessage("m1"),
-            new UserMessage("m2"),
-            new UserMessage("m3"),
-            new UserMessage("m4")));
-    List<String> beforeRestart = texts(memory.get("web"));
+    ZalavaSessionRepository repository =
+        new ZalavaSessionRepository(new FileSystemConversationStore(workspace));
+    SessionService service = sessionService(repository);
+    service.findOrCreate(CreateSessionRequest.builder().id("web").build());
+    for (String text : List.of("m1", "m2", "m3", "m4")) {
+      service.appendMessage("web", new UserMessage(text));
+    }
+    List<String> beforeRestart = texts(windowed(service, "web", 3));
 
-    SpringAiChatMemoryRepository reopened =
-        new SpringAiChatMemoryRepository(new FileSystemConversationStore(workspace));
-    MessageWindowChatMemory reopenedMemory = memory(reopened, 3);
+    ZalavaSessionRepository reopened =
+        new ZalavaSessionRepository(new FileSystemConversationStore(workspace));
+    SessionService reopenedService = sessionService(reopened);
 
-    assertThat(texts(reopenedMemory.get("web"))).isEqualTo(beforeRestart);
-    assertThat(texts(reopened.findByConversationId("web"))).containsExactly("m1", "m2", "m3", "m4");
+    assertThat(texts(windowed(reopenedService, "web", 3))).isEqualTo(beforeRestart);
+    assertThat(texts(reopenedService.getMessages("web"))).containsExactly("m1", "m2", "m3", "m4");
   }
 
   @Test
   void persistedTextTurnsReloadInConversationOrder() {
-    SpringAiChatMemoryRepository repository =
-        new SpringAiChatMemoryRepository(new FileSystemConversationStore(workspace));
-    MessageWindowChatMemory memory = memory(repository, 10);
-    memory.add("web", List.of(new UserMessage("question-1")));
-    memory.add("web", List.of(new AssistantMessage("answer-1")));
-    memory.add("web", List.of(new UserMessage("question-2")));
-    memory.add("web", List.of(new AssistantMessage("answer-2")));
+    ZalavaSessionRepository repository =
+        new ZalavaSessionRepository(new FileSystemConversationStore(workspace));
+    SessionService service = sessionService(repository);
+    service.findOrCreate(CreateSessionRequest.builder().id("web").build());
+    service.appendMessage("web", new UserMessage("question-1"));
+    service.appendMessage("web", new AssistantMessage("answer-1"));
+    service.appendMessage("web", new UserMessage("question-2"));
+    service.appendMessage("web", new AssistantMessage("answer-2"));
 
     List<Message> reloaded =
-        new SpringAiChatMemoryRepository(new FileSystemConversationStore(workspace))
-            .findByConversationId("web");
+        sessionService(new ZalavaSessionRepository(new FileSystemConversationStore(workspace)))
+            .getMessages("web");
 
     assertThat(reloaded)
         .extracting(Message::getMessageType)
@@ -89,22 +87,27 @@ class SpringAiChatMemoryRepositoryPersistenceTest {
   }
 
   @Test
-  void clearActsAsTheRollbackBoundaryForTheRetainedHistory() {
-    SpringAiChatMemoryRepository repository =
-        new SpringAiChatMemoryRepository(new FileSystemConversationStore(workspace));
-    MessageWindowChatMemory memory = memory(repository, 2);
-    memory.add("web", List.of(new UserMessage("m1"), new UserMessage("m2"), new UserMessage("m3")));
+  void deleteActsAsTheRollbackBoundaryForTheRetainedHistory() {
+    ZalavaSessionRepository repository =
+        new ZalavaSessionRepository(new FileSystemConversationStore(workspace));
+    SessionService service = sessionService(repository);
+    service.findOrCreate(CreateSessionRequest.builder().id("web").build());
+    service.appendMessage("web", new UserMessage("m1"));
+    service.appendMessage("web", new UserMessage("m2"));
+    service.appendMessage("web", new UserMessage("m3"));
 
-    memory.clear("web");
+    service.delete("web");
 
-    assertThat(memory.get("web")).isEmpty();
-    assertThat(repository.findByConversationId("web")).isEmpty();
+    assertThat(repository.findEvents("web", EventFilter.all())).isEmpty();
+    assertThat(repository.findById("web")).isNull();
   }
 
   @Test
   void concurrentAppendsAreForwardedAndAllReload() throws Exception {
     ConcurrentConversationRepository conversations = new ConcurrentConversationRepository();
-    SpringAiChatMemoryRepository repository = new SpringAiChatMemoryRepository(conversations);
+    ZalavaSessionRepository repository = new ZalavaSessionRepository(conversations);
+    SessionService service = sessionService(repository);
+    service.findOrCreate(CreateSessionRequest.builder().id("web").build());
     int appends = 64;
     ExecutorService executor = Executors.newFixedThreadPool(8);
     CountDownLatch start = new CountDownLatch(1);
@@ -116,7 +119,7 @@ class SpringAiChatMemoryRepositoryPersistenceTest {
             () -> {
               try {
                 start.await();
-                repository.appendAll("web", List.of(new UserMessage("m" + index)));
+                service.appendMessage("web", new UserMessage("m" + index));
               } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
               } finally {
@@ -130,15 +133,21 @@ class SpringAiChatMemoryRepositoryPersistenceTest {
       executor.shutdownNow();
     }
 
-    assertThat(repository.findByConversationId("web")).hasSize(appends);
+    assertThat(service.getMessages("web")).hasSize(appends);
   }
 
-  private static MessageWindowChatMemory memory(
-      SpringAiChatMemoryRepository repository, int maxMessages) {
-    return MessageWindowChatMemory.builder()
-        .chatMemoryRepository(repository)
-        .maxMessages(maxMessages)
+  private static SessionService sessionService(ZalavaSessionRepository repository) {
+    return DefaultSessionService.builder()
+        .sessionRepository(repository)
+        .allowSystemMessages(true)
         .build();
+  }
+
+  private static List<Message> windowed(SessionService service, String sessionId, int maxMessages) {
+    return service.getEvents(sessionId, EventFilter.lastN(maxMessages)).stream()
+        .filter(SessionEvent::hasMessage)
+        .map(SessionEvent::getMessage)
+        .toList();
   }
 
   private static List<String> texts(List<Message> messages) {

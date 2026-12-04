@@ -2,7 +2,7 @@ package org.zalava.assistant.agent;
 
 import java.time.Instant;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
 import org.zalava.assistant.agent.application.port.in.AgentExecution;
 import org.zalava.assistant.agent.application.port.out.AgentModel;
 import org.zalava.assistant.agent.application.port.out.AgentRunStore;
@@ -40,7 +40,8 @@ public final class DefaultAgent implements Agent {
                 return chatClient
                     .prompt(prompt)
                     .tools(tools.toArray())
-                    .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationId))
+                    .advisors(
+                        a -> a.param(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, conversationId))
                     .call()
                     .content();
               }
@@ -54,7 +55,8 @@ public final class DefaultAgent implements Agent {
                 return chatClient
                     .prompt(prompt)
                     .tools(tools.toArray())
-                    .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationId))
+                    .advisors(
+                        a -> a.param(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, conversationId))
                     .call()
                     .entity(resultType);
               }
