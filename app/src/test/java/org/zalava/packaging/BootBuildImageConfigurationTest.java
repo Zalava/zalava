@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class BootBuildImageConfigurationTest {
 
   @Test
-  void dockerImageUsesBuildpackManagedJava25LeydenAotCacheWithDisposablePostgresqlTraining()
+  void dockerImageUsesBuildpackManagedJava27LeydenAotCacheWithDisposablePostgresqlTraining()
       throws IOException {
     String buildFile = Files.readString(Path.of("build.gradle"));
 
@@ -20,7 +20,7 @@ class BootBuildImageConfigurationTest {
         .contains("providers.gradleProperty('oci.cache-prefix')")
         .contains("ci/oci/builder.txt")
         .contains("ci/oci/run-image.txt")
-        .contains("'BP_JVM_VERSION': '25.*'")
+        .contains("'BP_JVM_VERSION': '27.*'")
         .contains("'BP_JVM_AOTCACHE_ENABLED': aotCache")
         .contains("providers.gradleProperty('leyden.training.network')")
         .contains("providers.gradleProperty('leyden.training.jdbc-url')")

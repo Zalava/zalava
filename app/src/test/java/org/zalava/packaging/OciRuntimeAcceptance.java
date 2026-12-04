@@ -54,7 +54,7 @@ final class OciRuntimeAcceptance {
         .contains(
             "PROBE processors=1",
             "PROBE value=mounted-value",
-            "PROBE compact=false",
+            "PROBE compact=true",
             "PROBE exitOnOom=true",
             "PROBE dump=false",
             "Calculated JVM Memory Configuration");

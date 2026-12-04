@@ -32,7 +32,7 @@ def nonSpringManagedDependencies = [
         'org.apache.httpcomponents.core5:httpcore5'             : '5.4.4',
         'org.apache.httpcomponents.core5:httpcore5-h2'          : '5.4.4',
         'com.anthropic:anthropic-java-client-okhttp'             : '3.8.0',
-        'com.microsoft.playwright:playwright'                    : '1.63.0',
+        'com.microsoft.playwright:playwright'                    : '1.65.1',
         'com.networknt:json-schema-validator'                    : '3.0.8',
         'org.jobrunr:jobrunr-spring-boot-4-starter'              : '9.0.5',
         'org.springaicommunity:spring-ai-agent-utils'            : '0.14.0',
@@ -118,7 +118,7 @@ configure(subprojects.findAll { it.buildFile.exists() }) { selectedProject ->
 
         java {
             toolchain {
-                languageVersion = JavaLanguageVersion.of(25)
+                languageVersion = JavaLanguageVersion.of(27)
             }
         }
 

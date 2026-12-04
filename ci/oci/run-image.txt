@@ -1,1 +1,1 @@
-paketobuildpacks/ubuntu-noble-run-tiny@sha256:9c140f34fd241e75eafbdfd2b8c3d53c7cd28ed3b531c297c21eb5957c4ee6b7
+paketobuildpacks/ubuntu-noble-run-tiny@sha256:4aefc538067d99d6f209fe77a78df8e3c82efc9d4da25b077f078f2339087380

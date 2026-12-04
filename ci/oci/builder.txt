@@ -1,1 +1,1 @@
-paketobuildpacks/builder-noble-java-tiny@sha256:b95da27fce97b58037f0c11ae934760c50730da4c9a24976205b53638592eba9
+paketobuildpacks/builder-noble-java-tiny@sha256:20e5fef0968682df3f7c8c38e114dca16a937f74aea607e4e955a8f751047cd9
