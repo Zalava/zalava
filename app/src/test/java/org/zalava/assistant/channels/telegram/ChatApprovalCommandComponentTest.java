@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
@@ -27,6 +26,7 @@ import org.zalava.assistant.channels.ChannelRegistry;
 import org.zalava.assistant.channels.approval.ChannelApprovalCommands;
 import org.zalava.assistant.chat.ChatChannel;
 import org.zalava.assistant.chat.ChatTurnResult;
+import org.zalava.assistant.conversation.adapter.out.springai.AppendableChatMemoryRepository;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.capabilities.operation.adapter.out.approval.ZalavaToolApprovalAdapter;
 import org.zalava.capabilities.operation.application.DefaultProviderToolOperations;
@@ -135,7 +135,7 @@ class ChatApprovalCommandComponentTest {
           new ChatChannel(
               agent,
               new ChannelRegistry(),
-              mock(ChatMemoryRepository.class),
+              mock(AppendableChatMemoryRepository.class),
               new TaskCreationContext(),
               approvalCommands);
       return new ChatDriver() {

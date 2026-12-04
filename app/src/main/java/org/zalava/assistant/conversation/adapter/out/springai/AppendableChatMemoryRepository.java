@@ -4,16 +4,20 @@ import java.util.List;
 import org.springframework.ai.chat.messages.Message;
 
 /**
- * Zalava compatibility extension of Spring AI's {@link
- * org.springframework.ai.chat.memory.ChatMemoryRepository} adding an append-only write.
+ * Append-only Spring AI message repository contract used by Zalava's conversation memory adapter.
  *
- * <p>Missing upstream equivalent: the maintained {@code ChatMemoryRepository} exposes only {@code
- * saveAll}, and Spring AI's {@code MessageWindowChatMemory} uses it to replace a conversation with
- * an already-trimmed window. Zalava must retain the complete history for rollback and audit and
- * apply the window only when reading, so it needs an explicit append operation.
+ * <p>Zalava retains complete history for audit and rollback and applies any prompt window only when
+ * reading, so writes must support explicit appends rather than overwriting with trimmed windows.
  */
-public interface AppendableChatMemoryRepository
-    extends org.springframework.ai.chat.memory.ChatMemoryRepository {
+public interface AppendableChatMemoryRepository {
+
+  List<String> findConversationIds();
+
+  List<Message> findByConversationId(String conversationId);
+
+  void saveAll(String conversationId, List<Message> messages);
 
   void appendAll(String conversationId, List<Message> messages);
+
+  void deleteByConversationId(String conversationId);
 }

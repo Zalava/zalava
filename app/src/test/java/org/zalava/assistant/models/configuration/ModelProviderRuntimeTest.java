@@ -12,8 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.ai.chat.memory.ChatMemory;
-import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.model.anthropic.autoconfigure.AnthropicChatAutoConfiguration;
 import org.springframework.ai.model.bedrock.converse.autoconfigure.BedrockConverseProxyChatAutoConfiguration;
@@ -27,6 +25,9 @@ import org.springframework.ai.model.openai.autoconfigure.OpenAiChatProperties;
 import org.springframework.ai.model.openai.autoconfigure.OpenAiCommonProperties;
 import org.springframework.ai.model.tool.DefaultToolCallingManager;
 import org.springframework.ai.model.tool.ToolCallingManager;
+import org.springframework.ai.session.DefaultSessionService;
+import org.springframework.ai.session.InMemorySessionRepository;
+import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -102,7 +103,11 @@ class ModelProviderRuntimeTest {
         .save(id, values);
     var factory =
         new SpringAiChatClientFactory(
-            environment, MessageWindowChatMemory.builder().build(), ObservationRegistry.NOOP);
+            environment,
+            DefaultSessionService.builder()
+                .sessionRepository(InMemorySessionRepository.builder().build())
+                .build(),
+            ObservationRegistry.NOOP);
     var candidate =
         factory.create(
             ModelProviderConfiguration.runtimeProperties(new ModelProviderStore(workspace).read()));
@@ -145,7 +150,11 @@ class ModelProviderRuntimeTest {
                   "model", "new-model", "apiKey", "new-key", "baseUrl", server.baseUrl() + "/v1"));
       var factory =
           new SpringAiChatClientFactory(
-              environment, MessageWindowChatMemory.builder().build(), ObservationRegistry.NOOP);
+              environment,
+              DefaultSessionService.builder()
+                  .sessionRepository(InMemorySessionRepository.builder().build())
+                  .build(),
+              ObservationRegistry.NOOP);
       var candidate = factory.create(ModelProviderConfiguration.runtimeProperties(store.read()));
       try {
         assertThat(
@@ -153,7 +162,9 @@ class ModelProviderRuntimeTest {
                     .chatClient()
                     .prompt("Hello new endpoint")
                     .advisors(
-                        advisors -> advisors.param(ChatMemory.CONVERSATION_ID, "generation-test"))
+                        advisors ->
+                            advisors.param(
+                                SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, "generation-test"))
                     .call()
                     .content())
             .isEqualTo("New endpoint");

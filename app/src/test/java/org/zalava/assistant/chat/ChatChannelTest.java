@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.web.socket.TextMessage;
@@ -24,6 +23,7 @@ import org.springframework.web.socket.WebSocketSession;
 import org.zalava.assistant.agent.Agent;
 import org.zalava.assistant.channels.ChannelRegistry;
 import org.zalava.assistant.channels.approval.ChannelApprovalCommands;
+import org.zalava.assistant.conversation.adapter.out.springai.AppendableChatMemoryRepository;
 import org.zalava.tasks.capture.TaskCreationContext;
 import org.zalava.tasks.domain.TaskReference;
 
@@ -32,7 +32,7 @@ import org.zalava.tasks.domain.TaskReference;
 class ChatChannelTest {
 
   @Mock Agent agent;
-  @Mock ChatMemoryRepository chatMemoryRepository;
+  @Mock AppendableChatMemoryRepository chatMemoryRepository;
   @Mock ChannelApprovalCommands approvalCommands;
   TaskCreationContext taskCreationContext;
 

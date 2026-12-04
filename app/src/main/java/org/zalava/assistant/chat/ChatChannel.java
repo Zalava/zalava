@@ -7,7 +7,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -29,6 +28,7 @@ import org.zalava.assistant.chat.application.port.in.ChatCommands;
 import org.zalava.assistant.chat.application.port.in.ChatQueries;
 import org.zalava.assistant.chat.domain.ChatMessage;
 import org.zalava.assistant.chat.domain.ChatTurn;
+import org.zalava.assistant.conversation.adapter.out.springai.AppendableChatMemoryRepository;
 
 /**
  * GUI channel for the web chat interface. Pushes messages directly to the active WebSocket session
@@ -68,7 +68,7 @@ public class ChatChannel implements Channel {
   public ChatChannel(
       Agent agent,
       ChannelRegistry channelRegistry,
-      ChatMemoryRepository repository,
+      AppendableChatMemoryRepository repository,
       org.zalava.tasks.capture.TaskCreationContext taskCreationContext,
       ChannelApprovalCommands approvalCommands) {
     this(
@@ -83,7 +83,7 @@ public class ChatChannel implements Channel {
   private static ChatCommands legacyCommands(
       Agent agent,
       ChannelRegistry registry,
-      ChatMemoryRepository repository,
+      AppendableChatMemoryRepository repository,
       org.zalava.tasks.capture.TaskCreationContext taskCreationContext,
       ChannelApprovalCommands approvalCommands) {
     return new DefaultChatUseCases(

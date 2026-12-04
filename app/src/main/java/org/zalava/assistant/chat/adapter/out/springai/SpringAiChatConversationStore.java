@@ -1,16 +1,16 @@
 package org.zalava.assistant.chat.adapter.out.springai;
 
 import java.util.List;
-import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.messages.Message;
 import org.zalava.assistant.chat.application.port.out.ChatConversationStore;
 import org.zalava.assistant.chat.domain.ChatMessage;
+import org.zalava.assistant.conversation.adapter.out.springai.AppendableChatMemoryRepository;
 
-/** Compatibility adapter for callers still supplying Spring AI's legacy repository. */
+/** Compatibility adapter for callers still supplying the Spring AI conversation repository. */
 public final class SpringAiChatConversationStore implements ChatConversationStore {
-  private final ChatMemoryRepository repository;
+  private final AppendableChatMemoryRepository repository;
 
-  public SpringAiChatConversationStore(ChatMemoryRepository repository) {
+  public SpringAiChatConversationStore(AppendableChatMemoryRepository repository) {
     this.repository = repository;
   }
 

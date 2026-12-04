@@ -3,7 +3,7 @@ package org.zalava.assistant.models.configuration;
 import io.micrometer.observation.ObservationRegistry;
 import java.io.IOException;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.session.SessionService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,9 +20,9 @@ public class ModelProviderConfigurationWiring {
   LiveModelProviderRuntime liveModelProviderRuntime(
       ChatClient initial,
       ConfigurableEnvironment environment,
-      ChatMemory memory,
+      SessionService sessionService,
       ObservationRegistry observations) {
-    var factory = new SpringAiChatClientFactory(environment, memory, observations);
+    var factory = new SpringAiChatClientFactory(environment, sessionService, observations);
     return new LiveModelProviderRuntime(initial, environment::getProperty, factory::create);
   }
 
