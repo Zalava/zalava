@@ -161,9 +161,10 @@ tasks.named('bootBuildImage') {
 
     network = leydenTrainingNetwork.orNull
     environment = [
-            'BP_JVM_VERSION': '25.*',
+            'BP_JVM_VERSION': '27.*',
             'BP_HEALTH_CHECKER_ENABLED': 'true',
             'BP_JVM_AOTCACHE_ENABLED': aotCache,
+            'TRAINING_RUN_JAVA_TOOL_OPTIONS': '-XX:+UnlockDiagnosticVMOptions -XX:+AOTCompatibleOopCompression',
             'BP_JVM_JLINK_ENABLED': jlink,
             'BP_JVM_JLINK_ARGS': '--no-man-pages --no-header-files --strip-debug --compress=2 --add-modules java.se,jdk.crypto.ec,jdk.unsupported,jdk.management,jdk.management.jfr,jdk.jfr,jdk.httpserver,jdk.security.auth,jdk.naming.dns,jdk.zipfs,jdk.charsets,jdk.localedata,jdk.net,jdk.security.jgss',
         'SPRING_DATASOURCE_URL': leydenTrainingJdbcUrl.orNull ?: '',
