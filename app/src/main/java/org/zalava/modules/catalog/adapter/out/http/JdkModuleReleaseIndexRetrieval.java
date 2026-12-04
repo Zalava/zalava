@@ -7,6 +7,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import org.springframework.boot.http.client.FilteredHostException;
+import org.springframework.boot.http.client.HttpClientSettings;
+import org.springframework.boot.http.client.HttpRedirects;
+import org.springframework.boot.http.client.InetAddressFilter;
+import org.springframework.boot.http.client.JdkHttpClientBuilder;
 import org.zalava.modules.catalog.ModuleReleaseIndex;
 import org.zalava.modules.catalog.ModuleReleaseIndexLoader;
 import org.zalava.modules.catalog.application.port.out.ModuleReleaseIndexRetrieval;
@@ -20,17 +25,19 @@ public final class JdkModuleReleaseIndexRetrieval implements ModuleReleaseIndexR
   private final String accessToken;
 
   public JdkModuleReleaseIndexRetrieval() {
-    this(
-        HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build(),
-        new ModuleReleaseIndexLoader(),
-        null);
+    this(externalHttpClient(), new ModuleReleaseIndexLoader(), null);
   }
 
   public JdkModuleReleaseIndexRetrieval(String accessToken) {
-    this(
-        HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build(),
-        new ModuleReleaseIndexLoader(),
-        accessToken);
+    this(externalHttpClient(), new ModuleReleaseIndexLoader(), accessToken);
+  }
+
+  private static HttpClient externalHttpClient() {
+    return new JdkHttpClientBuilder()
+        .build(
+            HttpClientSettings.defaults()
+                .withRedirects(HttpRedirects.DONT_FOLLOW)
+                .withInetAddressFilter(InetAddressFilter.externalAddresses()));
   }
 
   JdkModuleReleaseIndexRetrieval(
@@ -67,7 +74,7 @@ public final class JdkModuleReleaseIndexRetrieval implements ModuleReleaseIndexR
         throw new SourceModuleInstallationException(
             "Module release index exceeds the maximum allowed size");
       return loader.load(new String(response.body(), StandardCharsets.UTF_8));
-    } catch (IOException exception) {
+    } catch (IOException | FilteredHostException exception) {
       throw new SourceModuleInstallationException(
           "Unable to request module release index", exception);
     } catch (InterruptedException exception) {

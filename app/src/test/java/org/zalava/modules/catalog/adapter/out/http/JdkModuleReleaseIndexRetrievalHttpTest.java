@@ -11,6 +11,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.http.client.FilteredHostException;
 import org.zalava.modules.catalog.install.SourceModuleInstallationException;
 
 /**
@@ -128,6 +129,16 @@ class JdkModuleReleaseIndexRetrievalHttpTest {
     assertThatThrownBy(() -> retrieval.load(https("/index.yaml"), null))
         .isInstanceOf(SourceModuleInstallationException.class)
         .hasMessage("Unable to request module release index");
+  }
+
+  @Test
+  void defaultClientBlocksLoopbackAddressesToPreventSsrf() {
+    var retrieval = new JdkModuleReleaseIndexRetrieval();
+
+    assertThatThrownBy(() -> retrieval.load(URI.create("https://127.0.0.1:1/index.yaml"), null))
+        .isInstanceOf(SourceModuleInstallationException.class)
+        .hasMessage("Unable to request module release index")
+        .hasCauseInstanceOf(FilteredHostException.class);
   }
 
   private static URI https(String path) {

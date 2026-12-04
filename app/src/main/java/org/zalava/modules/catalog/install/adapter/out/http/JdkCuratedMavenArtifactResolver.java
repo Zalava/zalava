@@ -18,6 +18,11 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.boot.http.client.FilteredHostException;
+import org.springframework.boot.http.client.HttpClientSettings;
+import org.springframework.boot.http.client.HttpRedirects;
+import org.springframework.boot.http.client.InetAddressFilter;
+import org.springframework.boot.http.client.JdkHttpClientBuilder;
 import org.zalava.modules.catalog.SourceModuleIndex;
 import org.zalava.modules.catalog.install.ModuleArtifactRepository;
 import org.zalava.modules.catalog.install.SourceModuleInstallationException;
@@ -35,17 +40,19 @@ public final class JdkCuratedMavenArtifactResolver implements CuratedMavenArtifa
   private final Map<String, Credentials> credentials;
 
   public JdkCuratedMavenArtifactResolver(Path workspace) {
-    this(
-        HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build(),
-        workspace,
-        Map.of());
+    this(externalHttpClient(), workspace, Map.of());
   }
 
   public JdkCuratedMavenArtifactResolver(Path workspace, Map<String, Credentials> credentials) {
-    this(
-        HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build(),
-        workspace,
-        credentials);
+    this(externalHttpClient(), workspace, credentials);
+  }
+
+  private static HttpClient externalHttpClient() {
+    return new JdkHttpClientBuilder()
+        .build(
+            HttpClientSettings.defaults()
+                .withRedirects(HttpRedirects.DONT_FOLLOW)
+                .withInetAddressFilter(InetAddressFilter.externalAddresses()));
   }
 
   JdkCuratedMavenArtifactResolver(
@@ -246,7 +253,7 @@ public final class JdkCuratedMavenArtifactResolver implements CuratedMavenArtifa
   private <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler) {
     try {
       return httpClient.send(request, handler);
-    } catch (IOException exception) {
+    } catch (IOException | FilteredHostException exception) {
       throw new SourceModuleInstallationException(
           "Unable to request curated Maven repository", exception);
     } catch (InterruptedException exception) {

@@ -11,6 +11,11 @@ import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Pattern;
+import org.springframework.boot.http.client.FilteredHostException;
+import org.springframework.boot.http.client.HttpClientSettings;
+import org.springframework.boot.http.client.HttpRedirects;
+import org.springframework.boot.http.client.InetAddressFilter;
+import org.springframework.boot.http.client.JdkHttpClientBuilder;
 import org.zalava.modules.catalog.ModuleLocatorIndex;
 import org.zalava.modules.catalog.ModuleLocatorIndexLoader;
 import org.zalava.modules.catalog.install.SourceModuleInstallationException;
@@ -32,20 +37,24 @@ public final class JdkModuleLocatorReleaseLocator implements ModuleLocatorReleas
 
   public JdkModuleLocatorReleaseLocator(URI catalogUri) {
     this(
-        HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build(),
-        catalogUri,
-        new ModuleLocatorIndexLoader(),
-        new ObjectMapper(),
-        null);
+        externalHttpClient(), catalogUri, new ModuleLocatorIndexLoader(), new ObjectMapper(), null);
   }
 
   public JdkModuleLocatorReleaseLocator(URI catalogUri, String accessToken) {
     this(
-        HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build(),
+        externalHttpClient(),
         catalogUri,
         new ModuleLocatorIndexLoader(),
         new ObjectMapper(),
         accessToken);
+  }
+
+  private static HttpClient externalHttpClient() {
+    return new JdkHttpClientBuilder()
+        .build(
+            HttpClientSettings.defaults()
+                .withRedirects(HttpRedirects.DONT_FOLLOW)
+                .withInetAddressFilter(InetAddressFilter.externalAddresses()));
   }
 
   JdkModuleLocatorReleaseLocator(
@@ -166,7 +175,7 @@ public final class JdkModuleLocatorReleaseLocator implements ModuleLocatorReleas
         throw new SourceModuleInstallationException(
             "Module locator response exceeds the maximum allowed size");
       return response.body();
-    } catch (IOException exception) {
+    } catch (IOException | FilteredHostException exception) {
       throw new SourceModuleInstallationException("Unable to request module locator", exception);
     } catch (InterruptedException exception) {
       Thread.currentThread().interrupt();
