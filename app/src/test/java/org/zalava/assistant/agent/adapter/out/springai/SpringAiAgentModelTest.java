@@ -20,6 +20,7 @@ import java.util.function.Function;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springaicommunity.agent.advisors.TurnInterruptedException;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ChatClientAttributes;
 import org.springframework.ai.chat.client.advisor.StructuredOutputValidationAdvisor;
@@ -244,6 +245,22 @@ class SpringAiAgentModelTest {
     when(callback.call("{}")).thenReturn("file content");
     assertThat(modelCallback.call("{}")).isEqualTo("file content");
     verify(callback).call("{}");
+  }
+
+  @Test
+  void abortsBeforeModelCallWhenThreadIsInterrupted() {
+    ScriptedChatModel chatModel =
+        new ScriptedChatModel(ChatOptions.builder().build()).reply("should-not-run");
+    SpringAiAgentModel model = new SpringAiAgentModel(ChatClient.builder(chatModel).build());
+
+    Thread.currentThread().interrupt();
+    try {
+      assertThatThrownBy(() -> model.conversational("conversation", "prompt", List.of()))
+          .isInstanceOf(TurnInterruptedException.class);
+      assertThat(chatModel.calls()).isZero();
+    } finally {
+      Thread.interrupted();
+    }
   }
 
   private record Result(String value) {}

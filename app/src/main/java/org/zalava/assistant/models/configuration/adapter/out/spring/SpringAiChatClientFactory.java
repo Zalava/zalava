@@ -7,7 +7,6 @@ import java.util.Locale;
 import java.util.Map;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
-import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.model.anthropic.autoconfigure.AnthropicChatAutoConfiguration;
 import org.springframework.ai.model.bedrock.converse.autoconfigure.BedrockConverseProxyChatAutoConfiguration;
@@ -19,6 +18,7 @@ import org.springframework.ai.model.ollama.autoconfigure.OllamaChatAutoConfigura
 import org.springframework.ai.model.openai.autoconfigure.OpenAiChatAutoConfiguration;
 import org.springframework.ai.model.tool.DefaultToolCallingManager;
 import org.springframework.ai.model.tool.ToolCallingManager;
+import org.springframework.ai.session.SessionService;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Configuration;
@@ -27,20 +27,22 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.MapPropertySource;
-import org.zalava.assistant.conversation.adapter.out.springai.MessageChatMemoryAdvisor;
+import org.zalava.assistant.conversation.adapter.out.springai.ZalavaSessionMemoryAdvisor;
 
 /**
  * Uses the maintained native provider auto-configurations in a separately owned non-web context.
  */
 public final class SpringAiChatClientFactory {
   private final ConfigurableEnvironment environment;
-  private final ChatMemory memory;
+  private final SessionService sessionService;
   private final ObservationRegistry observations;
 
   public SpringAiChatClientFactory(
-      ConfigurableEnvironment environment, ChatMemory memory, ObservationRegistry observations) {
+      ConfigurableEnvironment environment,
+      SessionService sessionService,
+      ObservationRegistry observations) {
     this.environment = environment;
-    this.memory = memory;
+    this.sessionService = sessionService;
     this.observations = observations;
   }
 
@@ -82,7 +84,8 @@ public final class SpringAiChatClientFactory {
       ChatClient client =
           ChatClient.builder(model, observations, null, null, null)
               .defaultAdvisors(
-                  new SimpleLoggerAdvisor(), MessageChatMemoryAdvisor.builder(memory).build())
+                  new SimpleLoggerAdvisor(),
+                  ZalavaSessionMemoryAdvisor.builder(sessionService).build())
               .build();
       return new LiveModelProviderRuntime.Client(client, context::close);
     } catch (RuntimeException failure) {

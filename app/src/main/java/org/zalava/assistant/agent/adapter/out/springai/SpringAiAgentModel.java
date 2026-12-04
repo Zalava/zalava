@@ -3,6 +3,7 @@ package org.zalava.assistant.agent.adapter.out.springai;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import org.springaicommunity.agent.advisors.InterruptAdvisor;
 import org.springframework.ai.chat.client.AdvisorParams;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ChatClientRequest;
@@ -10,7 +11,6 @@ import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.StructuredOutputValidationAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
-import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -18,6 +18,7 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.model.tool.ToolExecutionResult;
+import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.resolution.StaticToolCallbackResolver;
 import org.springframework.beans.factory.ObjectProvider;
@@ -40,6 +41,11 @@ import tools.jackson.databind.ObjectMapper;
 
 @Component
 public final class SpringAiAgentModel implements AgentModel {
+  private static final InterruptAdvisor INTERRUPT_ADVISOR =
+      InterruptAdvisor.builder()
+          .interruptSignal(() -> Thread.currentThread().isInterrupted())
+          .build();
+
   private final ChatClient chatClient;
   private final ModelGenerationSource<ChatClient> generations;
   private final WorkspaceAgentPrompt systemPrompt;
@@ -272,7 +278,8 @@ public final class SpringAiAgentModel implements AgentModel {
         .tools(generation.toolCallingEnabled() ? callbacks(tools).toArray() : new Object[0])
         .advisors(
             a -> {
-              a.param(ChatMemory.CONVERSATION_ID, conversationId);
+              a.advisors(INTERRUPT_ADVISOR);
+              a.param(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, conversationId);
               a.param(AgentModelInput.ADVISOR_KEY, input);
               AgentRunContext.current().ifPresent(id -> a.param(AgentRunContext.KEY, id));
             });

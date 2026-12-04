@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
@@ -24,6 +23,7 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.session.SessionService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -65,7 +65,7 @@ class ChatControllerComponentTest {
 
   @Autowired private ChatChannel chatChannel;
 
-  @Autowired private ChatMemoryRepository chatMemoryRepository;
+  @Autowired private SessionService sessionService;
 
   @Autowired private CapturingChatModel chatModel;
   @Autowired private WorkspaceInstructions instructions;
@@ -155,7 +155,7 @@ class ChatControllerComponentTest {
                   .doesNotContain("createTask", "scheduleTask", "CheckListTool")
                   .doesNotHaveDuplicates();
             });
-    var saved = chatMemoryRepository.findByConversationId("component-chat");
+    var saved = sessionService.getMessages("component-chat");
     assertThat(saved)
         .extracting(Message::getText)
         .containsExactly("hi", "Hello from the component test model.");

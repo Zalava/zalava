@@ -13,13 +13,14 @@ import java.util.Set;
 import org.springaicommunity.agent.tools.SkillsTool;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
-import org.springframework.ai.chat.memory.ChatMemory;
-import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.model.SpringAIModelProperties;
+import org.springframework.ai.session.DefaultSessionService;
+import org.springframework.ai.session.SessionRepository;
+import org.springframework.ai.session.SessionService;
 import org.springframework.ai.tool.toolsearch.ToolIndex;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -76,9 +77,8 @@ import org.zalava.assistant.chat.application.port.out.ChatConversationStore;
 import org.zalava.assistant.chat.application.port.out.ChatMessageEvents;
 import org.zalava.assistant.chat.application.port.out.ConversationEvidenceSupplement;
 import org.zalava.assistant.conversation.adapter.out.filesystem.FileSystemConversationStore;
-import org.zalava.assistant.conversation.adapter.out.springai.MessageChatMemoryAdvisor;
-import org.zalava.assistant.conversation.adapter.out.springai.MessageWindowChatMemory;
-import org.zalava.assistant.conversation.adapter.out.springai.SpringAiChatMemoryRepository;
+import org.zalava.assistant.conversation.adapter.out.springai.ZalavaSessionMemoryAdvisor;
+import org.zalava.assistant.conversation.adapter.out.springai.ZalavaSessionRepository;
 import org.zalava.assistant.conversation.application.port.in.ActorConversations;
 import org.zalava.assistant.conversation.application.port.in.ConversationRepository;
 import org.zalava.assistant.conversation.application.port.out.ConversationStore;
@@ -503,9 +503,9 @@ public class ZalavaConfiguration {
   }
 
   @Bean
-  public ChatMemoryRepository chatMemoryRepository(
+  public SessionRepository sessionRepository(
       ConversationRepository conversationRepository, ActorConversations actorConversations) {
-    return new SpringAiChatMemoryRepository(conversationRepository, actorConversations);
+    return new ZalavaSessionRepository(conversationRepository, actorConversations);
   }
 
   @Bean
@@ -614,8 +614,11 @@ public class ZalavaConfiguration {
   }
 
   @Bean
-  public ChatMemory chatMemory(ChatMemoryRepository chatMemoryRepository) {
-    return MessageWindowChatMemory.builder().chatMemoryRepository(chatMemoryRepository).build();
+  public SessionService sessionService(SessionRepository sessionRepository) {
+    return DefaultSessionService.builder()
+        .sessionRepository(sessionRepository)
+        .allowSystemMessages(true)
+        .build();
   }
 
   @Bean
@@ -1074,7 +1077,9 @@ public class ZalavaConfiguration {
   @Bean
   @DependsOn({"mcpHeaderCustomizer"})
   public ChatClient chatClient(
-      ChatClient.Builder chatClientBuilder, ChatMemory chatMemory, WorkspaceAgentPrompt prompt) {
+      ChatClient.Builder chatClientBuilder,
+      SessionService sessionService,
+      WorkspaceAgentPrompt prompt) {
 
     String agentPrompt = prompt.text();
 
@@ -1084,7 +1089,7 @@ public class ZalavaConfiguration {
             p ->
                 p.text(agentPrompt)
                     .param(AgentEnvironment.ENVIRONMENT_INFO_KEY, AgentEnvironment.info()))
-        .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build());
+        .defaultAdvisors(ZalavaSessionMemoryAdvisor.builder(sessionService).build());
     return chatClientBuilder.build();
   }
 
