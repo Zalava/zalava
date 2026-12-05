@@ -312,7 +312,11 @@ tasks.register('browserAcceptanceTest', Test) {
     classpath = sourceSets.test.runtimeClasspath
     shouldRunAfter tasks.named('test')
     include '**/Browser*AcceptanceTest.class'
-    maxParallelForks = 1
+    def configuredBrowserForks = providers.gradleProperty('zalava.browser.max-parallel-forks').getOrElse('2')
+    maxParallelForks = configuredBrowserForks.toInteger()
+    if (maxParallelForks < 1) {
+        throw new GradleException('zalava.browser.max-parallel-forks must be at least 1')
+    }
     systemProperty 'junit.jupiter.execution.parallel.enabled', 'false'
     useJUnitPlatform()
     reports.html.required = true
