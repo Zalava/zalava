@@ -10,7 +10,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+import org.zalava.support.PostgreSqlTestDatabase;
 
 @Tag("postgresql")
 @Testcontainers(disabledWithoutDocker = true)
@@ -18,7 +18,7 @@ class PostgreSqlJdbcIntegrationTest {
 
   @Container
   static final PostgreSQLContainer postgres =
-      new PostgreSQLContainer(DockerImageName.parse("postgres:18.4-alpine"))
+      PostgreSqlTestDatabase.newContainer()
           .withDatabaseName("zalava_test")
           .withUsername("zalava_test")
           .withPassword("test-only-password");

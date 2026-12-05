@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:18.4-alpine
+    image: postgres:19.0-alpine
     restart: unless-stopped
     ports:
       - "127.0.0.1:${ZALAVA_POSTGRES_PORT:-5432}:5432"
@@ -9,7 +9,7 @@ services:
       POSTGRES_USER: ${ZALAVA_POSTGRES_USER:-zalava}
       POSTGRES_PASSWORD: ${ZALAVA_POSTGRES_PASSWORD:?Set ZALAVA_POSTGRES_PASSWORD in an untracked environment file}
     volumes:
-      - zalava-postgres-data:/var/lib/postgresql/data
+      - zalava-postgres-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
