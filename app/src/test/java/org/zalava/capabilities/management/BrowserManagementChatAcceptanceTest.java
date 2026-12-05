@@ -1,0 +1,217 @@
+package org.zalava.capabilities.management;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.microsoft.playwright.Browser;
+import com.microsoft.playwright.BrowserContext;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.assertions.PlaywrightAssertions;
+import com.microsoft.playwright.junit.UsePlaywright;
+import com.microsoft.playwright.options.AriaRole;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
+import org.zalava.identity.accounts.domain.AccountRole;
+import reactor.core.publisher.Flux;
+
+/**
+ * Real-browser acceptance test for MGMT-CHAT-01 read-only self-knowledge and management inspection
+ * tools over Zalava's live main-chat WebSocket transport.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+@UsePlaywright
+@Import(BrowserManagementChatAcceptanceTest.ScriptedManagementModelConfiguration.class)
+class BrowserManagementChatAcceptanceTest {
+
+  private static final Path WORKSPACE = workspace();
+  private static final String ADMIN_LOGIN = "browser-mgmt-admin-" + UUID.randomUUID();
+  private static final String ADMIN_PASS = "MgmtBrowserAdmin-123";
+
+  @LocalServerPort private int port;
+  @Autowired private AccountLifecycle accounts;
+  @Autowired private ScriptedManagementChatModel model;
+
+  @DynamicPropertySource
+  static void properties(DynamicPropertyRegistry registry) {
+    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
+    registry.add("agent.onboarding.completed", () -> "true");
+    registry.add("zalava.accounts.security-enabled", () -> "true");
+    registry.add("zalava.accounts.bootstrap-login", () -> ADMIN_LOGIN);
+    registry.add("zalava.accounts.bootstrap-password", () -> ADMIN_PASS);
+    registry.add("agent.channels.telegram.token", () -> "false");
+    registry.add("agent.channels.telegram.username", () -> "false");
+    registry.add("spring.ai.model.chat", () -> "openai");
+    registry.add("spring.ai.openai.api-key", () -> "local-scripted-model");
+    registry.add("jobrunr.background-job-server.enabled", () -> "false");
+    registry.add("jobrunr.dashboard.enabled", () -> "false");
+  }
+
+  @Test
+  void adminAndMemberMainChatTurnsRespectReadOnlyToolVisibilityOverRealWebSocket(Browser browser) {
+    model.observedToolNames().clear();
+
+    String adminLogin = "browser-mgmt-admin-" + UUID.randomUUID();
+    var admin = accounts.create(adminLogin, "TempAdminPass-123", AccountRole.ADMIN);
+    accounts.changePassword(admin.id(), "TempAdminPass-123", "AdminBrowserPass-456");
+
+    try (BrowserContext adminContext = browser.newContext()) {
+      Page page = adminContext.newPage();
+      page.setViewportSize(1440, 900);
+      signIn(page, adminLogin, "AdminBrowserPass-456");
+      sendMessage(page, "inspect roles");
+      PlaywrightAssertions.assertThat(page.getByText("Observed roles: ADMIN, MEMBER")).isVisible();
+      assertThat(model.observedToolNames())
+          .contains("capabilities_search", "management_modules_list", "management_roles_inspect");
+    }
+
+    model.observedToolNames().clear();
+
+    String memberLogin = "browser-mgmt-member-" + UUID.randomUUID();
+    var member = accounts.create(memberLogin, "TempMemberPass-123", AccountRole.MEMBER);
+    accounts.changePassword(member.id(), "TempMemberPass-123", "MemberBrowserPass-456");
+
+    try (BrowserContext memberContext = browser.newContext()) {
+      Page page = memberContext.newPage();
+      page.setViewportSize(1440, 900);
+      signIn(page, memberLogin, "MemberBrowserPass-456");
+      sendMessage(page, "what can zalava do");
+      PlaywrightAssertions.assertThat(page.getByText("Visible capability: core:chat")).isVisible();
+      assertThat(model.observedToolNames())
+          .contains("capabilities_search")
+          .noneMatch(name -> name.startsWith("management_"));
+    }
+  }
+
+  private void signIn(Page page, String login, String password) {
+    page.navigate("http://127.0.0.1:" + port + "/login");
+    page.locator("input[name=username]").fill(login);
+    page.locator("input[name=password]").fill(password);
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Sign in")).click();
+    page.waitForURL("**/chat");
+    page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
+  }
+
+  private static void sendMessage(Page page, String message) {
+    page.locator("#message").fill(message);
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send")).click();
+  }
+
+  private static Path workspace() {
+    try {
+      Path root = Files.createTempDirectory("zalava-browser-mgmt-chat-");
+      Files.writeString(root.resolve("AGENT.md"), "Browser management chat workspace.");
+      Files.writeString(root.resolve("INFO.md"), "Disposable test environment.");
+      return root;
+    } catch (IOException ex) {
+      throw new ExceptionInInitializerError(ex);
+    }
+  }
+
+  @TestConfiguration
+  static class ScriptedManagementModelConfiguration {
+    @Bean
+    @Primary
+    ScriptedManagementChatModel scriptedManagementChatModel() {
+      return new ScriptedManagementChatModel();
+    }
+  }
+
+  static final class ScriptedManagementChatModel implements ChatModel {
+    private final List<String> observedTools = new CopyOnWriteArrayList<>();
+    private final ChatOptions defaultOptions = ToolCallingChatOptions.builder().build();
+
+    List<String> observedToolNames() {
+      return observedTools;
+    }
+
+    @Override
+    public ChatResponse call(Prompt prompt) {
+      if (prompt.getOptions() instanceof ToolCallingChatOptions toolOptions) {
+        toolOptions.getToolCallbacks().stream()
+            .map(cb -> cb.getToolDefinition().name())
+            .forEach(observedTools::add);
+      }
+      if (prompt.getLastUserOrToolResponseMessage() instanceof ToolResponseMessage toolResponse) {
+        String data = toolResponse.getResponses().getFirst().responseData();
+        if (data.contains("\"rolesAndPermissions\"")
+            && data.contains("\"ADMIN\"")
+            && data.contains("\"MEMBER\"")) {
+          return textResponse("Observed roles: ADMIN, MEMBER");
+        }
+        if (data.contains("\"core:chat\"")) {
+          return textResponse("Visible capability: core:chat");
+        }
+        return textResponse("Tool response: " + data);
+      }
+      String input = originalUserInput(prompt);
+      if ("inspect roles".equals(input)) {
+        return toolCall("management_roles_inspect", "{}");
+      }
+      if ("what can zalava do".equals(input)) {
+        return toolCall("capabilities_search", "{\"query\":\"chat\",\"limit\":5}");
+      }
+      return textResponse("Ready.");
+    }
+
+    @Override
+    public Flux<ChatResponse> stream(Prompt prompt) {
+      return Flux.just(call(prompt));
+    }
+
+    @Override
+    public ChatOptions getOptions() {
+      return defaultOptions;
+    }
+
+    private static String originalUserInput(Prompt prompt) {
+      return prompt.getInstructions().stream()
+          .filter(UserMessage.class::isInstance)
+          .map(UserMessage.class::cast)
+          .reduce((first, second) -> second)
+          .map(UserMessage::getText)
+          .orElse("");
+    }
+
+    private static ChatResponse textResponse(String text) {
+      return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
+    }
+
+    private static ChatResponse toolCall(String toolName, String arguments) {
+      AssistantMessage.ToolCall call =
+          new AssistantMessage.ToolCall("call-" + toolName, "function", toolName, arguments);
+      AssistantMessage message =
+          AssistantMessage.builder()
+              .content("")
+              .properties(Map.of())
+              .toolCalls(List.of(call))
+              .build();
+      return new ChatResponse(List.of(new Generation(message)));
+    }
+  }
+}
