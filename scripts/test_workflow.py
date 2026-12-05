@@ -167,23 +167,28 @@ class VerificationImageTest(unittest.TestCase):
         calls = self.invocations()
         self.assertEqual(len(calls), 2)  # gate plus unused-browser inspection
         gate = calls[0][calls[0].index('./gradlew'):]
-        self.assertEqual(gate, ['./gradlew', ':module-api:test', ':module-api-test:check',
-                                ':app:check', '--profile', '--rerun-tasks', '--no-build-cache'])
+        self.assertEqual(gate, ['./gradlew', '--no-daemon', ':module-api:test',
+                                ':module-api-test:check', ':app:check', '--profile',
+                                '--rerun-tasks', '--no-build-cache'])
         home = str(self.root / 'home/.gradle')
         self.assertIn('GRADLE_USER_HOME=' + home, calls[0])
         self.assertIn(home + ':' + home, calls[0])
 
-    def test_host_moves_only_the_two_oci_tasks_to_required_runners(self):
+    def test_host_moves_only_heavy_acceptance_tasks_to_required_runners(self):
         result = self.invoke('--lane', 'host')
         self.assertEqual(result.returncode, 0, result.stderr)
         gate = self.invocations()[0]
         self.assertEqual(gate[gate.index('./gradlew'):],
-                         ['./gradlew', ':module-api:test', ':module-api-test:check', ':app:check',
+                         ['./gradlew', '--no-daemon', ':module-api:test', ':module-api-test:check',
+                          ':app:check', '--exclude-task', ':app:browserAcceptanceTest',
+                          '--exclude-task', ':app:releasedModuleAcceptanceTest',
                           '--exclude-task', ':app:ociImageAcceptanceTest', '--exclude-task',
                           ':app:ociFullJreImageAcceptanceTest', '--profile'])
 
-    def test_oci_runners_execute_both_variants_and_compose(self):
-        cases = [('oci-default', [':app:ociImageAcceptanceTest', ':app:ociComposeAcceptanceTest']),
+    def test_split_acceptance_runners_execute_browser_released_and_oci_variants(self):
+        cases = [('browser', [':app:browserAcceptanceTest']),
+                 ('released-modules', [':app:releasedModuleAcceptanceTest']),
+                 ('oci-default', [':app:ociImageAcceptanceTest', ':app:ociComposeAcceptanceTest']),
                  ('oci-full-jre', [':app:ociFullJreImageAcceptanceTest'])]
         for lane, tasks in cases:
             with self.subTest(lane=lane):
@@ -192,7 +197,7 @@ class VerificationImageTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 gate = self.invocations()[0]
                 self.assertEqual(gate[gate.index('./gradlew'):],
-                                 ['./gradlew', *tasks, '--profile', '--rerun-tasks'])
+                                 ['./gradlew', '--no-daemon', *tasks, '--profile', '--rerun-tasks'])
 
     def test_explicit_gradle_home_is_preserved(self):
         home = str(self.root / 'configured-home')
