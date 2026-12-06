@@ -59,6 +59,7 @@ class LeydenImageIntegrationTest {
               Process build =
                   new ProcessBuilder(
                           "./gradlew",
+                          "--no-daemon",
                           ":app:bootBuildImage",
                           "--imageName",
                           imageName,
@@ -146,7 +147,11 @@ class LeydenImageIntegrationTest {
     try {
       Process rejected =
           new ProcessBuilder(
-                  "./gradlew", ":app:bootBuildImage", "-Poci.jlink=invalid", "-Poci.aot=true")
+                  "./gradlew",
+                  "--no-daemon",
+                  ":app:bootBuildImage",
+                  "-Poci.jlink=invalid",
+                  "-Poci.aot=true")
               .directory(Path.of("..").toFile())
               .redirectErrorStream(true)
               .redirectOutput(log.toFile())
