@@ -19,6 +19,8 @@ public interface ManagementInspectionQueries {
 
   RolesAndPermissionsInspection inspectRolesAndPermissions(String moduleId);
 
+  Optional<PermissionSuggestions> suggestPermissions(String moduleId);
+
   record ModulesOverview(
       List<InstalledModuleSummary> installedModules,
       String catalogStatus,
@@ -150,4 +152,42 @@ public interface ManagementInspectionQueries {
 
   record PagePermissionDefinition(
       String pageId, String title, String path, boolean memberDefaultAllowed) {}
+
+  record PermissionSuggestions(
+      String moduleId,
+      boolean advisoryOnly,
+      String runtimeState,
+      String configurationState,
+      List<String> nextSteps,
+      List<String> declaredPermissions,
+      List<ToolPermissionSuggestion> tools,
+      List<PagePermissionSuggestion> pages,
+      List<MemberAccountSummary> memberAccounts) {
+    public PermissionSuggestions {
+      nextSteps = List.copyOf(nextSteps);
+      declaredPermissions = List.copyOf(declaredPermissions);
+      tools = List.copyOf(tools);
+      pages = List.copyOf(pages);
+      memberAccounts = List.copyOf(memberAccounts);
+    }
+  }
+
+  record ToolPermissionSuggestion(
+      String providerId,
+      String toolName,
+      String description,
+      boolean memberEligible,
+      boolean currentMemberDefault,
+      boolean recommendedMemberDefault,
+      String rationale) {}
+
+  record PagePermissionSuggestion(
+      String pageId,
+      String title,
+      String path,
+      boolean currentMemberDefault,
+      boolean recommendedMemberDefault,
+      String rationale) {}
+
+  record MemberAccountSummary(String loginName, boolean enabled) {}
 }

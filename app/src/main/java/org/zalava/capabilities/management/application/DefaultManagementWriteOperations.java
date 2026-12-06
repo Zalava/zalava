@@ -16,8 +16,10 @@ import org.zalava.capabilities.management.application.port.in.ManagementApproved
 import org.zalava.capabilities.management.application.port.in.ManagementWriteOperations;
 import org.zalava.capabilities.management.application.port.out.ManagementApprovalGateway;
 import org.zalava.capabilities.management.application.port.out.ModuleConfigurationWriter;
+import org.zalava.capabilities.operation.application.port.in.MemberToolAccess;
 import org.zalava.identity.accounts.application.ActorExecutionContext;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
+import org.zalava.identity.accounts.domain.AccessDecision;
 import org.zalava.identity.accounts.domain.Account;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
@@ -30,6 +32,7 @@ import org.zalava.modules.catalog.install.application.port.in.EnabledModuleManag
 import org.zalava.modules.catalog.install.application.port.in.ModuleLocatorInstallation;
 import org.zalava.modules.catalog.install.application.port.in.ModuleReleaseInstallation;
 import org.zalava.modules.runtime.application.port.in.RuntimeQueries;
+import org.zalava.modules.web.application.port.in.ModulePageAccess;
 
 /**
  * Coordinates administrator-only, approval-gated module installation, configuration, and lifecycle
@@ -45,6 +48,9 @@ public final class DefaultManagementWriteOperations
   public static final String TOOL_INSTALL = "management_modules_install";
   public static final String TOOL_CONFIGURE = "management_modules_configure";
   public static final String TOOL_LIFECYCLE = "management_modules_lifecycle";
+  public static final String TOOL_PERMISSION_TOOL = "management_permissions_tool_access";
+  public static final String TOOL_PERMISSION_PAGE = "management_permissions_page_access";
+  public static final String TARGET_MEMBER_DEFAULT = "MEMBER_DEFAULT";
   public static final Duration APPROVAL_TTL = Duration.ofMinutes(5);
   private static final int MAX_CONFIG_KEYS = 50;
   private static final ModuleConfigurationValidator VALIDATOR = new ModuleConfigurationValidator();
@@ -59,6 +65,8 @@ public final class DefaultManagementWriteOperations
   private final ModuleLocatorInstallation locatorInstallation;
   private final ModuleReleaseInstallation releaseInstallation;
   private final EnabledModuleManagement enabledModules;
+  private final MemberToolAccess memberToolAccess;
+  private final ModulePageAccess modulePageAccess;
   private final ManagementApprovalGateway approvals;
   private final Clock clock;
 
@@ -71,6 +79,8 @@ public final class DefaultManagementWriteOperations
       ModuleLocatorInstallation locatorInstallation,
       ModuleReleaseInstallation releaseInstallation,
       EnabledModuleManagement enabledModules,
+      MemberToolAccess memberToolAccess,
+      ModulePageAccess modulePageAccess,
       ManagementApprovalGateway approvals,
       Clock clock) {
     this.actors = Objects.requireNonNull(actors);
@@ -81,6 +91,8 @@ public final class DefaultManagementWriteOperations
     this.locatorInstallation = Objects.requireNonNull(locatorInstallation);
     this.releaseInstallation = Objects.requireNonNull(releaseInstallation);
     this.enabledModules = Objects.requireNonNull(enabledModules);
+    this.memberToolAccess = Objects.requireNonNull(memberToolAccess);
+    this.modulePageAccess = Objects.requireNonNull(modulePageAccess);
     this.approvals = Objects.requireNonNull(approvals);
     this.clock = Objects.requireNonNull(clock);
   }
@@ -180,6 +192,104 @@ public final class DefaultManagementWriteOperations
   }
 
   @Override
+  public PendingApproval requestToolAccess(
+      String moduleId,
+      String providerId,
+      String toolName,
+      String target,
+      PermissionDecision decision) {
+    Account admin = requireCurrentAdministrator();
+    String adminId = admin.id().value().toString();
+    String modId = requireValidIdentifier(moduleId, "moduleId", 120);
+    String provId = requireValidIdentifier(providerId, "providerId", 120);
+    String tool = requireValidIdentifier(toolName, "toolName", 160);
+    String normalizedTarget = requireValidPermissionTarget(target, decision);
+    validateToolChoiceForGrant(adminId, modId, provId, tool, decision);
+
+    Map<String, Object> canonicalArgs = new LinkedHashMap<>();
+    canonicalArgs.put("moduleId", modId);
+    canonicalArgs.put("providerId", provId);
+    canonicalArgs.put("toolName", tool);
+    canonicalArgs.put("target", normalizedTarget);
+    canonicalArgs.put("decision", decision.name());
+    String requestId =
+        approvals.createPending(
+            new Actor(admin.id()),
+            currentConversationId(),
+            TOOL_PERMISSION_TOOL,
+            "Set tool permission "
+                + modId
+                + "/"
+                + provId
+                + "/"
+                + tool
+                + " to "
+                + decision.name()
+                + " for "
+                + normalizedTarget,
+            canonicalArgs,
+            clock.instant().plus(APPROVAL_TTL));
+    return new PendingApproval(
+        requestId,
+        TOOL_PERMISSION_TOOL,
+        modId,
+        "Approval required to set tool "
+            + provId
+            + "/"
+            + tool
+            + " to "
+            + decision.name()
+            + " for "
+            + normalizedTarget
+            + ".");
+  }
+
+  @Override
+  public PendingApproval requestPageAccess(
+      String moduleId, String pageId, String target, PermissionDecision decision) {
+    Account admin = requireCurrentAdministrator();
+    String adminId = admin.id().value().toString();
+    String modId = requireValidIdentifier(moduleId, "moduleId", 120);
+    String page = requireValidIdentifier(pageId, "pageId", 120);
+    String normalizedTarget = requireValidPermissionTarget(target, decision);
+    validatePageExists(adminId, modId, page);
+
+    Map<String, Object> canonicalArgs = new LinkedHashMap<>();
+    canonicalArgs.put("moduleId", modId);
+    canonicalArgs.put("pageId", page);
+    canonicalArgs.put("target", normalizedTarget);
+    canonicalArgs.put("decision", decision.name());
+    String requestId =
+        approvals.createPending(
+            new Actor(admin.id()),
+            currentConversationId(),
+            TOOL_PERMISSION_PAGE,
+            "Set page permission "
+                + modId
+                + "/"
+                + page
+                + " to "
+                + decision.name()
+                + " for "
+                + normalizedTarget,
+            canonicalArgs,
+            clock.instant().plus(APPROVAL_TTL));
+    return new PendingApproval(
+        requestId,
+        TOOL_PERMISSION_PAGE,
+        modId,
+        "Approval required to set page "
+            + modId
+            + "/"
+            + page
+            + " to "
+            + decision.name()
+            + " for "
+            + normalizedTarget
+            + ".");
+  }
+
+  @Override
   public boolean handles(String requestId) {
     return approvals
         .find(requestId)
@@ -236,6 +346,8 @@ public final class DefaultManagementWriteOperations
             case TOOL_INSTALL -> executeInstall(record.arguments());
             case TOOL_CONFIGURE -> executeConfigure(record.arguments());
             case TOOL_LIFECYCLE -> executeLifecycle(record.arguments());
+            case TOOL_PERMISSION_TOOL -> executeToolAccess(current, record.arguments());
+            case TOOL_PERMISSION_PAGE -> executePageAccess(current, record.arguments());
             default -> throw new IllegalArgumentException("Unsupported management operation");
           };
       succeeded = true;
@@ -326,6 +438,158 @@ public final class DefaultManagementWriteOperations
             : "Module " + moduleId + " was already disabled.";
       }
     };
+  }
+
+  private String executeToolAccess(Account admin, Map<String, Object> arguments) {
+    String adminId = admin.id().value().toString();
+    String moduleId = requireStringArg(arguments, "moduleId", 120);
+    String providerId = requireStringArg(arguments, "providerId", 120);
+    String toolName = requireStringArg(arguments, "toolName", 160);
+    String target = requireStringArg(arguments, "target", 120);
+    PermissionDecision decision =
+        PermissionDecision.valueOf(requireStringArg(arguments, "decision", 16));
+    String normalizedTarget = requireValidPermissionTarget(target, decision);
+    validateToolChoiceForGrant(adminId, moduleId, providerId, toolName, decision);
+
+    MemberToolAccess.ToolKey key = new MemberToolAccess.ToolKey(moduleId, providerId, toolName);
+    if (TARGET_MEMBER_DEFAULT.equals(normalizedTarget)) {
+      memberToolAccess.defaultAccess(adminId, key, decision == PermissionDecision.ALLOW);
+      return "Updated MEMBER default for tool "
+          + providerId
+          + "/"
+          + toolName
+          + " to "
+          + decision.name()
+          + ".";
+    }
+    Account member = requireEnabledMember(normalizedTarget);
+    String memberId = member.id().value().toString();
+    if (decision == PermissionDecision.INHERIT) {
+      memberToolAccess.inherit(adminId, memberId, key);
+    } else {
+      memberToolAccess.decide(adminId, memberId, key, decision == PermissionDecision.ALLOW);
+    }
+    return "Updated tool permission "
+        + providerId
+        + "/"
+        + toolName
+        + " for member "
+        + member.loginName()
+        + " to "
+        + decision.name()
+        + ".";
+  }
+
+  private String executePageAccess(Account admin, Map<String, Object> arguments) {
+    String adminId = admin.id().value().toString();
+    String moduleId = requireStringArg(arguments, "moduleId", 120);
+    String pageId = requireStringArg(arguments, "pageId", 120);
+    String target = requireStringArg(arguments, "target", 120);
+    PermissionDecision decision =
+        PermissionDecision.valueOf(requireStringArg(arguments, "decision", 16));
+    String normalizedTarget = requireValidPermissionTarget(target, decision);
+    validatePageExists(adminId, moduleId, pageId);
+
+    if (TARGET_MEMBER_DEFAULT.equals(normalizedTarget)) {
+      modulePageAccess.setDefault(adminId, moduleId, pageId, decision == PermissionDecision.ALLOW);
+      return "Updated MEMBER default for page "
+          + moduleId
+          + "/"
+          + pageId
+          + " to "
+          + decision.name()
+          + ".";
+    }
+    Account member = requireEnabledMember(normalizedTarget);
+    String memberId = member.id().value().toString();
+    AccessDecision accessDecision =
+        switch (decision) {
+          case ALLOW -> AccessDecision.ALLOW;
+          case DENY -> AccessDecision.DENY;
+          case INHERIT -> AccessDecision.INHERIT;
+        };
+    modulePageAccess.setOverride(adminId, memberId, moduleId, pageId, accessDecision);
+    return "Updated page permission "
+        + moduleId
+        + "/"
+        + pageId
+        + " for member "
+        + member.loginName()
+        + " to "
+        + decision.name()
+        + ".";
+  }
+
+  private void validateToolChoiceForGrant(
+      String adminId,
+      String moduleId,
+      String providerId,
+      String toolName,
+      PermissionDecision decision) {
+    MemberToolAccess.ToolKey key = new MemberToolAccess.ToolKey(moduleId, providerId, toolName);
+    MemberToolAccess.ToolChoice choice =
+        memberToolAccess.availableTools(adminId).stream()
+            .filter(item -> item.key().equals(key))
+            .findFirst()
+            .orElseThrow(
+                () ->
+                    new IllegalArgumentException(
+                        "Tool is not currently loaded: "
+                            + moduleId
+                            + "/"
+                            + providerId
+                            + "/"
+                            + toolName));
+    if (decision == PermissionDecision.ALLOW && !choice.eligible()) {
+      throw new IllegalArgumentException(
+          "Tool "
+              + providerId
+              + "/"
+              + toolName
+              + " is restricted to ADMIN by host policy and cannot be granted to members");
+    }
+  }
+
+  private void validatePageExists(String adminId, String moduleId, String pageId) {
+    boolean present =
+        modulePageAccess.pages(adminId).stream()
+            .anyMatch(page -> moduleId.equals(page.moduleId()) && pageId.equals(page.pageId()));
+    if (!present) {
+      throw new IllegalArgumentException(
+          "Module page is not currently loaded: " + moduleId + "/" + pageId);
+    }
+  }
+
+  private String requireValidPermissionTarget(String target, PermissionDecision decision) {
+    if (decision == null) {
+      throw new IllegalArgumentException("decision must be ALLOW, DENY, or INHERIT");
+    }
+    String trimmed = requireValidIdentifier(target, "target", 120);
+    if (TARGET_MEMBER_DEFAULT.equalsIgnoreCase(trimmed)) {
+      if (decision == PermissionDecision.INHERIT) {
+        throw new IllegalArgumentException(
+            "MEMBER_DEFAULT decision must be ALLOW or DENY (INHERIT applies only to a member account)");
+      }
+      return TARGET_MEMBER_DEFAULT;
+    }
+    Account member = requireEnabledMember(trimmed);
+    return member.loginName();
+  }
+
+  private Account requireEnabledMember(String loginName) {
+    Account account =
+        accounts
+            .findByLoginName(loginName)
+            .orElseThrow(
+                () -> new IllegalArgumentException("Member account not found: " + loginName));
+    if (!account.enabled()) {
+      throw new IllegalArgumentException("Target account is disabled: " + loginName);
+    }
+    if (account.role() != AccountRole.MEMBER) {
+      throw new IllegalArgumentException(
+          "Permission overrides apply only to MEMBER accounts, not " + account.role().name());
+    }
+    return account;
   }
 
   private ZalavaModule findLoadedModule(String moduleId) {

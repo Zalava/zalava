@@ -11,6 +11,7 @@ import org.zalava.assistant.agent.application.ModelBoundary;
 import org.zalava.capabilities.management.application.port.in.ManagementWriteOperations;
 import org.zalava.capabilities.management.application.port.in.ManagementWriteOperations.LifecycleAction;
 import org.zalava.capabilities.management.application.port.in.ManagementWriteOperations.PendingApproval;
+import org.zalava.capabilities.management.application.port.in.ManagementWriteOperations.PermissionDecision;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -104,6 +105,71 @@ public final class ManagementWriteAgentTools {
               pending.summary());
         },
         status -> new PendingResult(status, TRUST, "", "management_modules_lifecycle", "", ""));
+  }
+
+  @Tool(
+      name = "management_permissions_tool_access",
+      description =
+          "Administrator approval-gated tool: requests granting, denying, or inheriting member access to a loaded eligible module tool (target is MEMBER_DEFAULT or a MEMBER loginName; decision is ALLOW, DENY, or INHERIT). Always requires explicit out-of-model administrator approval in the trusted Approvals panel. Host-ineligible tools cannot be granted to members.")
+  public String requestToolAccess(
+      @ToolParam(description = "Module identifier") String moduleId,
+      @ToolParam(description = "Provider identifier within the module") String providerId,
+      @ToolParam(description = "Tool name within the provider") String toolName,
+      @ToolParam(description = "Target: MEMBER_DEFAULT or a MEMBER account loginName")
+          String target,
+      @ToolParam(description = "Permission decision: ALLOW, DENY, or INHERIT") String decision) {
+    return execute(
+        () -> {
+          PermissionDecision parsed = parseDecision(decision);
+          PendingApproval pending =
+              operations.requestToolAccess(moduleId, providerId, toolName, target, parsed);
+          return new PendingResult(
+              "PENDING_APPROVAL",
+              TRUST,
+              pending.approvalRequestId(),
+              pending.toolName(),
+              pending.moduleId(),
+              pending.summary());
+        },
+        status ->
+            new PendingResult(status, TRUST, "", "management_permissions_tool_access", "", ""));
+  }
+
+  @Tool(
+      name = "management_permissions_page_access",
+      description =
+          "Administrator approval-gated tool: requests granting, denying, or inheriting member access to a loaded module web page (target is MEMBER_DEFAULT or a MEMBER loginName; decision is ALLOW, DENY, or INHERIT). Always requires explicit out-of-model administrator approval in the trusted Approvals panel.")
+  public String requestPageAccess(
+      @ToolParam(description = "Module identifier") String moduleId,
+      @ToolParam(description = "Page identifier within the module") String pageId,
+      @ToolParam(description = "Target: MEMBER_DEFAULT or a MEMBER account loginName")
+          String target,
+      @ToolParam(description = "Permission decision: ALLOW, DENY, or INHERIT") String decision) {
+    return execute(
+        () -> {
+          PermissionDecision parsed = parseDecision(decision);
+          PendingApproval pending = operations.requestPageAccess(moduleId, pageId, target, parsed);
+          return new PendingResult(
+              "PENDING_APPROVAL",
+              TRUST,
+              pending.approvalRequestId(),
+              pending.toolName(),
+              pending.moduleId(),
+              pending.summary());
+        },
+        status ->
+            new PendingResult(status, TRUST, "", "management_permissions_page_access", "", ""));
+  }
+
+  private static PermissionDecision parseDecision(String decision) {
+    if (decision == null || decision.isBlank()) {
+      throw new IllegalArgumentException("decision must be ALLOW, DENY, or INHERIT");
+    }
+    try {
+      return PermissionDecision.valueOf(decision.trim().toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException invalid) {
+      throw new IllegalArgumentException("decision must be ALLOW, DENY, or INHERIT");
+    }
   }
 
   private String execute(Supplier<Object> action, Function<String, Object> errorFactory) {

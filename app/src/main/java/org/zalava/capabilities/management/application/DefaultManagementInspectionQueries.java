@@ -393,6 +393,133 @@ public final class DefaultManagementInspectionQueries implements ManagementInspe
     return new RolesAndPermissionsInspection(roles, modulePermissions);
   }
 
+  @Override
+  public Optional<PermissionSuggestions> suggestPermissions(String moduleId) {
+    Account admin = requireAdministrator();
+    String id = requireValidModuleId(moduleId);
+    String adminId = admin.id().value().toString();
+
+    ZalavaModule loaded = loadedModulesById().get(id);
+    ModuleQueries.EnabledModule enabled = enabledModulesById().get(id);
+    if (loaded == null && enabled == null) {
+      return Optional.empty();
+    }
+
+    String runtimeState =
+        loaded == null
+            ? "NOT_LOADED"
+            : (activeModuleIds().contains(id) ? "ACTIVE" : sanitize(moduleStates.state(id)));
+    String configState = loaded == null ? "UNKNOWN" : configurationStateFor(loaded, id);
+
+    List<String> nextSteps = new ArrayList<>();
+    if (loaded == null) {
+      nextSteps.add(
+          "Restart Zalava to load the enabled module before configuring or granting permissions.");
+    } else {
+      if ("SETUP_REQUIRED".equals(configState)
+          || "CONFIGURATION_INVALID".equals(configState)
+          || "ACTIVATION_FAILED".equals(configState)) {
+        nextSteps.add(
+            "Inspect and complete module configuration ("
+                + configState
+                + ") before granting member access.");
+      } else if ("RESTART_REQUIRED".equals(configState)) {
+        nextSteps.add("Restart Zalava to activate pending configuration changes.");
+      }
+      if ("STOPPED".equals(runtimeState) || "SETUP_REQUIRED".equals(runtimeState)) {
+        nextSteps.add("Start the module once configuration is valid.");
+      }
+    }
+
+    List<String> declaredPermissions =
+        enabled == null
+            ? List.of()
+            : enabled.declaredPermissions().stream()
+                .map(DefaultManagementInspectionQueries::sanitize)
+                .filter(value -> !value.isBlank())
+                .distinct()
+                .sorted()
+                .limit(MAX_ITEMS)
+                .toList();
+
+    Map<MemberToolAccess.ToolKey, Boolean> defaultToolAccess =
+        memberToolAccess.defaults(adminId).stream()
+            .collect(
+                Collectors.toMap(
+                    MemberToolAccess.Decision::key,
+                    MemberToolAccess.Decision::allowed,
+                    (first, second) -> second));
+
+    List<ToolPermissionSuggestion> tools =
+        memberToolAccess.availableTools(adminId).stream()
+            .filter(choice -> id.equals(choice.key().moduleId()))
+            .sorted(
+                Comparator.comparing((MemberToolAccess.ToolChoice c) -> c.key().providerId())
+                    .thenComparing(c -> c.key().toolName()))
+            .limit(MAX_ITEMS)
+            .map(
+                choice -> {
+                  boolean currentDefault =
+                      choice.eligible() && Boolean.TRUE.equals(defaultToolAccess.get(choice.key()));
+                  String rationale =
+                      choice.eligible()
+                          ? "Least-privilege default is deny; grant to MEMBER_DEFAULT or specific members only when needed."
+                          : "Host policy restricts this tool to ADMIN only; it cannot be granted to MEMBER accounts.";
+                  return new ToolPermissionSuggestion(
+                      sanitize(choice.key().providerId()),
+                      sanitize(choice.key().toolName()),
+                      sanitize(choice.description()),
+                      choice.eligible(),
+                      currentDefault,
+                      false,
+                      rationale);
+                })
+            .toList();
+
+    List<PagePermissionSuggestion> pages =
+        modulePageAccess.pages(adminId).stream()
+            .filter(page -> id.equals(page.moduleId()))
+            .sorted(Comparator.comparing(RegisteredWebPage::pageId))
+            .limit(MAX_ITEMS)
+            .map(
+                page ->
+                    new PagePermissionSuggestion(
+                        sanitize(page.pageId()),
+                        sanitize(page.title()),
+                        sanitize(page.path()),
+                        modulePageAccess.memberDefault(adminId, id, page.pageId()),
+                        false,
+                        "Least-privilege default is deny; grant page access explicitly when members need this view."))
+            .toList();
+
+    if (loaded != null && (!tools.isEmpty() || !pages.isEmpty())) {
+      nextSteps.add(
+          "Review least-privilege member tool/page permissions and request explicit approval for any grant.");
+    }
+
+    List<MemberAccountSummary> members =
+        accounts.list().stream()
+            .filter(account -> account.role() == AccountRole.MEMBER)
+            .sorted(Comparator.comparing(Account::loginName))
+            .limit(MAX_ITEMS)
+            .map(
+                account ->
+                    new MemberAccountSummary(sanitize(account.loginName()), account.enabled()))
+            .toList();
+
+    return Optional.of(
+        new PermissionSuggestions(
+            id,
+            true,
+            runtimeState,
+            configState,
+            nextSteps,
+            declaredPermissions,
+            tools,
+            pages,
+            members));
+  }
+
   private Prerequisites buildPrerequisites(
       String moduleId, ZalavaModule loaded, ModuleQueries.EnabledModule enabled) {
     String compatibility = enabled == null ? "" : sanitize(enabled.runtimeCompatibility());

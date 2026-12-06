@@ -37,8 +37,15 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.api.ModuleConfigurationDescriptor;
 import org.zalava.api.ModuleDescriptor;
+import org.zalava.api.ProviderCapabilities;
+import org.zalava.api.ProviderDescriptor;
 import org.zalava.api.ProviderFactory;
+import org.zalava.api.ProviderFactoryContext;
+import org.zalava.api.ProviderFactoryDescriptor;
 import org.zalava.api.ZalavaModule;
+import org.zalava.api.ZalavaProvider;
+import org.zalava.api.ZalavaToolDescriptor;
+import org.zalava.capabilities.operation.application.port.in.MemberToolAccess;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.modules.catalog.application.port.out.ModuleConfigurations;
@@ -62,6 +69,7 @@ class BrowserManagementChatAcceptanceTest {
   @Autowired private AccountLifecycle accounts;
   @Autowired private ScriptedManagementChatModel model;
   @Autowired private ModuleConfigurations moduleConfigurations;
+  @Autowired private MemberToolAccess memberToolAccess;
 
   @DynamicPropertySource
   static void properties(DynamicPropertyRegistry registry) {
@@ -155,6 +163,31 @@ class BrowserManagementChatAcceptanceTest {
           .click();
       PlaywrightAssertions.assertThat(page.getByText("Permission denied; operation was not run."))
           .isVisible();
+
+      sendMessage(page, "suggest fixture permissions");
+      PlaywrightAssertions.assertThat(page.getByText("Advisory permission suggestions ready."))
+          .isVisible();
+
+      sendMessage(page, "grant fixture tool to member default");
+      PlaywrightAssertions.assertThat(
+              page.getByText("Approval pending for fixture-provider/read_items."))
+          .isVisible();
+      page.getByRole(
+              AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Allow once").setExact(true))
+          .click();
+      PlaywrightAssertions.assertThat(
+              page.getByText(
+                  "Updated MEMBER default for tool fixture-provider/read_items to ALLOW."))
+          .isVisible();
+      assertThat(memberToolAccess.defaults(admin.id().value().toString()))
+          .anySatisfy(
+              decision -> {
+                assertThat(decision.key())
+                    .isEqualTo(
+                        new MemberToolAccess.ToolKey(
+                            "mgmt-fixture", "fixture-provider", "read_items"));
+                assertThat(decision.allowed()).isTrue();
+              });
     }
   }
 
@@ -214,7 +247,55 @@ class BrowserManagementChatAcceptanceTest {
 
         @Override
         public List<ProviderFactory> providerFactories() {
-          return List.of();
+          ZalavaProvider provider =
+              new ZalavaProvider() {
+                @Override
+                public ProviderDescriptor descriptor() {
+                  return new ProviderDescriptor(
+                      "fixture-provider",
+                      "mgmt-fixture",
+                      "fixture",
+                      "Fixture Provider",
+                      "Read-only fixture provider",
+                      "1.0.0",
+                      ProviderCapabilities.toolsOnly(),
+                      List.of("zalava_backed"),
+                      Map.of("domain", "fixture"));
+                }
+
+                @Override
+                public ProviderCapabilities capabilities() {
+                  return ProviderCapabilities.toolsOnly();
+                }
+
+                @Override
+                public List<ZalavaToolDescriptor> listTools() {
+                  return List.of(
+                      new ZalavaToolDescriptor(
+                          "read_items",
+                          "Read fixture items",
+                          false,
+                          List.of(),
+                          Map.of("type", "object")));
+                }
+              };
+          return List.of(
+              new ProviderFactory() {
+                @Override
+                public ProviderFactoryDescriptor descriptor() {
+                  return new ProviderFactoryDescriptor(
+                      "fixture-factory",
+                      "mgmt-fixture",
+                      "fixture",
+                      "Fixture Factory",
+                      "Fixture provider factory");
+                }
+
+                @Override
+                public List<ZalavaProvider> createProviders(ProviderFactoryContext context) {
+                  return List.of(provider);
+                }
+              });
         }
       };
     }
@@ -245,6 +326,13 @@ class BrowserManagementChatAcceptanceTest {
             && data.contains("management_modules_lifecycle")) {
           return textResponse("Approval pending for mgmt-fixture lifecycle.");
         }
+        if (data.contains("\"advisoryOnly\":true") && data.contains("read_items")) {
+          return textResponse("Advisory permission suggestions ready.");
+        }
+        if (data.contains("\"PENDING_APPROVAL\"")
+            && data.contains("management_permissions_tool_access")) {
+          return textResponse("Approval pending for fixture-provider/read_items.");
+        }
         if (data.contains("\"rolesAndPermissions\"")
             && data.contains("\"ADMIN\"")
             && data.contains("\"MEMBER\"")) {
@@ -271,6 +359,14 @@ class BrowserManagementChatAcceptanceTest {
         return toolCall(
             "management_modules_lifecycle",
             "{\"moduleId\":\"mgmt-fixture\",\"action\":\"DISABLE\"}");
+      }
+      if (input.contains("suggest fixture permissions")) {
+        return toolCall("management_permissions_suggest", "{\"moduleId\":\"mgmt-fixture\"}");
+      }
+      if (input.contains("grant fixture tool to member default")) {
+        return toolCall(
+            "management_permissions_tool_access",
+            "{\"moduleId\":\"mgmt-fixture\",\"providerId\":\"fixture-provider\",\"toolName\":\"read_items\",\"target\":\"MEMBER_DEFAULT\",\"decision\":\"ALLOW\"}");
       }
       return textResponse("Ready.");
     }

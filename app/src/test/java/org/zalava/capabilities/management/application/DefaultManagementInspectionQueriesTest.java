@@ -28,6 +28,7 @@ import org.zalava.api.extensions.managed.ManagedServiceDesiredState;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.ModuleConfigurationInspection;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.ModuleInspection;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.ModulesOverview;
+import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.PermissionSuggestions;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.RolesAndPermissionsInspection;
 import org.zalava.capabilities.management.application.port.out.CatalogListing;
 import org.zalava.capabilities.operation.application.port.in.MemberToolAccess;
@@ -374,6 +375,31 @@ class DefaultManagementInspectionQueriesTest {
     assertThat(roles.modules().getFirst().tools().getFirst().memberDefaultAllowed()).isTrue();
     assertThat(roles.modules().getFirst().pages()).hasSize(1);
     assertThat(roles.modules().getFirst().pages().getFirst().memberDefaultAllowed()).isTrue();
+
+    MemberToolAccess.ToolKey adminOnlyTool =
+        new MemberToolAccess.ToolKey("mod-a", "prov-a", "admin_op");
+    when(memberToolAccess.availableTools(adminId))
+        .thenReturn(
+            List.of(
+                new MemberToolAccess.ToolChoice(toolKey, "Provider A", "Read", true),
+                new MemberToolAccess.ToolChoice(adminOnlyTool, "Provider A", "Admin", false)));
+    PermissionSuggestions suggestions =
+        actors
+            .call(actor(admin), AccountRole.ADMIN, () -> service.suggestPermissions("mod-a"))
+            .orElseThrow();
+    assertThat(suggestions.advisoryOnly()).isTrue();
+    assertThat(suggestions.tools()).hasSize(2);
+    assertThat(suggestions.tools().get(0).memberEligible()).isFalse();
+    assertThat(suggestions.tools().get(0).recommendedMemberDefault()).isFalse();
+    assertThat(suggestions.tools().get(1).memberEligible()).isTrue();
+    assertThat(suggestions.pages()).hasSize(1);
+    assertThat(suggestions.memberAccounts()).hasSize(1);
+    assertThat(suggestions.nextSteps()).isNotEmpty();
+
+    assertThat(
+            actors.call(
+                actor(admin), AccountRole.ADMIN, () -> service.suggestPermissions("unknown-mod")))
+        .isEmpty();
   }
 
   private static ZalavaModule sampleModule(String id, boolean withConfig) {

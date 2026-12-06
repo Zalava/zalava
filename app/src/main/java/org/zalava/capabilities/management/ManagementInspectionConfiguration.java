@@ -87,6 +87,8 @@ public class ManagementInspectionConfiguration {
       ModuleLocatorInstallation locatorInstallation,
       ModuleReleaseInstallation releaseInstallation,
       EnabledModuleManagement enabledModules,
+      MemberToolAccess memberToolAccess,
+      ModulePageAccess modulePageAccess,
       ZalavaToolApprovalRequests approvalRequests) {
     ModuleConfigurationWriter writer =
         new ModuleConfigurationWriter() {
@@ -141,6 +143,8 @@ public class ManagementInspectionConfiguration {
         locatorInstallation,
         releaseInstallation,
         enabledModules,
+        memberToolAccess,
+        modulePageAccess,
         new ZalavaManagementApprovalGateway(approvalRequests),
         Clock.systemUTC());
   }

@@ -78,9 +78,12 @@ class ManagementChatComponentTest {
             "management_modules_inspect",
             "management_modules_configuration",
             "management_roles_inspect",
+            "management_permissions_suggest",
             "management_modules_install",
             "management_modules_configure",
-            "management_modules_lifecycle");
+            "management_modules_lifecycle",
+            "management_permissions_tool_access",
+            "management_permissions_page_access");
 
     List<String> memberToolNames =
         actors.call(

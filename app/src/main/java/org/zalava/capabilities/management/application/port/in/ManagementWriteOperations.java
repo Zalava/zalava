@@ -14,10 +14,26 @@ public interface ManagementWriteOperations {
 
   PendingApproval requestLifecycle(String moduleId, LifecycleAction action);
 
+  PendingApproval requestToolAccess(
+      String moduleId,
+      String providerId,
+      String toolName,
+      String target,
+      PermissionDecision decision);
+
+  PendingApproval requestPageAccess(
+      String moduleId, String pageId, String target, PermissionDecision decision);
+
   enum LifecycleAction {
     START,
     STOP,
     DISABLE
+  }
+
+  enum PermissionDecision {
+    ALLOW,
+    DENY,
+    INHERIT
   }
 
   record PendingApproval(

@@ -10,6 +10,7 @@ import org.zalava.capabilities.management.application.port.in.ManagementInspecti
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.ModuleConfigurationInspection;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.ModuleInspection;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.ModulesOverview;
+import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.PermissionSuggestions;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.RolesAndPermissionsInspection;
 import tools.jackson.databind.ObjectMapper;
 
@@ -95,6 +96,22 @@ public final class ManagementInspectionAgentTools {
         status -> new RolesResult(status, TRUST, null));
   }
 
+  @Tool(
+      name = "management_permissions_suggest",
+      description =
+          "Administrator read-only tool: returns advisory-only least-privilege permission recommendations and guided next steps (configuration, start, or restart) for a module based on live runtime state, host eligibility ceiling, and existing member accounts. Never mutates permissions or grants authority.")
+  public String suggestPermissions(
+      @ToolParam(description = "Module identifier to inspect for permission suggestions")
+          String moduleId) {
+    return execute(
+        () ->
+            queries
+                .suggestPermissions(moduleId)
+                .map(suggestions -> new SuggestionsResult("OK", TRUST, suggestions))
+                .orElseGet(() -> new SuggestionsResult("NOT_FOUND", TRUST, null)),
+        status -> new SuggestionsResult(status, TRUST, null));
+  }
+
   private String execute(Supplier<Object> action, Function<String, Object> errorFactory) {
     Object payload;
     try {
@@ -130,4 +147,6 @@ public final class ManagementInspectionAgentTools {
 
   public record RolesResult(
       String status, String trust, RolesAndPermissionsInspection rolesAndPermissions) {}
+
+  public record SuggestionsResult(String status, String trust, PermissionSuggestions suggestions) {}
 }
