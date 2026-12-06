@@ -19,6 +19,7 @@ public final class AgentRequestTools {
   static final int MAX_ZALAVA_TOOL_CANDIDATES = 20;
 
   private final List<Object> bootstrapTools;
+  private final List<Object> adminBootstrapTools;
   private final ToolDiscovery toolDiscovery;
   private final RegisteredToolCallbacks<?> callbackCatalog;
   private final DynamicToolActivationPolicy activationPolicy;
@@ -99,6 +100,28 @@ public final class AgentRequestTools {
       DynamicToolActivationPolicy policy) {
     this(
         bootstrapTools,
+        List.of(),
+        discovery,
+        callbacks,
+        policy,
+        new SessionToolActivations(MAX_ZALAVA_TOOLS),
+        noMatchTools,
+        remoteDiscovery,
+        search);
+  }
+
+  public AgentRequestTools(
+      List<Object> bootstrapTools,
+      List<Object> adminBootstrapTools,
+      ToolDiscovery discovery,
+      RegisteredToolCallbacks<?> callbacks,
+      List<Object> noMatchTools,
+      RemoteCapabilityDiscovery remoteDiscovery,
+      PolicyFilteredToolSearch search,
+      DynamicToolActivationPolicy policy) {
+    this(
+        bootstrapTools,
+        adminBootstrapTools,
         discovery,
         callbacks,
         policy,
@@ -182,9 +205,33 @@ public final class AgentRequestTools {
       List<Object> noMatchTools,
       RemoteCapabilityDiscovery remoteDiscovery,
       PolicyFilteredToolSearch toolSearch) {
+    this(
+        bootstrapTools,
+        List.of(),
+        toolDiscovery,
+        callbackCatalog,
+        activationPolicy,
+        sessionActivations,
+        noMatchTools,
+        remoteDiscovery,
+        toolSearch);
+  }
+
+  AgentRequestTools(
+      List<Object> bootstrapTools,
+      List<Object> adminBootstrapTools,
+      ToolDiscovery toolDiscovery,
+      RegisteredToolCallbacks<?> callbackCatalog,
+      DynamicToolActivationPolicy activationPolicy,
+      SessionToolActivations sessionActivations,
+      List<Object> noMatchTools,
+      RemoteCapabilityDiscovery remoteDiscovery,
+      PolicyFilteredToolSearch toolSearch) {
     this.toolDiscovery = toolDiscovery;
     this.callbackCatalog = callbackCatalog;
     this.bootstrapTools = List.copyOf(bootstrapTools);
+    this.adminBootstrapTools =
+        adminBootstrapTools == null ? List.of() : List.copyOf(adminBootstrapTools);
     this.activationPolicy = activationPolicy;
     this.sessionActivations = sessionActivations;
     this.noMatchTools = List.copyOf(noMatchTools);
@@ -214,10 +261,11 @@ public final class AgentRequestTools {
 
   public RequestToolSelection resolve(
       String conversationId, String input, AccountRole accountRole) {
+    List<Object> baseTools = bootstrapToolsFor(accountRole);
     if (input == null || input.isBlank()) {
-      return new RequestToolSelection(bootstrapTools, List.of(), List.of());
+      return new RequestToolSelection(baseTools, List.of(), List.of());
     }
-    List<Object> requestTools = new ArrayList<>(bootstrapTools);
+    List<Object> requestTools = new ArrayList<>(baseTools);
     callbackCatalog.callbacks().stream()
         .filter(callback -> !containsCallback(requestTools, callback))
         .forEach(requestTools::add);
@@ -268,6 +316,16 @@ public final class AgentRequestTools {
         requestTools,
         selectedMatches.stream().map(ToolSummary::from).toList(),
         selectedMatches.stream().map(this::definition).toList());
+  }
+
+  private List<Object> bootstrapToolsFor(AccountRole accountRole) {
+    if (accountRole != AccountRole.ADMIN || adminBootstrapTools.isEmpty()) {
+      return bootstrapTools;
+    }
+    List<Object> combined = new ArrayList<>(bootstrapTools.size() + adminBootstrapTools.size());
+    combined.addAll(bootstrapTools);
+    combined.addAll(adminBootstrapTools);
+    return List.copyOf(combined);
   }
 
   private boolean containsCallback(List<Object> callbacks, Object candidate) {

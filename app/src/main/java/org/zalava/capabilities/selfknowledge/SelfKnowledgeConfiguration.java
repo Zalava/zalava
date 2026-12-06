@@ -4,10 +4,12 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.zalava.assistant.agent.application.ModelBoundary;
 import org.zalava.assistant.chat.application.port.in.ChatProviderStatus;
 import org.zalava.capabilities.discovery.application.port.in.ModuleSuggestions;
 import org.zalava.capabilities.operation.adapter.out.runtime.ZalavaRuntimeProviderCatalog;
 import org.zalava.capabilities.operation.application.port.in.MemberToolAccess;
+import org.zalava.capabilities.selfknowledge.adapter.in.agent.SelfKnowledgeAgentTools;
 import org.zalava.capabilities.selfknowledge.adapter.out.HostMemberToolVisibility;
 import org.zalava.capabilities.selfknowledge.application.DefaultSelfKnowledgeQueries;
 import org.zalava.capabilities.selfknowledge.application.ModuleCapabilityProjection;
@@ -72,6 +74,12 @@ public class SelfKnowledgeConfiguration {
           return build == null ? "" : build.getVersion();
         },
         modules);
+  }
+
+  @Bean
+  public SelfKnowledgeAgentTools selfKnowledgeAgentTools(
+      SelfKnowledgeQueries queries, ModelBoundary modelBoundary) {
+    return new SelfKnowledgeAgentTools(queries, modelBoundary);
   }
 
   private static RuntimeState moduleState(ZalavaRuntime runtime, String moduleId) {
