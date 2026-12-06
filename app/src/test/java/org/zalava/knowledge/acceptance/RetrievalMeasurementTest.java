@@ -29,6 +29,7 @@ import org.zalava.knowledge.domain.KnowledgeEvidence;
 import org.zalava.knowledge.domain.KnowledgeExtractionRecord;
 import org.zalava.knowledge.domain.KnowledgeSourceId;
 import org.zalava.knowledge.domain.KnowledgeVisibility;
+import org.zalava.support.PostgreSqlTestDatabase;
 import org.zalava.support.RestartableZalavaApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -51,11 +52,7 @@ class RetrievalMeasurementTest {
   private static final int RESULT_LIMIT = 5;
   private static final int STARVATION_DISTRACTORS = 25;
   private static final Map<String, String> DATABASE_OVERRIDE =
-      Map.of(
-          "spring.datasource.url",
-          "jdbc:tc:postgresql:18.4-alpine:///zalava_retrieval_"
-              + UUID.randomUUID().toString().replace("-", "")
-              + "?TC_DAEMON=true");
+      Map.of("spring.datasource.url", PostgreSqlTestDatabase.isolatedJdbcUrl("zalava_retrieval"));
 
   @Test
   void measuresLexicalRelevanceRankingAndIsolationAcrossRestartRevocationAndDeletion()

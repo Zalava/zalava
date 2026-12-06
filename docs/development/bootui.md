@@ -16,7 +16,7 @@ separate. This example starts a temporary database with local test credentials:
 docker run --rm -d --name zalava-bootui-db \
   -p 127.0.0.1:15432:5432 \
   -e POSTGRES_DB=zalava_bootui -e POSTGRES_USER=bootui \
-  -e POSTGRES_PASSWORD=bootui-local-test postgres:18.4-alpine
+  -e POSTGRES_PASSWORD=bootui-local-test postgres:19.0-alpine
 docker exec zalava-bootui-db pg_isready -U bootui -d zalava_bootui
 ```
 

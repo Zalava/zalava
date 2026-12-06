@@ -12,9 +12,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
+import org.zalava.support.PostgreSqlTestDatabase;
 
 @Tag("postgresql")
 @SpringBootTest
@@ -23,7 +23,7 @@ class PostgreSqlSchemaParityIntegrationTest {
 
   @Container
   static final PostgreSQLContainer postgres =
-      new PostgreSQLContainer(DockerImageName.parse("postgres:18.4-alpine"))
+      PostgreSqlTestDatabase.newContainer()
           .withDatabaseName("zalava_schema_parity")
           .withUsername("zalava_test")
           .withPassword("test-only-password");
@@ -60,7 +60,12 @@ class PostgreSqlSchemaParityIntegrationTest {
             jdbc.sql("select count(*) from flyway_schema_history where success = true")
                 .query(Long.class)
                 .single())
-        .isEqualTo(6L);
+        .isEqualTo(15L);
+    assertThat(
+            jdbc.sql("select count(*) from flyway_schema_history where success = false")
+                .query(Long.class)
+                .single())
+        .isZero();
   }
 
   private boolean tableExists(String name) {

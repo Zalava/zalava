@@ -14,8 +14,8 @@ import org.junit.jupiter.api.Timeout;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.Network;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 import org.zalava.support.AcceptanceTiming;
+import org.zalava.support.PostgreSqlTestDatabase;
 
 @Tag("leyden-image")
 class LeydenImageIntegrationTest {
@@ -34,7 +34,7 @@ class LeydenImageIntegrationTest {
 
     try (Network network = Network.newNetwork();
         PostgreSQLContainer postgres =
-            new PostgreSQLContainer(DockerImageName.parse("postgres:18.4-alpine"))
+            PostgreSqlTestDatabase.newContainer()
                 .withDatabaseName("zalava_leyden")
                 .withUsername("zalava_leyden")
                 .withPassword(databasePassword)
@@ -59,6 +59,7 @@ class LeydenImageIntegrationTest {
               Process build =
                   new ProcessBuilder(
                           "./gradlew",
+                          "--no-daemon",
                           ":app:bootBuildImage",
                           "--imageName",
                           imageName,
@@ -146,7 +147,11 @@ class LeydenImageIntegrationTest {
     try {
       Process rejected =
           new ProcessBuilder(
-                  "./gradlew", ":app:bootBuildImage", "-Poci.jlink=invalid", "-Poci.aot=true")
+                  "./gradlew",
+                  "--no-daemon",
+                  ":app:bootBuildImage",
+                  "-Poci.jlink=invalid",
+                  "-Poci.aot=true")
               .directory(Path.of("..").toFile())
               .redirectErrorStream(true)
               .redirectOutput(log.toFile())
