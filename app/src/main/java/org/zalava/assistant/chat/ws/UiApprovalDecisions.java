@@ -5,11 +5,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.StreamSupport;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.zalava.assistant.agent.application.ModelBoundary;
 import org.zalava.assistant.chat.application.DirectChatApprovals;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
+import org.zalava.capabilities.management.application.port.in.ManagementApprovedExecution;
 import org.zalava.capabilities.operation.application.port.in.ProviderToolOperations;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
@@ -38,7 +40,13 @@ final class UiApprovalDecisions {
       ActorTaskCommands tasks,
       ZalavaToolApprovalRequests approvals,
       ProviderToolOperations operations) {
-    this(actors, tasks, approvals, operations, new ModelBoundary(1200, ""));
+    this(
+        actors,
+        tasks,
+        approvals,
+        operations,
+        new ModelBoundary(1200, ""),
+        ManagementApprovedExecution.noop());
   }
 
   @Autowired
@@ -47,13 +55,30 @@ final class UiApprovalDecisions {
       ActorTaskCommands tasks,
       ZalavaToolApprovalRequests approvals,
       ProviderToolOperations operations,
-      ModelBoundary boundary) {
+      ModelBoundary boundary,
+      ObjectProvider<ManagementApprovedExecution> managementExecution) {
+    this(
+        actors,
+        tasks,
+        approvals,
+        operations,
+        boundary,
+        managementExecution.getIfAvailable(ManagementApprovedExecution::noop));
+  }
+
+  UiApprovalDecisions(
+      AuthenticatedActorResolver actors,
+      ActorTaskCommands tasks,
+      ZalavaToolApprovalRequests approvals,
+      ProviderToolOperations operations,
+      ModelBoundary boundary,
+      ManagementApprovedExecution managementExecution) {
     this.boundary = boundary;
     this.actors = actors;
     this.tasks = tasks;
     this.approvals = approvals;
     this.operations = operations;
-    this.directApprovals = new DirectChatApprovals(approvals, operations);
+    this.directApprovals = new DirectChatApprovals(approvals, operations, managementExecution);
   }
 
   List<UiEvent.DirectPermission> pendingDirect(String loginName) {

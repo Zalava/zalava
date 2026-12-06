@@ -18,6 +18,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.assistant.agent.application.port.out.AgentToolSelector;
 import org.zalava.capabilities.management.adapter.in.agent.ManagementInspectionAgentTools;
+import org.zalava.capabilities.management.adapter.in.agent.ManagementWriteAgentTools;
 import org.zalava.capabilities.selfknowledge.adapter.in.agent.SelfKnowledgeAgentTools;
 import org.zalava.identity.accounts.application.ActorExecutionContext;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
@@ -40,6 +41,7 @@ class ManagementChatComponentTest {
   @Autowired private AccountLifecycle accounts;
   @Autowired private SelfKnowledgeAgentTools selfKnowledgeTools;
   @Autowired private ManagementInspectionAgentTools managementTools;
+  @Autowired private ManagementWriteAgentTools managementWriteTools;
 
   @DynamicPropertySource
   static void properties(DynamicPropertyRegistry registry) {
@@ -75,7 +77,10 @@ class ManagementChatComponentTest {
             "management_modules_list",
             "management_modules_inspect",
             "management_modules_configuration",
-            "management_roles_inspect");
+            "management_roles_inspect",
+            "management_modules_install",
+            "management_modules_configure",
+            "management_modules_lifecycle");
 
     List<String> memberToolNames =
         actors.call(

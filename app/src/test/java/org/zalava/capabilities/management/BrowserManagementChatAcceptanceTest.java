@@ -35,8 +35,13 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.zalava.api.ModuleConfigurationDescriptor;
+import org.zalava.api.ModuleDescriptor;
+import org.zalava.api.ProviderFactory;
+import org.zalava.api.ZalavaModule;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
+import org.zalava.modules.catalog.application.port.out.ModuleConfigurations;
 import reactor.core.publisher.Flux;
 
 /**
@@ -56,6 +61,7 @@ class BrowserManagementChatAcceptanceTest {
   @LocalServerPort private int port;
   @Autowired private AccountLifecycle accounts;
   @Autowired private ScriptedManagementChatModel model;
+  @Autowired private ModuleConfigurations moduleConfigurations;
 
   @DynamicPropertySource
   static void properties(DynamicPropertyRegistry registry) {
@@ -108,6 +114,50 @@ class BrowserManagementChatAcceptanceTest {
     }
   }
 
+  @Test
+  void adminChatConfigurationAndLifecycleRequireTrustedApprovalAndPersistOutcome(Browser browser) {
+    String adminLogin = "browser-mgmt-write-" + UUID.randomUUID();
+    var admin = accounts.create(adminLogin, "TempWritePass-123", AccountRole.ADMIN);
+    accounts.changePassword(admin.id(), "TempWritePass-123", "WriteBrowserPass-456");
+
+    try (BrowserContext context = browser.newContext()) {
+      Page page = context.newPage();
+      page.setViewportSize(1440, 900);
+      signIn(page, adminLogin, "WriteBrowserPass-456");
+
+      sendMessage(page, "configure fixture module");
+      PlaywrightAssertions.assertThat(
+              page.getByText("Approval pending for mgmt-fixture configuration."))
+          .isVisible();
+      page.getByRole(
+              AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Allow once").setExact(true))
+          .click();
+      PlaywrightAssertions.assertThat(
+              page.getByText("Configuration saved and applied for module mgmt-fixture.")
+                  .or(page.getByText("Configuration candidate saved for module mgmt-fixture.")))
+          .isVisible();
+      assertThat(
+              moduleConfigurations
+                  .active("mgmt-fixture")
+                  .or(() -> moduleConfigurations.candidate("mgmt-fixture")))
+          .isPresent()
+          .get()
+          .satisfies(
+              snapshot ->
+                  assertThat(snapshot.factories().get("endpoint"))
+                      .isEqualTo("https://configured.invalid"));
+
+      sendMessage(page, "disable fixture module");
+      PlaywrightAssertions.assertThat(
+              page.getByText("Approval pending for mgmt-fixture lifecycle."))
+          .isVisible();
+      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Deny").setExact(true))
+          .click();
+      PlaywrightAssertions.assertThat(page.getByText("Permission denied; operation was not run."))
+          .isVisible();
+    }
+  }
+
   private void signIn(Page page, String login, String password) {
     page.navigate("http://127.0.0.1:" + port + "/login");
     page.locator("input[name=username]").fill(login);
@@ -140,6 +190,34 @@ class BrowserManagementChatAcceptanceTest {
     ScriptedManagementChatModel scriptedManagementChatModel() {
       return new ScriptedManagementChatModel();
     }
+
+    @Bean
+    ZalavaModule managementFixtureModule() {
+      return new ZalavaModule() {
+        @Override
+        public ModuleDescriptor descriptor() {
+          return new ModuleDescriptor(
+              "mgmt-fixture", "1.0.0", "Management Fixture", "Configurable fixture module");
+        }
+
+        @Override
+        public ModuleConfigurationDescriptor configuration() {
+          return new ModuleConfigurationDescriptor(
+              Map.of(
+                  "type",
+                  "object",
+                  "required",
+                  List.of("endpoint"),
+                  "properties",
+                  Map.of("endpoint", Map.of("type", "string", "title", "Endpoint"))));
+        }
+
+        @Override
+        public List<ProviderFactory> providerFactories() {
+          return List.of();
+        }
+      };
+    }
   }
 
   static final class ScriptedManagementChatModel implements ChatModel {
@@ -159,6 +237,14 @@ class BrowserManagementChatAcceptanceTest {
       }
       if (prompt.getLastUserOrToolResponseMessage() instanceof ToolResponseMessage toolResponse) {
         String data = toolResponse.getResponses().getFirst().responseData();
+        if (data.contains("\"PENDING_APPROVAL\"")
+            && data.contains("management_modules_configure")) {
+          return textResponse("Approval pending for mgmt-fixture configuration.");
+        }
+        if (data.contains("\"PENDING_APPROVAL\"")
+            && data.contains("management_modules_lifecycle")) {
+          return textResponse("Approval pending for mgmt-fixture lifecycle.");
+        }
         if (data.contains("\"rolesAndPermissions\"")
             && data.contains("\"ADMIN\"")
             && data.contains("\"MEMBER\"")) {
@@ -170,11 +256,21 @@ class BrowserManagementChatAcceptanceTest {
         return textResponse("Tool response: " + data);
       }
       String input = originalUserInput(prompt);
-      if ("inspect roles".equals(input)) {
+      if (input.contains("inspect roles")) {
         return toolCall("management_roles_inspect", "{}");
       }
-      if ("what can zalava do".equals(input)) {
+      if (input.contains("what can zalava do")) {
         return toolCall("capabilities_search", "{\"query\":\"chat\",\"limit\":5}");
+      }
+      if (input.contains("configure fixture module")) {
+        return toolCall(
+            "management_modules_configure",
+            "{\"moduleId\":\"mgmt-fixture\",\"values\":{\"endpoint\":\"https://configured.invalid\"}}");
+      }
+      if (input.contains("disable fixture module")) {
+        return toolCall(
+            "management_modules_lifecycle",
+            "{\"moduleId\":\"mgmt-fixture\",\"action\":\"DISABLE\"}");
       }
       return textResponse("Ready.");
     }
