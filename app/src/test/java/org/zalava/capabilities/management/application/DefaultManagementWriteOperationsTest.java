@@ -32,10 +32,13 @@ import org.zalava.capabilities.approval.adapter.out.filesystem.FileSystemApprova
 import org.zalava.capabilities.management.adapter.out.approval.ZalavaManagementApprovalGateway;
 import org.zalava.capabilities.management.application.port.in.ManagementWriteOperations.LifecycleAction;
 import org.zalava.capabilities.management.application.port.in.ManagementWriteOperations.PendingApproval;
+import org.zalava.capabilities.management.application.port.in.ManagementWriteOperations.PermissionDecision;
 import org.zalava.capabilities.management.application.port.out.ModuleConfigurationWriter;
+import org.zalava.capabilities.operation.application.port.in.MemberToolAccess;
 import org.zalava.capabilities.operation.application.port.in.ProviderToolOperations;
 import org.zalava.identity.accounts.application.ActorExecutionContext;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
+import org.zalava.identity.accounts.domain.AccessDecision;
 import org.zalava.identity.accounts.domain.Account;
 import org.zalava.identity.accounts.domain.AccountId;
 import org.zalava.identity.accounts.domain.AccountRole;
@@ -48,6 +51,8 @@ import org.zalava.modules.catalog.install.application.port.in.ModuleLocatorInsta
 import org.zalava.modules.catalog.install.application.port.in.ModuleReleaseInstallation;
 import org.zalava.modules.development.CandidateEvaluation;
 import org.zalava.modules.runtime.application.port.in.RuntimeQueries;
+import org.zalava.modules.web.application.RegisteredWebPage;
+import org.zalava.modules.web.application.port.in.ModulePageAccess;
 
 class DefaultManagementWriteOperationsTest {
 
@@ -61,6 +66,8 @@ class DefaultManagementWriteOperationsTest {
   private ModuleLocatorInstallation locatorInstallation;
   private ModuleReleaseInstallation releaseInstallation;
   private EnabledModuleManagement enabledModules;
+  private MemberToolAccess memberToolAccess;
+  private ModulePageAccess modulePageAccess;
   private ZalavaToolApprovalRequests approvalRequests;
   private AtomicReference<Instant> now;
   private DefaultManagementWriteOperations service;
@@ -80,6 +87,8 @@ class DefaultManagementWriteOperationsTest {
     locatorInstallation = mock(ModuleLocatorInstallation.class);
     releaseInstallation = mock(ModuleReleaseInstallation.class);
     enabledModules = mock(EnabledModuleManagement.class);
+    memberToolAccess = mock(MemberToolAccess.class);
+    modulePageAccess = mock(ModulePageAccess.class);
     approvalRequests = new ZalavaToolApprovalRequests(new FileSystemApprovalRequestStore(tempDir));
     now = new AtomicReference<>(Instant.parse("2026-12-06T12:00:00Z"));
     Clock clock =
@@ -107,6 +116,8 @@ class DefaultManagementWriteOperationsTest {
     when(accounts.findById(admin.id())).thenReturn(Optional.of(admin));
     when(accounts.findById(otherAdmin.id())).thenReturn(Optional.of(otherAdmin));
     when(accounts.findById(member.id())).thenReturn(Optional.of(member));
+    when(accounts.findByLoginName(admin.loginName())).thenReturn(Optional.of(admin));
+    when(accounts.findByLoginName(member.loginName())).thenReturn(Optional.of(member));
     ZalavaModule modA = configurableModule("mod-a");
     when(runtime.modules()).thenReturn(List.of(modA));
     when(configurations.candidate("mod-a")).thenReturn(Optional.empty());
@@ -130,6 +141,8 @@ class DefaultManagementWriteOperationsTest {
             locatorInstallation,
             releaseInstallation,
             enabledModules,
+            memberToolAccess,
+            modulePageAccess,
             new ZalavaManagementApprovalGateway(approvalRequests),
             clock);
     directApprovals =
@@ -305,6 +318,8 @@ class DefaultManagementWriteOperationsTest {
             locatorInstallation,
             releaseInstallation,
             enabledModules,
+            memberToolAccess,
+            modulePageAccess,
             new ZalavaManagementApprovalGateway(reloadedStore),
             Clock.fixed(now.get(), ZoneOffset.UTC));
     assertThat(
@@ -312,6 +327,110 @@ class DefaultManagementWriteOperationsTest {
                 new Actor(admin.id()), AccountRole.ADMIN, pending.approvalRequestId()))
         .contains("Stopped module mod-a");
     verify(configurationWriter).stopModule("mod-a");
+  }
+
+  @Test
+  void permissionGrantsRequireApprovalPreventPrivilegeEscalationAndHandleStaleTargets() {
+    String adminId = admin.id().value().toString();
+    String memberId = member.id().value().toString();
+    MemberToolAccess.ToolKey eligibleKey = new MemberToolAccess.ToolKey("mod-a", "prov-a", "read");
+    MemberToolAccess.ToolKey adminOnlyKey =
+        new MemberToolAccess.ToolKey("mod-a", "prov-a", "admin_only");
+    when(memberToolAccess.availableTools(adminId))
+        .thenReturn(
+            List.of(
+                new MemberToolAccess.ToolChoice(eligibleKey, "Prov A", "Read", true),
+                new MemberToolAccess.ToolChoice(adminOnlyKey, "Prov A", "Admin", false)));
+    when(modulePageAccess.pages(adminId))
+        .thenReturn(
+            List.of(
+                new RegisteredWebPage(
+                    "mod-a", "Mod A", "ext-a", "home", "Home", "Desc", "apps", List.of())));
+
+    // Privilege escalation & invalid target negatives
+    actors.call(
+        new Actor(admin.id()),
+        AccountRole.ADMIN,
+        () -> {
+          assertThatThrownBy(
+                  () ->
+                      service.requestToolAccess(
+                          "mod-a",
+                          "prov-a",
+                          "admin_only",
+                          "MEMBER_DEFAULT",
+                          PermissionDecision.ALLOW))
+              .isInstanceOf(IllegalArgumentException.class)
+              .hasMessageContaining("restricted to ADMIN");
+          assertThatThrownBy(
+                  () ->
+                      service.requestToolAccess(
+                          "mod-a", "prov-a", "read", admin.loginName(), PermissionDecision.ALLOW))
+              .isInstanceOf(IllegalArgumentException.class)
+              .hasMessageContaining("MEMBER accounts");
+          assertThatThrownBy(
+                  () ->
+                      service.requestToolAccess(
+                          "mod-a", "prov-a", "read", "MEMBER_DEFAULT", PermissionDecision.INHERIT))
+              .isInstanceOf(IllegalArgumentException.class);
+          return null;
+        });
+
+    // MEMBER_DEFAULT tool grant
+    PendingApproval defaultTool =
+        actors.call(
+            new Actor(admin.id()),
+            AccountRole.ADMIN,
+            () ->
+                service.requestToolAccess(
+                    "mod-a", "prov-a", "read", "MEMBER_DEFAULT", PermissionDecision.ALLOW));
+    assertThat(
+            directApprovals.decide(
+                new Actor(admin.id()), AccountRole.ADMIN, defaultTool.approvalRequestId(), true))
+        .contains("Updated MEMBER default for tool prov-a/read to ALLOW");
+    verify(memberToolAccess).defaultAccess(adminId, eligibleKey, true);
+
+    // Per-member tool INHERIT & page ALLOW
+    PendingApproval memberInherit =
+        actors.call(
+            new Actor(admin.id()),
+            AccountRole.ADMIN,
+            () ->
+                service.requestToolAccess(
+                    "mod-a", "prov-a", "read", member.loginName(), PermissionDecision.INHERIT));
+    assertThat(
+            directApprovals.decide(
+                new Actor(admin.id()), AccountRole.ADMIN, memberInherit.approvalRequestId(), true))
+        .contains("for member " + member.loginName() + " to INHERIT");
+    verify(memberToolAccess).inherit(adminId, memberId, eligibleKey);
+
+    PendingApproval pageAllow =
+        actors.call(
+            new Actor(admin.id()),
+            AccountRole.ADMIN,
+            () ->
+                service.requestPageAccess(
+                    "mod-a", "home", member.loginName(), PermissionDecision.ALLOW));
+    assertThat(
+            directApprovals.decide(
+                new Actor(admin.id()), AccountRole.ADMIN, pageAllow.approvalRequestId(), true))
+        .contains(
+            "Updated page permission mod-a/home for member " + member.loginName() + " to ALLOW");
+    verify(modulePageAccess).setOverride(adminId, memberId, "mod-a", "home", AccessDecision.ALLOW);
+
+    // Stale suggestion: page removed before approval executes
+    PendingApproval stalePage =
+        actors.call(
+            new Actor(admin.id()),
+            AccountRole.ADMIN,
+            () ->
+                service.requestPageAccess(
+                    "mod-a", "home", "MEMBER_DEFAULT", PermissionDecision.ALLOW));
+    when(modulePageAccess.pages(adminId)).thenReturn(List.of());
+    String staleOutcome =
+        directApprovals.decide(
+            new Actor(admin.id()), AccountRole.ADMIN, stalePage.approvalRequestId(), true);
+    assertThat(staleOutcome).contains("failed").contains("not currently loaded");
   }
 
   private static ZalavaModule configurableModule(String id) {

@@ -10,6 +10,7 @@ import org.zalava.assistant.agent.application.ModelBoundary;
 import org.zalava.capabilities.management.application.port.in.ManagementWriteOperations;
 import org.zalava.capabilities.management.application.port.in.ManagementWriteOperations.LifecycleAction;
 import org.zalava.capabilities.management.application.port.in.ManagementWriteOperations.PendingApproval;
+import org.zalava.capabilities.management.application.port.in.ManagementWriteOperations.PermissionDecision;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -65,5 +66,39 @@ class ManagementWriteAgentToolsTest {
     when(ops.requestInstall("mod-err", "1.0.0")).thenThrow(new IllegalStateException("boom"));
     assertThat(JSON.readTree(tools.requestInstall("mod-err", "1.0.0")).get("status").asText())
         .isEqualTo("UNAVAILABLE");
+
+    when(ops.requestToolAccess(
+            "mod-a", "prov-a", "read", "MEMBER_DEFAULT", PermissionDecision.ALLOW))
+        .thenReturn(
+            new PendingApproval(
+                "req-4", "management_permissions_tool_access", "mod-a", "Approve tool"));
+    assertThat(
+            JSON.readTree(
+                    tools.requestToolAccess("mod-a", "prov-a", "read", "MEMBER_DEFAULT", "allow"))
+                .get("approvalRequestId")
+                .asText())
+        .isEqualTo("req-4");
+
+    when(ops.requestPageAccess("mod-a", "home", "member-1", PermissionDecision.DENY))
+        .thenReturn(
+            new PendingApproval(
+                "req-5", "management_permissions_page_access", "mod-a", "Approve page"));
+    assertThat(
+            JSON.readTree(tools.requestPageAccess("mod-a", "home", "member-1", "deny"))
+                .get("approvalRequestId")
+                .asText())
+        .isEqualTo("req-5");
+
+    assertThat(
+            JSON.readTree(
+                    tools.requestToolAccess("mod-a", "prov-a", "read", "MEMBER_DEFAULT", "BOGUS"))
+                .get("status")
+                .asText())
+        .isEqualTo("INVALID_INPUT");
+    assertThat(
+            JSON.readTree(tools.requestPageAccess("mod-a", "home", "member-1", " "))
+                .get("status")
+                .asText())
+        .isEqualTo("INVALID_INPUT");
   }
 }

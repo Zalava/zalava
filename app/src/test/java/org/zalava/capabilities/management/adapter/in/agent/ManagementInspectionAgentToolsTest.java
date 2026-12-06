@@ -14,6 +14,7 @@ import org.zalava.capabilities.management.application.port.in.ManagementInspecti
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.ModuleConfigurationInspection;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.ModuleInspection;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.ModulesOverview;
+import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.PermissionSuggestions;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.Prerequisites;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.RoleDefinition;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.RolesAndPermissionsInspection;
@@ -103,6 +104,25 @@ class ManagementInspectionAgentToolsTest {
                 List.of(new RoleDefinition("ADMIN", "Admin", 1, 1)), List.of()));
     assertThat(JSON.readTree(tools.inspectRolesAndPermissions(null)).get("status").asText())
         .isEqualTo("OK");
+
+    when(queries.suggestPermissions("mod-a"))
+        .thenReturn(
+            Optional.of(
+                new PermissionSuggestions(
+                    "mod-a",
+                    true,
+                    "ACTIVE",
+                    "ACTIVE",
+                    List.of("Review permissions"),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of())));
+    when(queries.suggestPermissions("missing")).thenReturn(Optional.empty());
+    assertThat(JSON.readTree(tools.suggestPermissions("mod-a")).get("status").asText())
+        .isEqualTo("OK");
+    assertThat(JSON.readTree(tools.suggestPermissions("missing")).get("status").asText())
+        .isEqualTo("NOT_FOUND");
 
     when(queries.listModules(true)).thenThrow(new SecurityException("denied"));
     assertThat(JSON.readTree(tools.listModules(true)).get("status").asText())
