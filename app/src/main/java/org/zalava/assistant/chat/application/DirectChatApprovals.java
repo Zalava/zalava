@@ -1,7 +1,9 @@
 package org.zalava.assistant.chat.application;
 
 import java.util.List;
+import java.util.Objects;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
+import org.zalava.capabilities.management.application.port.in.ManagementApprovedExecution;
 import org.zalava.capabilities.operation.application.port.in.ProviderToolOperationException;
 import org.zalava.capabilities.operation.application.port.in.ProviderToolOperations;
 import org.zalava.identity.accounts.domain.AccountRole;
@@ -11,11 +13,20 @@ import org.zalava.identity.accounts.domain.Actor;
 public final class DirectChatApprovals {
   private final ZalavaToolApprovalRequests approvals;
   private final ProviderToolOperations operations;
+  private final ManagementApprovedExecution managementExecution;
 
   public DirectChatApprovals(
       ZalavaToolApprovalRequests approvals, ProviderToolOperations operations) {
+    this(approvals, operations, ManagementApprovedExecution.noop());
+  }
+
+  public DirectChatApprovals(
+      ZalavaToolApprovalRequests approvals,
+      ProviderToolOperations operations,
+      ManagementApprovedExecution managementExecution) {
     this.approvals = approvals;
     this.operations = operations;
+    this.managementExecution = Objects.requireNonNull(managementExecution);
   }
 
   public List<ZalavaToolApprovalRequests.Entry> pending(Actor actor, AccountRole role) {
@@ -30,8 +41,15 @@ public final class DirectChatApprovals {
     if (!directFor(entry, actor, role))
       throw new ZalavaToolApprovalRequests.NotFoundException(requestId);
     if (!allow) {
-      operations.denyUnscoped(requestId);
+      if (managementExecution.handles(requestId)) {
+        approvals.denyUnscoped(requestId);
+      } else {
+        operations.denyUnscoped(requestId);
+      }
       return "Permission denied; operation was not run.";
+    }
+    if (managementExecution.handles(requestId)) {
+      return managementExecution.executeApproved(actor, role, requestId);
     }
     if ("true".equals(entry.attributes().get("hostCallbackRetry"))) {
       approvals.approveChatHostOperation(requestId);
@@ -63,6 +81,8 @@ public final class DirectChatApprovals {
         && entry.taskReference() == null
         && !entry.attributes().containsKey(ZalavaToolApprovalRequests.ACTOR_TASK_REFERENCE)
         && "web".equals(entry.attributes().get("permissionPolicyChannel"))
-        && (role != AccountRole.MEMBER || "MEMBER".equals(entry.attributes().get("accountRole")));
+        && (role != AccountRole.MEMBER || "MEMBER".equals(entry.attributes().get("accountRole")))
+        && (!"true".equals(entry.attributes().get("managementOperation"))
+            || role == AccountRole.ADMIN);
   }
 }
