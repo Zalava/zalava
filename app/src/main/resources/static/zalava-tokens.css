@@ -10,6 +10,7 @@
   --zalava-color-primary: #1959a6;
   --zalava-color-primary-strong: #124786;
   --zalava-color-primary-soft: #e8f0ff;
+  --zalava-color-on-primary: #ffffff;
   --zalava-color-success: #18794e;
   --zalava-color-success-soft: #dcf6e8;
   --zalava-color-warning: #9a6100;
@@ -43,6 +44,7 @@
   --zalava-color-primary: #8ab8ff;
   --zalava-color-primary-strong: #b8d3ff;
   --zalava-color-primary-soft: #1c3968;
+  --zalava-color-on-primary: #0b1930;
   --zalava-color-success: #6ee7a8;
   --zalava-color-success-soft: #153e30;
   --zalava-color-warning: #ffd37a;

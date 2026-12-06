@@ -12,6 +12,7 @@ import org.zalava.api.ProviderCapabilities;
 import org.zalava.api.ProviderDescriptor;
 import org.zalava.api.ZalavaProvider;
 import org.zalava.api.ZalavaToolDescriptor;
+import org.zalava.assistant.agent.AgentRunContext;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.capabilities.management.application.port.out.ManagementApprovalGateway;
 import org.zalava.identity.accounts.domain.Actor;
@@ -50,6 +51,9 @@ public final class ZalavaManagementApprovalGateway implements ManagementApproval
     if (conversationId != null && !conversationId.isBlank()) {
       attributes.put("conversationId", conversationId);
     }
+    AgentRunContext.current()
+        .filter(runId -> !runId.isBlank())
+        .ifPresent(runId -> attributes.put("agentRunId", runId));
     InvocationContext context =
         new InvocationContext(actor.accountId().toString(), false, attributes);
     ZalavaProvider provider = managementProvider();

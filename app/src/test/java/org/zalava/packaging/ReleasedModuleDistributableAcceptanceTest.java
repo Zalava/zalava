@@ -1657,7 +1657,7 @@ class ReleasedModuleDistributableAcceptanceTest {
           .click();
       page.getByText("The light action awaits your approval.").waitFor();
       assertThat(ha.actionRequests()).hasSize(0);
-      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions"))
+      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Jump to approval"))
           .click();
       var cards =
           page.getByRole(
@@ -2090,10 +2090,10 @@ class ReleasedModuleDistributableAcceptanceTest {
     page.getByText(
             "Shopping operations await permission.", new Page.GetByTextOptions().setExact(true))
         .waitFor();
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions"))
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Jump to approval"))
         .waitFor();
     page.reload();
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions"))
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Jump to approval"))
         .click();
     var cards =
         page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Pending permission"));
@@ -2265,7 +2265,7 @@ class ReleasedModuleDistributableAcceptanceTest {
     page.setViewportSize(1440, 900);
     sendShoppingPolicyTurn(
         page, modelServer, "Confirmation-required bread", "Policy guarded bread");
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions"))
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Jump to approval"))
         .click();
     var card =
         page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Pending permission"));
@@ -2282,7 +2282,7 @@ class ReleasedModuleDistributableAcceptanceTest {
     sendShoppingPolicyTurn(page, modelServer, "Confirmation-auto milk", "Policy automatic milk");
     PlaywrightAssertions.assertThat(
             page.getByRole(
-                AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions")))
+                AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Jump to approval")))
         .hasCount(0);
     page.navigate(baseUrl + "/apps/zalava-module-shopping-list/shopping-list");
     PlaywrightAssertions.assertThat(
@@ -2310,7 +2310,7 @@ class ReleasedModuleDistributableAcceptanceTest {
           member, modelServer, "Member confirmation-auto", "Member automatic milk");
       PlaywrightAssertions.assertThat(
               member.getByRole(
-                  AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions")))
+                  AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Jump to approval")))
           .hasCount(0);
       member.navigate(baseUrl + "/apps");
       PlaywrightAssertions.assertThat(
@@ -2528,7 +2528,7 @@ class ReleasedModuleDistributableAcceptanceTest {
     PlaywrightAssertions.assertThat(memory).containsText("Require confirmation");
     sendShoppingToolTurn(
         page, modelServer, "Read-only confirmation required", "list_items", Map.of());
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions"))
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Jump to approval"))
         .click();
     var card =
         page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Pending permission"));
@@ -2546,7 +2546,7 @@ class ReleasedModuleDistributableAcceptanceTest {
         .hasCount(2);
     PlaywrightAssertions.assertThat(
             page.getByRole(
-                AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions")))
+                AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Jump to approval")))
         .hasCount(0);
     modelServer.verify(
         WireMock.postRequestedFor(urlEqualTo("/v1/chat/completions"))
@@ -2560,7 +2560,7 @@ class ReleasedModuleDistributableAcceptanceTest {
     sendShoppingToolTurn(page, modelServer, "Read-only default auto", "list_items", Map.of());
     PlaywrightAssertions.assertThat(
             page.getByRole(
-                AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions")))
+                AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Jump to approval")))
         .hasCount(0);
   }
 
@@ -2652,7 +2652,7 @@ class ReleasedModuleDistributableAcceptanceTest {
                 .map(event -> event.getRequest().getBodyAsString())
                 .filter(body -> body.contains(marker)))
         .allMatch(body -> !body.contains("rarecedar-8392"));
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions"))
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Jump to approval"))
         .click();
     var card =
         page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Pending permission"));
@@ -2752,7 +2752,7 @@ class ReleasedModuleDistributableAcceptanceTest {
         .click();
     page.getByText("Host callback completed.").waitFor();
     assertThat(page.context().request().get(baseUrl + "/memory").text()).doesNotContain(fact);
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions"))
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Jump to approval"))
         .click();
     var card =
         page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Pending permission"));
@@ -2804,7 +2804,7 @@ class ReleasedModuleDistributableAcceptanceTest {
     page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
         .click();
     page.getByText("Denied callback completed.").waitFor();
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions"))
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Jump to approval"))
         .click();
     var deniedCard =
         page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Pending permission"));
@@ -2895,7 +2895,7 @@ class ReleasedModuleDistributableAcceptanceTest {
                 .map(event -> event.getRequest().getBodyAsString())
                 .filter(body -> body.contains(marker)))
         .allMatch(body -> !body.contains(secretBody) && !body.contains(secretDescription));
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions"))
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Jump to approval"))
         .click();
     var card =
         page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Pending permission"));

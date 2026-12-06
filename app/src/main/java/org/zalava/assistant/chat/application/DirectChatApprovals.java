@@ -36,6 +36,14 @@ public final class DirectChatApprovals {
         .toList();
   }
 
+  /** Recent direct approvals (pending and resolved/expired) for authoritative UI restoration. */
+  public List<ZalavaToolApprovalRequests.Entry> recent(Actor actor, AccountRole role) {
+    return approvals.recentEntries().stream()
+        .filter(entry -> directFor(entry, actor, role))
+        .limit(20)
+        .toList();
+  }
+
   public String decide(Actor actor, AccountRole role, String requestId, boolean allow) {
     var entry = approvals.get(requestId);
     if (!directFor(entry, actor, role))

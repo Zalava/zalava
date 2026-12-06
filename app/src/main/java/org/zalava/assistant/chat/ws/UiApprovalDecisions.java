@@ -1,5 +1,7 @@
 package org.zalava.assistant.chat.ws;
 
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -10,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.zalava.assistant.agent.application.ModelBoundary;
 import org.zalava.assistant.chat.application.DirectChatApprovals;
+import org.zalava.assistant.conversation.domain.ActorConversationId;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.capabilities.management.application.port.in.ManagementApprovedExecution;
 import org.zalava.capabilities.operation.application.port.in.ProviderToolOperations;
@@ -84,14 +87,90 @@ final class UiApprovalDecisions {
   List<UiEvent.DirectPermission> pendingDirect(String loginName) {
     Actor actor = actors.actorForLogin(loginName);
     AccountRole role = actors.roleForLogin(loginName);
-    return directApprovals.pending(actor, role).stream()
-        .map(
-            entry ->
-                new UiEvent.DirectPermission(
-                    entry.requestId(),
-                    entry.providerId() + "/" + entry.toolName(),
-                    safeArguments(entry.arguments())))
+    Instant now = Instant.now();
+    return directApprovals.recent(actor, role).stream()
+        .map(entry -> toDirectPermission(entry, actor, now))
+        .filter(
+            permission ->
+                "pending".equals(permission.status()) || !permission.conversationId().isBlank())
         .toList();
+  }
+
+  private UiEvent.DirectPermission toDirectPermission(
+      ZalavaToolApprovalRequests.Entry entry, Actor actor, Instant now) {
+    String status = approvalStatus(entry, now);
+    String conversationId = publicConversationId(entry, actor);
+    String runId = entry.attributes().getOrDefault("agentRunId", "");
+    String actionLabel = boundary.redact(entry.toolName());
+    String targetLabel = boundary.redact(entry.providerId());
+    String impactLabel =
+        entry.sideEffecting()
+            ? "Modifies state (requires approval)"
+            : "Read-only access (requires confirmation)";
+    String expiresAt = entry.attributes().getOrDefault("permissionPolicyExpiresAt", "");
+    String outcomeMessage = outcomeMessage(status);
+    return new UiEvent.DirectPermission(
+        entry.requestId(),
+        entry.providerId() + "/" + entry.toolName(),
+        safeArguments(entry.arguments()),
+        conversationId,
+        runId,
+        status,
+        actionLabel,
+        targetLabel,
+        impactLabel,
+        expiresAt,
+        outcomeMessage);
+  }
+
+  private static String approvalStatus(ZalavaToolApprovalRequests.Entry entry, Instant now) {
+    return switch (entry.decision()) {
+      case PENDING -> isExpired(entry, now) ? "expired" : "pending";
+      case DENIED -> "denied";
+      case REVOKED -> "revoked";
+      case ALLOWED -> {
+        String executionOutcome =
+            entry.attributes().getOrDefault(ZalavaToolApprovalRequests.EXECUTION_OUTCOME, "");
+        yield switch (executionOutcome) {
+          case "succeeded" -> "completed";
+          case "failed" -> "failed";
+          default -> "approved";
+        };
+      }
+    };
+  }
+
+  private static boolean isExpired(ZalavaToolApprovalRequests.Entry entry, Instant now) {
+    String raw = entry.attributes().get("permissionPolicyExpiresAt");
+    if (raw == null || raw.isBlank()) return false;
+    try {
+      return now.isAfter(Instant.parse(raw));
+    } catch (DateTimeParseException ignored) {
+      return false;
+    }
+  }
+
+  private static String publicConversationId(ZalavaToolApprovalRequests.Entry entry, Actor actor) {
+    String raw = entry.attributes().get("conversationId");
+    if (raw == null || raw.isBlank()) return "";
+    try {
+      ActorConversationId parsed = ActorConversationId.parse(raw);
+      return parsed.actor().accountId().equals(actor.accountId()) ? parsed.reference().value() : "";
+    } catch (IllegalArgumentException notActorScoped) {
+      return "";
+    }
+  }
+
+  private static String outcomeMessage(String status) {
+    return switch (status) {
+      case "completed" -> "Approved and completed.";
+      case "failed" -> "Approved, but execution failed. It was not retried.";
+      case "approved" -> "Approved.";
+      case "denied" -> "Permission denied; operation was not run.";
+      case "expired" -> "Approval request expired; operation was not run.";
+      case "revoked" -> "Approval was revoked.";
+      default -> "";
+    };
   }
 
   synchronized String decideDirect(String loginName, UiCommand.DecideDirectApproval command) {

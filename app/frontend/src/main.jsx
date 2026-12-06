@@ -15,6 +15,8 @@ import { createRoot } from "react-dom/client";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { hasActionUpdate, providerReturnedSuccess } from "./action-outcomes.js";
+import { partitionApprovals } from "./approval-cards.js";
+import { InlineApprovalCard } from "./InlineApprovalCard.jsx";
 import "./style.css";
 
 const providerConfigured = document.getElementById("root").dataset.providerConfigured === "true";
@@ -183,17 +185,33 @@ function ZalavaRuntime({ children }) {
         ]);
       } else if (event.type === "job.updated") {
         setApprovals((current) => Object.fromEntries(Object.entries(current).map(([id, entry]) =>
-          [id, entry.jobId === event.jobId && entry.submitting ? { ...entry, pending: false, submitting: false } : entry])));
+          [id, entry.jobId === event.jobId && entry.submitting ? { ...entry, status: "completed", pending: false, submitting: false } : entry])));
         setJobs((current) => ({ ...current, [event.jobId]: { status: event.status, summary: event.summary } }));
       } else if (event.type === "permission.requested") {
         setApprovals((current) => ({
           ...current,
-          [event.requestId]: { jobId: event.jobId, summary: event.summary, pending: true },
+          [event.requestId]: {
+            jobId: event.jobId,
+            summary: event.summary,
+            status: "pending",
+            pending: true,
+          },
         }));
       } else if (event.type === "permission.direct") {
         setApprovals((current) => ({
           ...Object.fromEntries(Object.entries(current).filter(([, entry]) => !entry.direct)),
-          ...Object.fromEntries(event.requests.map((request) => [request.requestId, { ...request, direct: true, pending: true }])),
+          ...Object.fromEntries(
+            event.requests.map((request) => [
+              request.requestId,
+              {
+                ...request,
+                status: request.status ?? "pending",
+                direct: true,
+                pending: (request.status ?? "pending") === "pending",
+                submitting: false,
+              },
+            ]),
+          ),
         }));
         setPermissionFeedback(event.feedback ?? "");
         if (event.feedback) setEvidenceAttempt(value => value + 1);
@@ -386,6 +404,13 @@ function ZalavaRuntime({ children }) {
     onNew,
   });
 
+  const approvalPartitions = useMemo(() => {
+    const runIds = new Set(
+      messages.filter((m) => m.role === "assistant" && m.runId).map((m) => m.runId),
+    );
+    return partitionApprovals(approvals, conversationId, runIds);
+  }, [approvals, conversationId, messages]);
+
   const value = useMemo(
     () => ({
       messages, evidenceError, retryEvidence: () => setEvidenceAttempt(value => value+1),
@@ -420,7 +445,8 @@ function ZalavaRuntime({ children }) {
       conversationIds,
       conversationSummaries,
       jobs,
-      approvals: Object.entries(approvals).filter(([, approval]) => approval.pending),
+      approvals: approvalPartitions.allPending,
+      approvalPartitions,
       imports,
       uploadError,
       saveUploadedFile,
@@ -442,7 +468,7 @@ function ZalavaRuntime({ children }) {
       createConversation: () => changeConversation("create", { type: "chat.create" }, "Creating conversation…"),
       renameConversation: (title) => changeConversation("rename", { type: "chat.rename", conversationId, title }, "Saving conversation name…"),
     }),
-    [messages, evidenceError, memoryReviews, memoryDecision, memoryFeedback, documentProcessing, status, conversationId, conversationIds, conversationSummaries, jobs, approvals, imports, uploadedFiles, pendingImports, uploadError, origin, canSend, canContinue, continuing, commandError, conversationAction, conversationNotice, permissionFeedback],
+    [messages, evidenceError, memoryReviews, memoryDecision, memoryFeedback, documentProcessing, status, conversationId, conversationIds, conversationSummaries, jobs, approvals, approvalPartitions, imports, uploadedFiles, pendingImports, uploadError, origin, canSend, canContinue, continuing, commandError, conversationAction, conversationNotice, permissionFeedback],
   );
 
   return (
@@ -505,14 +531,17 @@ function ToolEvidence({toolName,argsText,result,isError}) {
 }
 const HIDDEN_TEXT = () => null;
 function ConversationAnswer() {
+  const { approvalPartitions, status, decideApproval } = useContext(ZalavaChatContext);
   const state = useAuiState(s => s.message);
   const original = state.metadata.custom.original ?? {role:state.role,content:state.content.filter(part => part.type === "text").map(part => part.text).join(""),streaming:state.status?.type === "running",tools:[]};
   const timing = useMessageTiming();
   const run = original.execution;
+  const runApprovals = original.role === "assistant" && original.runId ? (approvalPartitions.byRunId.get(original.runId) ?? []) : [];
   return <MessagePrimitive.Root asChild><article aria-label={original.role === "user" ? "Your message" : "Zalava response"} className={`message ${original.role} ${original.failure ? "failure" : ""}`}>
     <header className="answer-heading">{original.role === "assistant" && <span className="answer-timing">{original.streaming ? "Responding…" : formatDuration(timing?.totalStreamTime)}</span>}</header>
     {original.streaming && !original.content && <p className="assistant-pending" role="status">Zalava is responding…</p>}
     <div className="answer-content"><MessagePrimitive.Parts components={{Text:MessageText,tools:{Fallback:HIDDEN_TEXT}}}/></div>
+    {runApprovals.length > 0 && <div className="inline-approval-group">{runApprovals.map((approval) => <InlineApprovalCard key={approval.requestId} approval={approval} connected={status === "Connected"} onDecide={decideApproval} />)}</div>}
     {original.role === "assistant" && original.tools?.some(hasActionUpdate) && <div className="approval-updates"><strong>Action updates</strong>{original.tools.map((tool,index) => hasActionUpdate(tool) && <p className="approval-outcome" role="status" key={`${tool.name}-${index}`}>Action {index+1} · {friendlyAction(tool.name)}: {approvalOutcome(tool)} <a href={`#approval-tool-${original.runId}-${index}`} onClick={() => { const target = document.getElementById(`approval-tool-${original.runId}-${index}`); if (target) { const parent = target.closest("details.answer-execution"); if (parent) parent.open = true; target.open = true; } }}>View action {index+1} details</a></p>)}</div>}
     {original.attachmentNames?.map(name => <span className="attachment-chip" key={name}>{name}</span>)}
     {original.jobIds?.map(id => <a href={`/jobs/${id}`} key={id}>View task</a>)}
@@ -564,6 +593,7 @@ function Chat() {
     conversationSummaries,
     jobs,
     approvals,
+    approvalPartitions,
     imports,
     uploadError,
     saveUploadedFile,
@@ -578,15 +608,17 @@ function Chat() {
   const revealedApprovals = useRef(new Set());
   const revealedMemories = useRef(new Set());
   useEffect(() => {
-    const newApproval = approvals.some(([id]) => !revealedApprovals.current.has(id));
-    approvals.forEach(([id]) => revealedApprovals.current.add(id));
+    const newUnassociated = approvalPartitions.unassociated.some(
+      (item) => !revealedApprovals.current.has(item.requestId),
+    );
+    approvalPartitions.unassociated.forEach((item) => revealedApprovals.current.add(item.requestId));
     const newMemory = memoryReviews.some(review => !revealedMemories.current.has(review.proposalId));
     memoryReviews.forEach(review => revealedMemories.current.add(review.proposalId));
-    if (newApproval || newMemory) {
-      setInspectorTab(newApproval ? "Tools" : "Context");
+    if (newUnassociated || newMemory) {
+      setInspectorTab(newUnassociated ? "Tools" : "Context");
       setInspectorOpen(true);
     }
-  }, [approvals, memoryReviews]);
+  }, [approvalPartitions.unassociated, memoryReviews]);
   const selectedSummary = conversationSummaries.find((entry) => entry.id === conversationId);
   const [conversationName, setConversationName] = useState("");
   useEffect(() => setConversationName(selectedSummary?.title ?? "New conversation"), [conversationId, selectedSummary?.title]);
@@ -649,6 +681,14 @@ function Chat() {
 
 
 
+  const focusApprovalCard = (requestId) => {
+    const el = document.getElementById(`approval-card-${requestId}`);
+    if (!el) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+    (el.querySelector("button:not(:disabled)") ?? el).focus();
+  };
+
   return (
     <main className="zalava-chat" aria-label="Zalava conversation">
       <header>
@@ -691,9 +731,14 @@ function Chat() {
       <button className="zalava-button zalava-button--secondary inspector-toggle" type="button" aria-label="Workspace details" aria-expanded={inspectorOpen} aria-controls="chat-inspector" onClick={() => setInspectorOpen((open) => !open)}>{inspectorOpen ? "Hide workspace" : "Workspace"}</button>
       </div>
       {memoryReviews.length > 0 && <p className="memory-review-shortcut"><button className="zalava-button zalava-button--secondary" type="button" onClick={() => { setInspectorOpen(true); setInspectorTab("Context"); }}>Review {memoryReviews.length} memory proposal{memoryReviews.length === 1 ? "" : "s"}</button></p>}
-      {approvals.length > 0 && <div className="permission-shortcut" role="status">
+      {approvals.length > 0 && <div className="permission-shortcut" role="status" data-testid="pending-approvals-banner">
         <span>{approvals.length} pending permission{approvals.length === 1 ? "" : "s"}</span>
-        <button className="zalava-button" type="button" onClick={() => { setInspectorOpen(true); setInspectorTab("Tools"); }}>Review permissions</button>
+        {approvals.some((item) => item.conversationId === conversationId) && <button className="zalava-button" type="button" onClick={() => {
+          const target = approvals.find((item) => item.conversationId === conversationId);
+          if (target) focusApprovalCard(target.requestId);
+        }}>Jump to approval</button>}
+        {approvalPartitions.otherConversations.length > 0 && <button className="zalava-button zalava-button--secondary" type="button" onClick={() => selectConversation(approvalPartitions.otherConversations[0].conversationId)}>Open conversation ({approvalPartitions.otherConversations.length})</button>}
+        {approvalPartitions.unassociated.length > 0 && <button className="zalava-button zalava-button--secondary" type="button" onClick={() => { setInspectorOpen(true); setInspectorTab("Tools"); }}>Review permissions</button>}
       </div>}
       <div className={`chat-workspace ${inspectorOpen ? "inspector-open" : ""}`}>
       <div className="chat-primary">
@@ -713,6 +758,8 @@ function Chat() {
       <section ref={messagesRef} onScroll={(event) => { const el = event.currentTarget; if(el.scrollTop < lastScrollTop.current - 2) followLatest.current=false; if(el.scrollHeight-el.scrollTop-el.clientHeight<80) followLatest.current=true; lastScrollTop.current=el.scrollTop; }} onToggleCapture={() => { followLatest.current=false; }} className="messages" aria-live="polite" aria-label="Conversation messages" aria-busy={pending}>
         {messages.length === 0 && <div className="chat-empty"><h2>What would you like to work on?</h2><p>{providerConfigured ? "Ask a question, explore your knowledge or start a task. Work and permissions will appear in workspace details." : "Set up a model to start your first conversation. Your workspace is ready for you to explore."}</p></div>}
         <div className="message-list"><ThreadPrimitive.Messages>{() => <ConversationAnswer />}</ThreadPrimitive.Messages>
+        {approvalPartitions.inlineUnattached.length > 0 && <div className="inline-approval-group inline-approval-group--thread">{approvalPartitions.inlineUnattached.map((approval) => <InlineApprovalCard key={approval.requestId} approval={approval} connected={status === "Connected"} onDecide={decideApproval} />)}</div>}
+        {permissionFeedback && ![...approvalPartitions.inlineUnattached, ...Array.from(approvalPartitions.byRunId.values()).flat()].some((item) => item.outcomeMessage === permissionFeedback) && <p className="inline-approval-feedback" role="status">{permissionFeedback}</p>}
         {evidenceError && <p role="alert">{evidenceError} <button type="button" onClick={retryEvidence}>Retry details</button></p>}</div>
       </section>
 
@@ -809,12 +856,18 @@ function Chat() {
             <h2>Pending permissions</h2>
             {permissionFeedback && <p role="status">{permissionFeedback}</p>}
             {approvals.length === 0 && <p>No pending permissions.</p>}
-            {approvals.map(([requestId, approval]) => <section className="approval" key={requestId} aria-label="Pending permission">
-              <strong>Permission needed</strong><p>Review this action: {friendlyAction(approval.summary)}.</p>
-                {approval.arguments && <ApprovalArguments value={approval.arguments} />}
-              <button className="zalava-button" type="button" disabled={approval.submitting || status !== "Connected"} onClick={() => decideApproval(approval.jobId, requestId, "allow-once")}>Allow once</button>
-              <button className="zalava-button zalava-button--danger" type="button" disabled={approval.submitting || status !== "Connected"} onClick={() => decideApproval(approval.jobId, requestId, "deny")}>Deny</button>
-              {approval.submitting && <p role="status">Submitting decision…</p>}
+            {approvalPartitions.unassociated.map((approval) => <InlineApprovalCard key={approval.requestId} approval={approval} connected={status === "Connected"} onDecide={decideApproval} />)}
+            {approvals.filter((item) => Boolean(item.conversationId)).map((item) => <section className="approval-nav-entry" key={item.requestId}>
+              <p><strong>{friendlyAction(item.actionLabel || item.summary)}</strong> — waiting in {item.conversationId === conversationId ? "this conversation" : "another conversation"}.</p>
+              <button className="zalava-button zalava-button--secondary" type="button" onClick={() => {
+                if (item.conversationId === conversationId) {
+                  setInspectorOpen(false);
+                  requestAnimationFrame(() => focusApprovalCard(item.requestId));
+                } else {
+                  selectConversation(item.conversationId);
+                  setInspectorOpen(false);
+                }
+              }}>{item.conversationId === conversationId ? "Jump to inline card" : "Open conversation"}</button>
             </section>)}
           </>}
           {inspectorTab === "Context" && <>
