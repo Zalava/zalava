@@ -43,6 +43,7 @@ import org.zalava.knowledge.domain.KnowledgeEvidence;
 import org.zalava.knowledge.domain.KnowledgeExtractionRecord;
 import org.zalava.knowledge.domain.KnowledgeVisibility;
 import org.zalava.knowledge.memory.application.port.in.MemoryQueries;
+import org.zalava.support.PostgreSqlTestDatabase;
 import org.zalava.support.RestartableZalavaApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -67,9 +68,7 @@ class KnowledgeContextEnrichmentAcceptanceTest {
   private static final Map<String, String> DATABASE_OVERRIDE =
       Map.of(
           "spring.datasource.url",
-          "jdbc:tc:postgresql:18.4-alpine:///zalava_ctx_accept_"
-              + UUID.randomUUID().toString().replace("-", "")
-              + "?TC_DAEMON=true",
+          PostgreSqlTestDatabase.isolatedJdbcUrl("zalava_ctx_accept"),
           "agent.model-boundary.secret-values",
           SECRET);
 

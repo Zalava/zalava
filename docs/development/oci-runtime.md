@@ -109,6 +109,29 @@ a disposable fixture JAR and data; they are not production endpoints. Missing
 prerequisites fail. Logs/state evidence remain in `app/build/reports/oci-image`;
 sensitive heap contents are deleted after assertions.
 
+## Upgrading PostgreSQL major versions (18 → 19)
+
+PostgreSQL major-version upgrades cannot reuse an unmigrated data directory in
+place. Before switching an existing Compose or local development deployment from
+`postgres:18.4-alpine` to `postgres:19.0-alpine`:
+
+1. Stop the `zalava` service while keeping PostgreSQL 18 running so no writes
+   occur during backup.
+2. Export a logical backup from the running PostgreSQL 18 container:
+   ```sh
+   docker compose exec -T postgres pg_dump -U postgres -d zalava -Fc > zalava-pg18.dump
+   ```
+3. Stop PostgreSQL 18 and preserve its volume as a rollback snapshot (never
+   delete the backup volume until PostgreSQL 19 verification succeeds).
+4. Start PostgreSQL 19 with a fresh data volume (mounted at `/var/lib/postgresql`)
+   and restore the dump:
+   ```sh
+   docker compose up -d postgres
+   docker compose exec -T postgres pg_restore -U postgres -d zalava --clean --if-exists < zalava-pg18.dump
+   ```
+5. Start `zalava` and verify `/actuator/health/readiness` and Flyway migration
+   state before retiring the PostgreSQL 18 volume.
+
 References: [Spring external configuration](https://docs.spring.io/spring-boot/reference/features/external-config.html),
 [Paketo Java runtime options](https://paketo.io/docs/howto/java/),
 [memory calculator](https://paketo.io/docs/reference/java-reference/),

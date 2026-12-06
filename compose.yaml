@@ -1,6 +1,6 @@
 services:
   state-init:
-    image: ${POSTGRES_IMAGE:-postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15}
+    image: ${POSTGRES_IMAGE:-postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f}
     user: "0:0"
     entrypoint: ["/bin/sh", "-ec"]
     command: ["chown 1002:1001 /state /diagnostics && chmod 0700 /state /diagnostics"]
@@ -14,7 +14,7 @@ services:
     restart: "no"
 
   postgres:
-    image: ${POSTGRES_IMAGE:-postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15}
+    image: ${POSTGRES_IMAGE:-postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f}
     environment:
       POSTGRES_DB: zalava
       POSTGRES_USER: postgres
