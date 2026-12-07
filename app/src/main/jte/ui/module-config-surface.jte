@@ -1,0 +1,29 @@
+@import org.zalava.web.ui.navigation.NavigationModel
+@param NavigationModel navigation
+@param String moduleId
+
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Configure module — Zalava</title>
+    <link rel="stylesheet" href="/css/vendor/bulma-1.0.4.min.css">
+    <link rel="stylesheet" href="/zalava-tokens.css">
+    <link rel="stylesheet" href="/zalava-ui.css">
+    <script src="/zalava-ui.js" defer></script>
+    <link rel="stylesheet" href="/zalava-chat/assets/zalava-chat.css">
+</head>
+<body>
+@template.ui.navigation(items = navigation.items(), activePage = "modules", csrfName = navigation.csrfParameter(), csrfValue = navigation.csrfToken(), accountName = navigation.accountName())
+
+<main class="zalava-direct-surface-page" aria-label="Module configuration">
+    <header class="zalava-direct-surface-header">
+        <a class="zalava-button zalava-button--secondary" href="/modules/${moduleId}">Back to classic module page</a>
+    </header>
+    <div id="zalava-surface-root" data-surface-kind="module-configuration" data-module-id="${moduleId}"></div>
+</main>
+
+<script type="module" src="/zalava-chat/assets/zalava-chat.js"></script>
+</body>
+</html>

@@ -413,3 +413,34 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .message-inspector-sources { margin:.4rem 0 0; padding-left:1.15rem; font-size:.82rem; }
 .message-inspector-jump { min-height:2.1rem; padding:.25rem .65rem; font-size:.82rem; }
 .chat-inspector .answer-tool summary { min-height:1.75rem; cursor:pointer; }
+
+/* Trusted A2UI 1.0 surfaces (shared between direct JTE pages and inline Chat). */
+.zalava-direct-surface-page { max-width:52rem; margin:0 auto; padding:1.25rem; display:flex; flex-direction:column; gap:1rem; }
+.zalava-direct-surface-header { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }
+.zalava-surface-host { width:100%; max-width:44rem; }
+.zalava-surface-host--embedded { margin-top:.75rem; }
+.zalava-surface-card { display:flex; flex-direction:column; gap:.85rem; padding:1rem 1.15rem; border:1px solid var(--zalava-color-border); border-left:4px solid var(--zalava-color-primary); border-radius:var(--zalava-radius-md); background:var(--zalava-color-surface); color:var(--zalava-color-text); box-shadow:var(--zalava-shadow-sm); }
+.zalava-surface-header { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:.5rem; }
+.zalava-surface-provenance { display:block; font-size:.75rem; font-weight:700; letter-spacing:.03em; text-transform:uppercase; color:var(--zalava-color-text-muted); }
+.zalava-surface-title { margin:.15rem 0 0; font-size:1.05rem; }
+.zalava-surface-subtitle { margin:.15rem 0 0; font-size:.82rem; color:var(--zalava-color-text-muted); }
+.zalava-surface-badge { display:inline-flex; align-items:center; padding:.15rem .55rem; border-radius:999px; font-size:.76rem; font-weight:650; border:1px solid var(--zalava-color-border); background:var(--zalava-color-primary-soft); color:var(--zalava-color-text); }
+.zalava-surface-status { margin:0; padding:.55rem .75rem; border-radius:var(--zalava-radius-sm); background:var(--zalava-color-success-soft); color:var(--zalava-color-success); font-size:.88rem; font-weight:600; }
+.zalava-surface-error,.zalava-surface-error-box { margin:0; padding:.6rem .75rem; border:1px solid var(--zalava-color-danger); border-radius:var(--zalava-radius-sm); background:var(--zalava-color-danger-soft); color:var(--zalava-color-danger); font-size:.88rem; }
+.zalava-surface-form { display:flex; flex-direction:column; gap:.85rem; }
+.zalava-surface-field { display:flex; flex-direction:column; gap:.3rem; }
+.zalava-surface-field label { font-size:.88rem; font-weight:650; }
+.zalava-surface-required { font-weight:500; color:var(--zalava-color-text-muted); }
+.zalava-surface-help { margin:0; font-size:.8rem; color:var(--zalava-color-text-muted); }
+.zalava-surface-secret { display:flex; flex-direction:column; gap:.25rem; margin-top:.35rem; padding-left:.75rem; border-left:2px solid var(--zalava-color-border); }
+.zalava-surface-secret-state { font-weight:500; font-size:.8rem; color:var(--zalava-color-text-muted); }
+.zalava-surface-field-error { margin:0; font-size:.82rem; font-weight:600; color:var(--zalava-color-danger); }
+.zalava-surface-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-top:.25rem; }
+.zalava-surface-fallback { display:inline-flex; align-items:center; min-height:2.25rem; font-size:.85rem; color:var(--zalava-color-primary); text-decoration:underline; margin-left:auto; }
+@media(max-width:640px) {
+  .zalava-direct-surface-page { padding:.75rem; }
+  .zalava-surface-card { padding:.8rem; }
+  .zalava-surface-actions { flex-direction:column; align-items:stretch; }
+  .zalava-surface-actions .zalava-button { width:100%; }
+  .zalava-surface-fallback { margin-left:0; }
+}
