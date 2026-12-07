@@ -73,6 +73,12 @@ references in declarations or expressions. Keep a qualified reference only when
 an actual name collision makes importing both types impossible. Apply this rule
 to production code, tests, and templates; formatting alone does not enforce it.
 
+Prefer enums or named constants over raw string literals for closed sets of
+statuses, states, event/command types, attribute keys, and protocol wire values
+in internal logic. Keep raw strings only at serialization or external wire
+boundaries, mapping them to and from typed enums or constants as close to the
+boundary as practical.
+
 The host's source ownership groups are documented in `docs/development/architecture.md`.
 Do not reintroduce peer packages for small technical helpers or build projects
 solely to represent contexts. Keep public SDK contracts distinct from host adapters.
