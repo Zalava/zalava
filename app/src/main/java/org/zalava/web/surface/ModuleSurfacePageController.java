@@ -23,16 +23,19 @@ public final class ModuleSurfacePageController {
   private final ModuleConfigurationSurfaceService configSurfaceService;
   private final ManagementSurfaceService managementSurfaceService;
   private final ProgressiveManagementSurfaceService progressiveSurfaceService;
+  private final ModuleDeclarativeSurfaceService moduleDeclarativeSurfaceService;
   private final AuthenticatedActorResolver actors;
 
   public ModuleSurfacePageController(
       ModuleConfigurationSurfaceService configSurfaceService,
       ManagementSurfaceService managementSurfaceService,
       ProgressiveManagementSurfaceService progressiveSurfaceService,
+      ModuleDeclarativeSurfaceService moduleDeclarativeSurfaceService,
       AuthenticatedActorResolver actors) {
     this.configSurfaceService = configSurfaceService;
     this.managementSurfaceService = managementSurfaceService;
     this.progressiveSurfaceService = progressiveSurfaceService;
+    this.moduleDeclarativeSurfaceService = moduleDeclarativeSurfaceService;
     this.actors = actors;
   }
 
@@ -137,6 +140,30 @@ public final class ModuleSurfacePageController {
     model.addAttribute("moduleId", "");
     model.addAttribute("fallbackUrl", A2uiProtocol.SurfaceKind.OPERATIONS_OVERVIEW.fallbackPath());
     model.addAttribute("fallbackLabel", "Open classic monitoring page");
+    return "ui/surface-host";
+  }
+
+  @GetMapping("/modules/{moduleId}/surfaces/{surfaceId}")
+  public String moduleDeclarativeSurface(
+      @PathVariable String moduleId,
+      @PathVariable String surfaceId,
+      Authentication authentication,
+      Model model) {
+    Actor actor = actors.actor(authentication);
+    AccountRole role = actors.role(authentication);
+    try {
+      moduleDeclarativeSurfaceService.load(actor, role, moduleId, surfaceId);
+    } catch (ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException forbidden) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, forbidden.getMessage());
+    } catch (ModuleConfigurationSurfaceService.ModuleNotFoundException missing) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, missing.getMessage());
+    }
+    model.addAttribute("pageTitle", moduleId + " surface — Zalava");
+    model.addAttribute("activePage", "modules");
+    model.addAttribute("surfaceKind", A2uiProtocol.SurfaceKind.MODULE_DECLARATIVE.wireValue());
+    model.addAttribute("moduleId", moduleId + "/" + surfaceId);
+    model.addAttribute("fallbackUrl", "/modules/" + moduleId);
+    model.addAttribute("fallbackLabel", "Open module page");
     return "ui/surface-host";
   }
 }

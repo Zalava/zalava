@@ -3,6 +3,7 @@ package org.zalava.api;
 import java.util.List;
 import org.zalava.api.extensions.channels.ZalavaChannel;
 import org.zalava.api.extensions.managed.ManagedServiceDeclaration;
+import org.zalava.api.extensions.surfaces.ZalavaSurfaceExtension;
 import org.zalava.api.extensions.web.ZalavaWebExtension;
 
 public interface ZalavaModule {
@@ -42,6 +43,15 @@ public interface ZalavaModule {
   }
 
   default List<ZalavaWebExtension> webExtensions() {
+    return List.of();
+  }
+
+  /**
+   * Opt-in declarative surfaces rendered by the host using Zalava's versioned A2UI catalog. Added
+   * as a default method so modules compiled against earlier {@code module-api} releases remain
+   * loadable and declare no surfaces.
+   */
+  default List<ZalavaSurfaceExtension> surfaceExtensions() {
     return List.of();
   }
 }

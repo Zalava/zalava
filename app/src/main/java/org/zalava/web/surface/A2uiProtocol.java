@@ -18,6 +18,7 @@ public final class A2uiProtocol {
   public static final String COMPONENT_ACCOUNTS = "ZalavaAccountsSurface";
   public static final String COMPONENT_JOBS = "ZalavaJobsSurface";
   public static final String COMPONENT_OPERATIONS = "ZalavaOperationsSurface";
+  public static final String COMPONENT_MODULE_DECLARATIVE = "ZalavaModuleDeclarativeSurface";
   public static final String ROOT_COMPONENT_ID = "root";
 
   private A2uiProtocol() {}
@@ -37,7 +38,12 @@ public final class A2uiProtocol {
     ACCOUNTS("accounts", COMPONENT_ACCOUNTS, "/zalava/accounts/surface", "/zalava/accounts"),
     JOBS_OVERVIEW("jobs-overview", COMPONENT_JOBS, "/jobs/surface", "/jobs"),
     OPERATIONS_OVERVIEW(
-        "operations-overview", COMPONENT_OPERATIONS, "/monitoring/surface", "/monitoring");
+        "operations-overview", COMPONENT_OPERATIONS, "/monitoring/surface", "/monitoring"),
+    MODULE_DECLARATIVE(
+        "module-declarative",
+        COMPONENT_MODULE_DECLARATIVE,
+        "/modules/{moduleId}/surfaces/{surfaceId}",
+        "/modules/{moduleId}");
 
     private final String wireValue;
     private final String componentName;
@@ -74,7 +80,8 @@ public final class A2uiProtocol {
     UPDATE_TOOL_ACCESS("update_tool_access"),
     UPDATE_PAGE_ACCESS("update_page_access"),
     UPDATE_ACCOUNT_STATUS("update_account_status"),
-    UPDATE_ACCOUNT_ROLE("update_account_role");
+    UPDATE_ACCOUNT_ROLE("update_account_role"),
+    MODULE_DECLARATIVE_ACTION("module_declarative_action");
 
     private final String wireValue;
 

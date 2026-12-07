@@ -223,4 +223,37 @@ test("buildZalavaSurfaceModel processes A2UI 1.0 accounts, jobs, and operations 
     },
   ]);
   assert.equal(opsSurface.componentsModel.get("root").type, "ZalavaOperationsSurface");
+
+  const modSurface = buildZalavaSurfaceModel([
+    { version: "1.0", createSurface: { surfaceId: "mod-s1", catalogId: ZALAVA_A2UI_CATALOG_ID } },
+    {
+      version: "1.0",
+      updateComponents: {
+        surfaceId: "mod-s1",
+        components: [
+          {
+            id: "root",
+            component: "ZalavaModuleDeclarativeSurface",
+            surfaceId: "mod-s1",
+            moduleId: "demo-mod",
+            moduleName: "Demo Module",
+            declaredSurfaceId: "overview",
+            apiVersion: "1.0",
+            title: "Demo overview",
+            description: "Declarative module surface",
+            actionId: "module_declarative_action",
+            actionToken: "tok-mod",
+            sections: [
+              {
+                kind: "item-list",
+                heading: "Items",
+                items: [{ id: "i1", title: "Alpha", actionId: "refresh", actionLabel: "Run" }],
+              },
+            ],
+          },
+        ],
+      },
+    },
+  ]);
+  assert.equal(modSurface.componentsModel.get("root").type, "ZalavaModuleDeclarativeSurface");
 });

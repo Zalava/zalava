@@ -9,6 +9,7 @@ export const ROLE_PERMISSIONS_COMPONENT_NAME = "ZalavaRolePermissionSurface";
 export const ACCOUNTS_COMPONENT_NAME = "ZalavaAccountsSurface";
 export const JOBS_COMPONENT_NAME = "ZalavaJobsSurface";
 export const OPERATIONS_COMPONENT_NAME = "ZalavaOperationsSurface";
+export const MODULE_DECLARATIVE_COMPONENT_NAME = "ZalavaModuleDeclarativeSurface";
 
 export const ModuleConfigFieldSchema = z.object({
   path: z.string().min(1),
@@ -180,6 +181,46 @@ export const OperationsSurfaceApi = {
   schema: OperationsSurfaceSchema,
 };
 
+export const ModuleDeclarativeItemSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  subtitle: z.string().optional(),
+  badge: z.string().optional(),
+  actionId: z.string().optional(),
+  actionLabel: z.string().optional(),
+  destructive: z.boolean().optional(),
+  confirmationRequired: z.boolean().optional(),
+  actionValues: z.record(z.string(), z.string()).optional(),
+});
+
+export const ModuleDeclarativeSectionSchema = z.object({
+  kind: z.string().min(1),
+  heading: z.string().min(1),
+  noticeText: z.string().optional(),
+  items: z.array(ModuleDeclarativeItemSchema),
+});
+
+export const ModuleDeclarativeSurfaceSchema = z.object({
+  surfaceId: z.string().min(1),
+  moduleId: z.string().min(1),
+  moduleName: z.string().optional(),
+  declaredSurfaceId: z.string().min(1),
+  apiVersion: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string(),
+  summary: z.string().optional(),
+  statusMessage: z.string().optional(),
+  actionId: z.string().min(1),
+  actionToken: z.string().min(1),
+  fallbackUrl: z.string().optional(),
+  sections: z.array(ModuleDeclarativeSectionSchema),
+});
+
+export const ModuleDeclarativeSurfaceApi = {
+  name: MODULE_DECLARATIVE_COMPONENT_NAME,
+  schema: ModuleDeclarativeSurfaceSchema,
+};
+
 export const ALL_SURFACE_APIS = [
   ModuleConfigFormApi,
   ModuleListSurfaceApi,
@@ -187,6 +228,7 @@ export const ALL_SURFACE_APIS = [
   AccountsSurfaceApi,
   JobsSurfaceApi,
   OperationsSurfaceApi,
+  ModuleDeclarativeSurfaceApi,
 ];
 
 /**

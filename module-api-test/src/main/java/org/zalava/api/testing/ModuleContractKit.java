@@ -83,6 +83,10 @@ public final class ModuleContractKit implements AutoCloseable {
     return WebExtensionFixture.register(module);
   }
 
+  public SurfaceExtensionFixture surfaces() {
+    return SurfaceExtensionFixture.register(module);
+  }
+
   public ChannelFixture channels(ChannelInteractionReceiver receiver) {
     return ChannelFixture.bind(module, receiver);
   }

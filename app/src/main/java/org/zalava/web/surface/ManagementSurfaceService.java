@@ -35,6 +35,7 @@ public final class ManagementSurfaceService {
   private final ModulePageAccess modulePageAccess;
   private final TrustedSurfaceRegistry registry;
   private final ProgressiveManagementSurfaceService progressiveSurfaces;
+  private final ModuleDeclarativeSurfaceService moduleDeclarativeSurfaces;
 
   public ManagementSurfaceService(
       ZalavaRuntime runtime,
@@ -43,7 +44,8 @@ public final class ManagementSurfaceService {
       MemberToolAccess memberToolAccess,
       ModulePageAccess modulePageAccess,
       TrustedSurfaceRegistry registry,
-      ProgressiveManagementSurfaceService progressiveSurfaces) {
+      ProgressiveManagementSurfaceService progressiveSurfaces,
+      ModuleDeclarativeSurfaceService moduleDeclarativeSurfaces) {
     this.runtime = runtime;
     this.configurationStore = configurationStore;
     this.enabledModules = enabledModules;
@@ -51,6 +53,7 @@ public final class ManagementSurfaceService {
     this.modulePageAccess = modulePageAccess;
     this.registry = registry;
     this.progressiveSurfaces = progressiveSurfaces;
+    this.moduleDeclarativeSurfaces = moduleDeclarativeSurfaces;
   }
 
   public List<A2uiProtocol.SurfaceDescriptor> discover(AccountRole role) {
@@ -85,6 +88,7 @@ public final class ManagementSurfaceService {
               true));
     }
     items.addAll(progressiveSurfaces.discoverAdditional(role));
+    items.addAll(moduleDeclarativeSurfaces.discoverForActor(role));
     return List.copyOf(items);
   }
 

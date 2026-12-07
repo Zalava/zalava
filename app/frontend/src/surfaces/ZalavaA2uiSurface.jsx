@@ -5,6 +5,7 @@ import {
   buildZalavaSurfaceModel,
   JobsSurfaceApi,
   ModuleConfigFormApi,
+  ModuleDeclarativeSurfaceApi,
   ModuleListSurfaceApi,
   OperationsSurfaceApi,
   RolePermissionSurfaceApi,
@@ -12,6 +13,7 @@ import {
 import { AccountsSurface } from "./AccountsSurface.jsx";
 import { JobsOverviewSurface } from "./JobsOverviewSurface.jsx";
 import { ModuleConfigForm } from "./ModuleConfigForm.jsx";
+import { ModuleDeclarativeSurface } from "./ModuleDeclarativeSurface.jsx";
 import { ModuleListSurface } from "./ModuleListSurface.jsx";
 import { OperationsOverviewSurface } from "./OperationsOverviewSurface.jsx";
 import { RolePermissionSurface } from "./RolePermissionSurface.jsx";
@@ -146,6 +148,33 @@ function A2uiOperationsAdapter({ props }) {
   );
 }
 
+function A2uiModuleDeclarativeAdapter({ props }) {
+  const actions = useContext(SurfaceActionContext);
+  return (
+    <ModuleDeclarativeSurface
+      surfaceId={props.surfaceId}
+      moduleId={props.moduleId}
+      moduleName={props.moduleName}
+      declaredSurfaceId={props.declaredSurfaceId}
+      apiVersion={props.apiVersion}
+      title={props.title}
+      description={props.description}
+      summary={props.summary}
+      statusMessage={actions?.submitError ? "" : actions?.statusMessage || props.statusMessage || ""}
+      actionId={props.actionId}
+      actionToken={props.actionToken}
+      fallbackUrl={props.fallbackUrl}
+      sections={props.sections}
+      embedded={Boolean(actions?.embedded)}
+      submitting={Boolean(actions?.submitting)}
+      refreshing={Boolean(actions?.refreshing)}
+      submitError={actions?.submitError || ""}
+      onSubmit={actions?.onSubmit}
+      onRefresh={actions?.onRefresh}
+    />
+  );
+}
+
 const ZALAVA_IMPLEMENTATIONS = [
   createComponentImplementation(ModuleConfigFormApi, A2uiModuleConfigFormAdapter),
   createComponentImplementation(ModuleListSurfaceApi, A2uiModuleListAdapter),
@@ -153,6 +182,7 @@ const ZALAVA_IMPLEMENTATIONS = [
   createComponentImplementation(AccountsSurfaceApi, A2uiAccountsAdapter),
   createComponentImplementation(JobsSurfaceApi, A2uiJobsAdapter),
   createComponentImplementation(OperationsSurfaceApi, A2uiOperationsAdapter),
+  createComponentImplementation(ModuleDeclarativeSurfaceApi, A2uiModuleDeclarativeAdapter),
 ];
 
 function csrfToken() {
@@ -173,6 +203,11 @@ function surfaceEndpoint(kind, moduleId) {
   if (kind === "accounts") return "/api/surfaces/accounts";
   if (kind === "jobs-overview") return "/api/surfaces/jobs";
   if (kind === "operations-overview") return "/api/surfaces/operations";
+  if (kind === "module-declarative") {
+    const [modId, ...rest] = String(moduleId || "").split("/");
+    const declaredId = rest.join("/");
+    return `/api/surfaces/modules/${encodeURIComponent(modId)}/declared/${encodeURIComponent(declaredId)}`;
+  }
   return `/api/surfaces/modules/${encodeURIComponent(moduleId)}/configuration`;
 }
 
