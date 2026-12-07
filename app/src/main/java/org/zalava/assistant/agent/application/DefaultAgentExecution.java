@@ -289,7 +289,15 @@ public final class DefaultAgentExecution implements AgentExecution {
             promptType == AgentRun.PromptType.STRUCTURED
                 ? StructuredRunEvidence.consumeOrDefault(1)
                 : 0,
-            structuredFailureCategory(promptType, failure)));
+            structuredFailureCategory(promptType, failure),
+            new AgentRun.UsageMetrics(
+                (input == null ? 0 : input.length()) + context.charactersUsed(),
+                result == null ? null : String.valueOf(result).length(),
+                null,
+                null,
+                null,
+                null,
+                null)));
     try {
       metrics.agentRun(
           status.name().toLowerCase(Locale.ROOT),

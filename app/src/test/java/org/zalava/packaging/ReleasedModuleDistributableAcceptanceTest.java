@@ -1411,14 +1411,13 @@ class ReleasedModuleDistributableAcceptanceTest {
               .getByText("Released Time call completed", new Page.GetByTextOptions().setExact(true))
               .waitFor();
           var answer = memberPage.locator(".message.assistant").last();
-          answer.locator(".answer-execution > summary").click();
-          answer.locator(".answer-tool > summary").click();
-          assertThat(answer.innerText())
+          openDetails(answer);
+          memberPage.locator("#chat-inspector .answer-tool > summary").click();
+          assertThat(memberPage.locator("#chat-inspector").innerText())
               .contains("jdk-time", "current_time", "zoneId", "UTC", "instant");
           memberPage.reload();
-          memberPage.locator(".message.assistant .answer-execution > summary").last().click();
-          memberPage.locator(".message.assistant .answer-tool > summary").last().click();
-          assertThat(memberPage.locator(".message.assistant").last().innerText())
+          memberPage.locator("#chat-inspector .answer-tool > summary").click();
+          assertThat(memberPage.locator("#chat-inspector").innerText())
               .contains("jdk-time", "instant");
           memberPage.screenshot(
               new Page.ScreenshotOptions()
@@ -1666,15 +1665,17 @@ class ReleasedModuleDistributableAcceptanceTest {
       var approved = cards.filter(new Locator.FilterOptions().setHasText("light.room"));
       var denied = cards.filter(new Locator.FilterOptions().setHasText("light.denied"));
       var offline = cards.filter(new Locator.FilterOptions().setHasText("light.offline"));
+      openDetails(page.locator(".message.assistant").last());
       var tool =
-          page.locator(".message.assistant")
-              .last()
-              .locator(".answer-tool")
+          page.locator("#chat-inspector .answer-tool")
               .filter(new Locator.FilterOptions().setHasText("light.room"));
       String preview = tool.locator("pre").last().textContent();
       String requestId =
           JSON.readTree(preview).path("content").path("approvalRequestId").asString();
       assertThat(requestId).isNotBlank();
+      page.getByRole(
+              AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Close details").setExact(true))
+          .click();
       try (var outsider = browser.newContext()) {
         Page outsiderPage = outsider.newPage();
         signIn(outsiderPage, "released-clock-member", INITIAL_PASSWORD + "-changed", false);
@@ -1783,9 +1784,10 @@ class ReleasedModuleDistributableAcceptanceTest {
               "the provider returned success; external effects were not independently verified.");
       PlaywrightAssertions.assertThat(restored).containsText("permission denied or revoked.");
       PlaywrightAssertions.assertThat(restored).containsText("failed after approval.");
-      restored.locator(".answer-execution > summary").click();
-      PlaywrightAssertions.assertThat(restored.locator(".answer-tool > summary").first())
-          .containsText("Timing unavailable");
+      openDetails(restored);
+      PlaywrightAssertions.assertThat(
+              page.locator("#chat-inspector .answer-tool > summary").first())
+          .containsText("Unavailable");
       assertThat(ha.actionRequests()).hasSize(1);
       for (int width : new int[] {1440, 768, 390}) {
         page.setViewportSize(width, 900);
@@ -1879,13 +1881,17 @@ class ReleasedModuleDistributableAcceptanceTest {
         page.getByRole(
                 AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"))
             .inputValue();
-    var firstTool = page.locator(".message.assistant").last().locator(".answer-tool").first();
+    openDetails(page.locator(".message.assistant").last());
+    var firstTool = page.locator("#chat-inspector .answer-tool").first();
     String requestId =
         JSON.readTree(firstTool.locator("pre").last().textContent())
             .path("content")
             .path("approvalRequestId")
             .asString();
     assertThat(requestId).isNotBlank();
+    page.getByRole(
+            AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Close details").setExact(true))
+        .click();
     APIResponse grant =
         post(
             page.context(),
@@ -1910,8 +1916,9 @@ class ReleasedModuleDistributableAcceptanceTest {
             .withRequestBody(containing(repeatMarker))
             .withRequestBody(containing("physicalOutcomeVerified")));
     var liveAnswer = page.locator(".message.assistant").last();
-    liveAnswer.locator(".answer-execution > summary").click();
-    PlaywrightAssertions.assertThat(liveAnswer.locator(".answer-tool > summary")).hasCount(1);
+    openDetails(liveAnswer);
+    PlaywrightAssertions.assertThat(page.locator("#chat-inspector .answer-tool > summary"))
+        .hasCount(1);
     String staleOptionMarker = "Try the previous Home Assistant scene again";
     stubHomeActionTurn(
         modelServer,
@@ -1958,15 +1965,17 @@ class ReleasedModuleDistributableAcceptanceTest {
     PlaywrightAssertions.assertThat(restored)
         .containsText(
             "the provider returned success; external effects were not independently verified.");
-    restored.locator(".answer-execution > summary").click();
-    PlaywrightAssertions.assertThat(restored.locator(".answer-tool > summary")).hasCount(1);
-    restored.locator(".answer-tool > summary").first().click();
-    PlaywrightAssertions.assertThat(restored).containsText("Other parameters omitted");
+    openDetails(restored);
+    PlaywrightAssertions.assertThat(page.locator("#chat-inspector .answer-tool > summary"))
+        .hasCount(1);
+    page.locator("#chat-inspector .answer-tool > summary").first().click();
+    PlaywrightAssertions.assertThat(page.locator("#chat-inspector"))
+        .containsText("Other parameters omitted");
     var uncertain = page.locator(".message.assistant").last();
     PlaywrightAssertions.assertThat(uncertain).containsText("action outcome is unavailable.");
-    uncertain.locator(".answer-execution > summary").click();
-    uncertain.locator(".answer-tool > summary").first().click();
-    PlaywrightAssertions.assertThat(uncertain)
+    openDetails(uncertain);
+    page.locator("#chat-inspector .answer-tool > summary").first().click();
+    PlaywrightAssertions.assertThat(page.locator("#chat-inspector"))
         .containsText("The action outcome could not be verified. Check its state before retrying.");
     assertThat(ha.actionRequests()).hasSize(3);
     try (var outsider = browser.newContext()) {
@@ -1980,16 +1989,11 @@ class ReleasedModuleDistributableAcceptanceTest {
       if (width <= 1024)
         page.waitForFunction(
             "getComputedStyle(document.querySelector('.zalava-navbar .navbar-menu')).visibility==='hidden' && document.querySelector('.zalava-navbar .navbar-menu').getBoundingClientRect().right<=0");
-      assertThat((Boolean) restored.evaluate("e => e.scrollWidth <= e.clientWidth")).isTrue();
-      restored.locator(".answer-tool").first().scrollIntoViewIfNeeded();
+      assertThat((Boolean) page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+          .isTrue();
       page.screenshot(
           new Page.ScreenshotOptions()
               .setPath(diagnostics.resolve("home-assistant-standing-history-" + width + ".png")));
-      uncertain.locator(".answer-tool").first().scrollIntoViewIfNeeded();
-      assertThat((Boolean) uncertain.evaluate("e => e.scrollWidth <= e.clientWidth")).isTrue();
-      page.screenshot(
-          new Page.ScreenshotOptions()
-              .setPath(diagnostics.resolve("home-assistant-standing-unknown-" + width + ".png")));
     }
     page.setViewportSize(1440, 900);
   }
@@ -2033,6 +2037,13 @@ class ReleasedModuleDistributableAcceptanceTest {
             .withRequestBody(matchingJsonPath("$.messages[?(@.role == 'tool')]"))
             .willReturn(
                 aResponse().withHeader("Content-Type", "text/event-stream").withBody(completed)));
+  }
+
+  private static void openDetails(Locator answer) {
+    Locator toggle = answer.locator(".answer-details-toggle");
+    if (!"true".equals(toggle.getAttribute("aria-expanded"))) {
+      toggle.click();
+    }
   }
 
   private void proveDirectShoppingApprovals(Page page, WireMockServer modelServer)
@@ -2098,12 +2109,16 @@ class ReleasedModuleDistributableAcceptanceTest {
     var cards =
         page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Pending permission"));
     var answer = page.locator(".message.assistant").last();
-    answer.locator(".answer-execution > summary").click();
-    PlaywrightAssertions.assertThat(answer.locator(".answer-tool > summary")).hasCount(2);
-    PlaywrightAssertions.assertThat(answer.locator(".answer-tool > summary").first())
-        .containsText("Awaiting permission");
-    answer.locator(".answer-tool > summary").first().click();
-    PlaywrightAssertions.assertThat(answer).containsText("pending_approval");
+    openDetails(answer);
+    var inspectorTools = page.locator("#chat-inspector .answer-tool > summary");
+    PlaywrightAssertions.assertThat(inspectorTools).hasCount(2);
+    PlaywrightAssertions.assertThat(inspectorTools.first()).containsText("Awaiting permission");
+    inspectorTools.first().click();
+    PlaywrightAssertions.assertThat(page.locator("#chat-inspector"))
+        .containsText("pending_approval");
+    page.getByRole(
+            AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Close details").setExact(true))
+        .click();
     // Sections with accessible names are exposed as regions by the browser.
     PlaywrightAssertions.assertThat(cards).hasCount(2);
     for (int width : new int[] {1440, 768, 390}) {

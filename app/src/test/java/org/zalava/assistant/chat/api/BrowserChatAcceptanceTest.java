@@ -251,12 +251,15 @@ class BrowserChatAcceptanceTest {
             new Page.ScreenshotOptions()
                 .setPath(Path.of("build/browser-acceptance/chat-compact-" + width + ".png"))
                 .setFullPage(true));
-        page.locator(".answer-execution summary").last().click();
+        page.locator(".answer-details-toggle").last().click();
         page.screenshot(
             new Page.ScreenshotOptions()
                 .setPath(Path.of("build/browser-acceptance/chat-evidence-" + width + ".png"))
                 .setFullPage(true));
-        page.locator(".answer-execution summary").last().click();
+        page.getByRole(
+                AriaRole.BUTTON,
+                new Page.GetByRoleOptions().setName("Close details").setExact(true))
+            .click();
         page.locator("#message").fill("Line one\nLine two\nLine three\nLine four\nLine five");
         assertThat(page.locator("#message").boundingBox().height).isGreaterThan(70);
         page.locator("#message").focus();

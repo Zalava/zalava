@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Value;
@@ -66,6 +67,14 @@ public class FileSystemAgentRunRecorder implements AgentRunStore, ActorRunStore 
     return recent(actorPaths.directory(actor, "agent-runs"));
   }
 
+  private static final String KEY_INPUT_CHARACTERS = "inputCharacters";
+  private static final String KEY_OUTPUT_CHARACTERS = "outputCharacters";
+  private static final String KEY_INPUT_TOKENS = "inputTokens";
+  private static final String KEY_OUTPUT_TOKENS = "outputTokens";
+  private static final String KEY_TOTAL_TOKENS = "totalTokens";
+  private static final String KEY_MODEL = "model";
+  private static final String KEY_PROVIDER = "provider";
+
   private static List<AgentRun> recent(Path directory) {
     if (!Files.exists(directory)) return List.of();
     try (Stream<Path> files = Files.list(directory)) {
@@ -73,7 +82,7 @@ public class FileSystemAgentRunRecorder implements AgentRunStore, ActorRunStore 
           .filter(Files::isRegularFile)
           .filter(path -> path.getFileName().toString().endsWith(".yaml"))
           .map(FileSystemAgentRunRecorder::readRecord)
-          .flatMap(java.util.Optional::stream)
+          .flatMap(Optional::stream)
           .sorted(Comparator.comparing(AgentRun::startedAt).thenComparing(AgentRun::id))
           .toList();
     } catch (IOException ex) {
@@ -93,10 +102,10 @@ public class FileSystemAgentRunRecorder implements AgentRunStore, ActorRunStore 
     }
   }
 
-  private static java.util.Optional<AgentRun> readRecord(Path file) {
+  private static Optional<AgentRun> readRecord(Path file) {
     try {
       Map<String, String> fm = YamlParser.parse(Files.readString(file)).frontmatter();
-      return java.util.Optional.of(
+      return Optional.of(
           new AgentRun(
               required(fm, "id"),
               fm.getOrDefault("conversationId", ""),
@@ -116,10 +125,17 @@ public class FileSystemAgentRunRecorder implements AgentRunStore, ActorRunStore 
               Integer.parseInt(fm.getOrDefault("structuredAttemptCount", "0")),
               AgentRun.StructuredFailureCategory.valueOf(
                   fm.getOrDefault(
-                      "structuredFailureCategory",
-                      AgentRun.StructuredFailureCategory.NONE.name()))));
+                      "structuredFailureCategory", AgentRun.StructuredFailureCategory.NONE.name())),
+              new AgentRun.UsageMetrics(
+                  optionalInt(fm, KEY_INPUT_CHARACTERS),
+                  optionalInt(fm, KEY_OUTPUT_CHARACTERS),
+                  optionalInt(fm, KEY_INPUT_TOKENS),
+                  optionalInt(fm, KEY_OUTPUT_TOKENS),
+                  optionalInt(fm, KEY_TOTAL_TOKENS),
+                  decode(fm.get(KEY_MODEL)),
+                  decode(fm.get(KEY_PROVIDER)))));
     } catch (RuntimeException | IOException ex) {
-      return java.util.Optional.empty();
+      return Optional.empty();
     }
   }
 
@@ -148,7 +164,23 @@ public class FileSystemAgentRunRecorder implements AgentRunStore, ActorRunStore 
     fm.put("errorPreview", encode(record.errorPreview()));
     fm.put("structuredAttemptCount", Integer.toString(record.structuredAttemptCount()));
     fm.put("structuredFailureCategory", record.structuredFailureCategory().name());
+    putOptionalInt(fm, KEY_INPUT_CHARACTERS, record.usage().inputCharacters());
+    putOptionalInt(fm, KEY_OUTPUT_CHARACTERS, record.usage().outputCharacters());
+    putOptionalInt(fm, KEY_INPUT_TOKENS, record.usage().inputTokens());
+    putOptionalInt(fm, KEY_OUTPUT_TOKENS, record.usage().outputTokens());
+    putOptionalInt(fm, KEY_TOTAL_TOKENS, record.usage().totalTokens());
+    if (record.usage().model() != null) fm.put(KEY_MODEL, encode(record.usage().model()));
+    if (record.usage().provider() != null) fm.put(KEY_PROVIDER, encode(record.usage().provider()));
     return fm;
+  }
+
+  private static void putOptionalInt(Map<String, String> fm, String key, Integer value) {
+    if (value != null) fm.put(key, Integer.toString(value));
+  }
+
+  private static Integer optionalInt(Map<String, String> fm, String key) {
+    String raw = fm.get(key);
+    return raw == null || raw.isBlank() ? null : Integer.valueOf(raw);
   }
 
   private static String fileName(AgentRun record) {

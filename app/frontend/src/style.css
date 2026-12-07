@@ -75,8 +75,8 @@ h1, p { margin: var(--zalava-space-1) 0; }
   transition: background var(--zalava-motion-fast), box-shadow var(--zalava-motion-fast), transform var(--zalava-motion-fast);
 }
 
-.zalava-button:hover, .composer button:hover, .attachment-chip button:hover { background: var(--zalava-color-primary-strong); }
-.zalava-button:active, .composer button:active, .attachment-chip button:active { transform: translateY(1px); }
+.zalava-button:hover:not(:disabled), .composer button:hover:not(:disabled), .attachment-chip button:hover:not(:disabled) { background: var(--zalava-color-primary-strong); }
+.zalava-button:active:not(:disabled), .composer button:active:not(:disabled), .attachment-chip button:active:not(:disabled) { transform: translateY(1px); }
 .zalava-button:disabled, .composer button:disabled, .attachment-chip button:disabled { cursor: not-allowed; opacity: .55; transform: none; }
 .zalava-button--secondary, .composer .composer-attach, .attachment-chip button { color: var(--zalava-color-primary); background: var(--zalava-color-primary-soft); }
 .zalava-button--danger { color: var(--zalava-color-danger); background: var(--zalava-color-danger-soft); }
@@ -239,7 +239,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 .conversation-options summary, .uploaded-file-options summary { min-height: 2.75rem; display: flex; align-items: center; }
 
-.chat-inspector [aria-selected="true"]:hover:not(:disabled) { color: white; background: var(--zalava-color-primary-strong); border-color: var(--zalava-color-primary-strong); }
+.chat-inspector [aria-selected="true"]:hover:not(:disabled) { color: var(--zalava-color-on-primary, #ffffff); background: var(--zalava-color-primary-strong); border-color: var(--zalava-color-primary-strong); }
 
 /* Keep secondary controls compact without shrinking touch targets or message padding. */
 .zalava-chat { gap: .65rem; padding: 1rem 1.25rem; }
@@ -268,7 +268,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .memory-review-entry { border-top: 1px solid var(--zalava-color-border); padding-top: .5rem; margin-top: .5rem; }
 .memory-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .inspector-close { margin-bottom: .75rem; }
-@media (min-width: 1024px) { .inspector-close { display: none; } }
 @media (max-width: 1023px) {
   .inspector-open .chat-primary { display: none; }
   .inspector-open .chat-inspector { min-height: 18rem; }
@@ -384,3 +383,33 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .inline-approval-actions { flex-direction:column; align-items:stretch; }
   .inline-approval-actions .zalava-button { width:100%; }
 }
+
+.answer-footer { display:flex; align-items:center; gap:.5rem; margin-top:.35rem; }
+.answer-details-toggle { display:inline-flex; align-items:center; gap:.35rem; min-height:1.85rem; padding:.2rem .6rem; border:1px solid var(--zalava-color-border); border-radius:999px; background:var(--zalava-color-surface); color:var(--zalava-color-text-muted); font-size:.8rem; font-weight:600; cursor:pointer; }
+.answer-details-toggle:hover,.answer-details-toggle.is-active { border-color:var(--zalava-color-primary); background:var(--zalava-color-primary-soft); color:var(--zalava-color-primary); }
+.message.assistant.message--inspected { border-left:3px solid var(--zalava-color-primary); padding-left:.7rem; }
+.chat-inspector [role="tablist"] { display:flex; flex-wrap:wrap; gap:.35rem; margin-bottom:.65rem; }
+.chat-inspector [role="tablist"] .zalava-button { min-height:2.25rem; padding:.3rem .65rem; font-size:.84rem; }
+.chat-inspector [role="tablist"] .zalava-button[aria-selected="true"] { color:var(--zalava-color-on-primary, #ffffff); background:var(--zalava-color-primary); }
+
+.message-inspector { display:flex; flex-direction:column; gap:.85rem; }
+.message-inspector-header { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:.5rem; }
+.message-inspector-header h2 { margin:0; font-size:1rem; }
+.message-inspector-subtitle { margin:.15rem 0 0; font-size:.8rem; color:var(--zalava-color-text-muted); }
+.message-inspector-badge { display:inline-flex; align-items:center; padding:.15rem .55rem; border-radius:999px; font-size:.78rem; font-weight:650; border:1px solid var(--zalava-color-border); background:var(--zalava-color-primary-soft); color:var(--zalava-color-text); }
+.message-inspector-badge--success { background:var(--zalava-color-success-soft); color:var(--zalava-color-success); }
+.message-inspector-badge--danger { background:var(--zalava-color-danger-soft); color:var(--zalava-color-danger); }
+.message-inspector-badge--neutral { background:var(--zalava-color-surface); color:var(--zalava-color-text-muted); }
+.message-inspector-nav { display:flex; flex-wrap:wrap; gap:.4rem; }
+.message-inspector-nav .zalava-button { min-height:2.1rem; padding:.25rem .65rem; font-size:.82rem; }
+.message-inspector-section { border-top:1px solid var(--zalava-color-border); padding-top:.65rem; }
+.message-inspector-section h3 { margin:0 0 .45rem; font-size:.88rem; }
+.message-inspector-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(8.5rem, 1fr)); gap:.45rem .75rem; margin:0; font-size:.83rem; }
+.message-inspector-grid > div { display:flex; flex-direction:column; gap:.1rem; }
+.message-inspector-grid dt { font-size:.75rem; color:var(--zalava-color-text-muted); font-weight:600; }
+.message-inspector-grid dd { margin:0; font-weight:600; overflow-wrap:anywhere; }
+.message-inspector-summary,.message-inspector-empty,.message-inspector-status { margin:0; font-size:.85rem; color:var(--zalava-color-text-muted); }
+.message-inspector-alert { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:0; padding:.6rem .75rem; border:1px solid var(--zalava-color-danger); border-radius:var(--zalava-radius-sm); background:var(--zalava-color-danger-soft); color:var(--zalava-color-danger); font-size:.85rem; }
+.message-inspector-sources { margin:.4rem 0 0; padding-left:1.15rem; font-size:.82rem; }
+.message-inspector-jump { min-height:2.1rem; padding:.25rem .65rem; font-size:.82rem; }
+.chat-inspector .answer-tool summary { min-height:1.75rem; cursor:pointer; }

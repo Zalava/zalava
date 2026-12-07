@@ -22,7 +22,8 @@ public record AgentRun(
     String resultPreview,
     String errorPreview,
     int structuredAttemptCount,
-    StructuredFailureCategory structuredFailureCategory) {
+    StructuredFailureCategory structuredFailureCategory,
+    UsageMetrics usage) {
   public static final int PREVIEW_LIMIT = 500;
 
   public AgentRun {
@@ -58,6 +59,46 @@ public record AgentRun(
     promptPreview = preview(promptPreview);
     resultPreview = preview(resultPreview);
     errorPreview = preview(errorPreview);
+    usage = usage == null ? UsageMetrics.UNAVAILABLE : usage;
+  }
+
+  public AgentRun(
+      String id,
+      String conversationId,
+      PromptType promptType,
+      String promptPreview,
+      int selectedToolCount,
+      int contextSourceCount,
+      int contextCharacterBudget,
+      int contextCharactersUsed,
+      List<ContextSourceMetric> contextSourceMetrics,
+      Instant startedAt,
+      Instant completedAt,
+      long durationMillis,
+      Status status,
+      String resultPreview,
+      String errorPreview,
+      int structuredAttemptCount,
+      StructuredFailureCategory structuredFailureCategory) {
+    this(
+        id,
+        conversationId,
+        promptType,
+        promptPreview,
+        selectedToolCount,
+        contextSourceCount,
+        contextCharacterBudget,
+        contextCharactersUsed,
+        contextSourceMetrics,
+        startedAt,
+        completedAt,
+        durationMillis,
+        status,
+        resultPreview,
+        errorPreview,
+        structuredAttemptCount,
+        structuredFailureCategory,
+        UsageMetrics.UNAVAILABLE);
   }
 
   public AgentRun(
@@ -93,7 +134,8 @@ public record AgentRun(
         resultPreview,
         errorPreview,
         0,
-        StructuredFailureCategory.NONE);
+        StructuredFailureCategory.NONE,
+        UsageMetrics.UNAVAILABLE);
   }
 
   public Duration duration() {
@@ -123,6 +165,44 @@ public record AgentRun(
           || charactersUsed < 0
           || charactersUsed > charactersAvailable)
         throw new IllegalArgumentException("Invalid context source metric");
+    }
+  }
+
+  public record UsageMetrics(
+      Integer inputCharacters,
+      Integer outputCharacters,
+      Integer inputTokens,
+      Integer outputTokens,
+      Integer totalTokens,
+      String model,
+      String provider) {
+    public static final UsageMetrics UNAVAILABLE =
+        new UsageMetrics(null, null, null, null, null, null, null);
+
+    public UsageMetrics {
+      validateNonNegative(inputCharacters, "inputCharacters");
+      validateNonNegative(outputCharacters, "outputCharacters");
+      validateNonNegative(inputTokens, "inputTokens");
+      validateNonNegative(outputTokens, "outputTokens");
+      validateNonNegative(totalTokens, "totalTokens");
+      model = normalizeBlank(model);
+      provider = normalizeBlank(provider);
+    }
+
+    public Integer totalCharacters() {
+      return inputCharacters != null && outputCharacters != null
+          ? inputCharacters + outputCharacters
+          : null;
+    }
+
+    private static void validateNonNegative(Integer value, String name) {
+      if (value != null && value < 0) {
+        throw new IllegalArgumentException(name + " must not be negative");
+      }
+    }
+
+    private static String normalizeBlank(String value) {
+      return value == null || value.isBlank() ? null : value.trim();
     }
   }
 
