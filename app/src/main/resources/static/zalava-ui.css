@@ -944,6 +944,7 @@ body {
 /* Product navigation and controls use Zalava tokens across CSS frameworks. */
 .zalava-brand-mark { background: var(--zalava-primary); }
 .zalava-navbar .navbar-item.is-active { color: var(--zalava-primary); background: var(--zalava-primary-soft); font-weight: 700; }
+[data-theme="dark"] .zalava-navbar .navbar-item.is-active { color: var(--zalava-text); background: var(--zalava-primary-soft); }
 .zalava-navbar .navbar-burger { color: var(--zalava-primary); }
 .button.is-primary { color: white; }
 .has-text-primary { color: var(--zalava-primary) !important; }

@@ -6,6 +6,9 @@ export const ZALAVA_A2UI_CATALOG_ID = "https://zalava.org/catalog/v1";
 export const MODULE_CONFIG_COMPONENT_NAME = "ZalavaModuleConfigForm";
 export const MODULE_LIST_COMPONENT_NAME = "ZalavaModuleListSurface";
 export const ROLE_PERMISSIONS_COMPONENT_NAME = "ZalavaRolePermissionSurface";
+export const ACCOUNTS_COMPONENT_NAME = "ZalavaAccountsSurface";
+export const JOBS_COMPONENT_NAME = "ZalavaJobsSurface";
+export const OPERATIONS_COMPONENT_NAME = "ZalavaOperationsSurface";
 
 export const ModuleConfigFieldSchema = z.object({
   path: z.string().min(1),
@@ -102,10 +105,88 @@ export const RolePermissionSurfaceApi = {
   schema: RolePermissionSurfaceSchema,
 };
 
+export const AccountRowSchema = z.object({
+  accountId: z.string().min(1),
+  loginName: z.string().min(1),
+  role: z.string().min(1),
+  enabled: z.boolean(),
+  passwordChangeRequired: z.boolean(),
+  self: z.boolean(),
+});
+
+export const AccountsSurfaceSchema = z.object({
+  surfaceId: z.string().min(1),
+  statusActionId: z.string().min(1),
+  statusActionToken: z.string().min(1),
+  roleActionId: z.string().min(1),
+  roleActionToken: z.string().min(1),
+  statusMessage: z.string().optional(),
+  fallbackUrl: z.string().optional(),
+  accounts: z.array(AccountRowSchema),
+});
+
+export const JobRowSchema = z.object({
+  taskId: z.string().min(1),
+  name: z.string(),
+  description: z.string().optional(),
+  status: z.string(),
+  createdAt: z.string(),
+  detailUrl: z.string().min(1),
+});
+
+export const JobsSurfaceSchema = z.object({
+  surfaceId: z.string().min(1),
+  totalCount: z.number(),
+  fallbackUrl: z.string().optional(),
+  jobs: z.array(JobRowSchema),
+});
+
+export const OperationsProviderSchema = z.object({
+  providerId: z.string().min(1),
+  moduleId: z.string().min(1),
+  displayName: z.string(),
+  providerType: z.string(),
+  toolCount: z.number(),
+});
+
+export const NativeScreenLinkSchema = z.object({
+  label: z.string().min(1),
+  href: z.string().min(1),
+  reason: z.string(),
+});
+
+export const OperationsSurfaceSchema = z.object({
+  surfaceId: z.string().min(1),
+  moduleCount: z.number(),
+  activeModuleCount: z.number(),
+  providerCount: z.number(),
+  fallbackUrl: z.string().optional(),
+  providers: z.array(OperationsProviderSchema),
+  nativeScreens: z.array(NativeScreenLinkSchema),
+});
+
+export const AccountsSurfaceApi = {
+  name: ACCOUNTS_COMPONENT_NAME,
+  schema: AccountsSurfaceSchema,
+};
+
+export const JobsSurfaceApi = {
+  name: JOBS_COMPONENT_NAME,
+  schema: JobsSurfaceSchema,
+};
+
+export const OperationsSurfaceApi = {
+  name: OPERATIONS_COMPONENT_NAME,
+  schema: OperationsSurfaceSchema,
+};
+
 export const ALL_SURFACE_APIS = [
   ModuleConfigFormApi,
   ModuleListSurfaceApi,
   RolePermissionSurfaceApi,
+  AccountsSurfaceApi,
+  JobsSurfaceApi,
+  OperationsSurfaceApi,
 ];
 
 /**

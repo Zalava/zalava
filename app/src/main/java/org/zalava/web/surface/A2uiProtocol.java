@@ -15,6 +15,9 @@ public final class A2uiProtocol {
   public static final String COMPONENT_MODULE_CONFIG_FORM = "ZalavaModuleConfigForm";
   public static final String COMPONENT_MODULE_LIST = "ZalavaModuleListSurface";
   public static final String COMPONENT_ROLE_PERMISSIONS = "ZalavaRolePermissionSurface";
+  public static final String COMPONENT_ACCOUNTS = "ZalavaAccountsSurface";
+  public static final String COMPONENT_JOBS = "ZalavaJobsSurface";
+  public static final String COMPONENT_OPERATIONS = "ZalavaOperationsSurface";
   public static final String ROOT_COMPONENT_ID = "root";
 
   private A2uiProtocol() {}
@@ -30,7 +33,11 @@ public final class A2uiProtocol {
         "role-permissions",
         COMPONENT_ROLE_PERMISSIONS,
         "/zalava/accounts/permissions/surface",
-        "/zalava/accounts/permissions");
+        "/zalava/accounts/permissions"),
+    ACCOUNTS("accounts", COMPONENT_ACCOUNTS, "/zalava/accounts/surface", "/zalava/accounts"),
+    JOBS_OVERVIEW("jobs-overview", COMPONENT_JOBS, "/jobs/surface", "/jobs"),
+    OPERATIONS_OVERVIEW(
+        "operations-overview", COMPONENT_OPERATIONS, "/monitoring/surface", "/monitoring");
 
     private final String wireValue;
     private final String componentName;
@@ -65,7 +72,9 @@ public final class A2uiProtocol {
     SAVE_MODULE_CONFIGURATION("save_module_configuration"),
     MODULE_LIFECYCLE("module_lifecycle"),
     UPDATE_TOOL_ACCESS("update_tool_access"),
-    UPDATE_PAGE_ACCESS("update_page_access");
+    UPDATE_PAGE_ACCESS("update_page_access"),
+    UPDATE_ACCOUNT_STATUS("update_account_status"),
+    UPDATE_ACCOUNT_ROLE("update_account_role");
 
     private final String wireValue;
 

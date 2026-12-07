@@ -131,3 +131,96 @@ test("extractTrustedSurfaceRef maps succeeded management tools to trusted surfac
     null,
   );
 });
+
+test("buildZalavaSurfaceModel processes A2UI 1.0 accounts, jobs, and operations surfaces", () => {
+  const accountsSurface = buildZalavaSurfaceModel([
+    { version: "1.0", createSurface: { surfaceId: "acc-1", catalogId: ZALAVA_A2UI_CATALOG_ID } },
+    {
+      version: "1.0",
+      updateComponents: {
+        surfaceId: "acc-1",
+        components: [
+          {
+            id: "root",
+            component: "ZalavaAccountsSurface",
+            surfaceId: "acc-1",
+            statusActionId: "update_account_status",
+            statusActionToken: "tok-s",
+            roleActionId: "update_account_role",
+            roleActionToken: "tok-r",
+            accounts: [
+              {
+                accountId: "11111111-1111-1111-1111-111111111111",
+                loginName: "admin",
+                role: "ADMIN",
+                enabled: true,
+                passwordChangeRequired: false,
+                self: true,
+              },
+            ],
+          },
+        ],
+      },
+    },
+  ]);
+  assert.equal(accountsSurface.componentsModel.get("root").type, "ZalavaAccountsSurface");
+
+  const jobsSurface = buildZalavaSurfaceModel([
+    { version: "1.0", createSurface: { surfaceId: "jobs-1", catalogId: ZALAVA_A2UI_CATALOG_ID } },
+    {
+      version: "1.0",
+      updateComponents: {
+        surfaceId: "jobs-1",
+        components: [
+          {
+            id: "root",
+            component: "ZalavaJobsSurface",
+            surfaceId: "jobs-1",
+            totalCount: 1,
+            jobs: [
+              {
+                taskId: "t-1",
+                name: "Sync",
+                status: "completed",
+                createdAt: "Dec 7, 2026 14:00",
+                detailUrl: "/jobs/t-1",
+              },
+            ],
+          },
+        ],
+      },
+    },
+  ]);
+  assert.equal(jobsSurface.componentsModel.get("root").type, "ZalavaJobsSurface");
+
+  const opsSurface = buildZalavaSurfaceModel([
+    { version: "1.0", createSurface: { surfaceId: "ops-1", catalogId: ZALAVA_A2UI_CATALOG_ID } },
+    {
+      version: "1.0",
+      updateComponents: {
+        surfaceId: "ops-1",
+        components: [
+          {
+            id: "root",
+            component: "ZalavaOperationsSurface",
+            surfaceId: "ops-1",
+            moduleCount: 1,
+            activeModuleCount: 1,
+            providerCount: 1,
+            providers: [
+              {
+                providerId: "p-1",
+                moduleId: "m-1",
+                displayName: "Demo",
+                providerType: "test",
+                toolCount: 2,
+              },
+            ],
+            nativeScreens: [{ label: "Knowledge", href: "/knowledge", reason: "Uploads" }],
+          },
+        ],
+      },
+    },
+  ]);
+  assert.equal(opsSurface.componentsModel.get("root").type, "ZalavaOperationsSurface");
+});

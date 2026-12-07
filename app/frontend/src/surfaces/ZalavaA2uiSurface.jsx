@@ -1,13 +1,19 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { A2uiSurface, createComponentImplementation } from "@a2ui/react";
 import {
+  AccountsSurfaceApi,
   buildZalavaSurfaceModel,
+  JobsSurfaceApi,
   ModuleConfigFormApi,
   ModuleListSurfaceApi,
+  OperationsSurfaceApi,
   RolePermissionSurfaceApi,
 } from "./a2ui-catalog.js";
+import { AccountsSurface } from "./AccountsSurface.jsx";
+import { JobsOverviewSurface } from "./JobsOverviewSurface.jsx";
 import { ModuleConfigForm } from "./ModuleConfigForm.jsx";
 import { ModuleListSurface } from "./ModuleListSurface.jsx";
+import { OperationsOverviewSurface } from "./OperationsOverviewSurface.jsx";
 import { RolePermissionSurface } from "./RolePermissionSurface.jsx";
 
 const SurfaceActionContext = createContext(null);
@@ -83,10 +89,70 @@ function A2uiRolePermissionAdapter({ props }) {
   );
 }
 
+function A2uiAccountsAdapter({ props }) {
+  const actions = useContext(SurfaceActionContext);
+  return (
+    <AccountsSurface
+      surfaceId={props.surfaceId}
+      statusActionId={props.statusActionId}
+      statusActionToken={props.statusActionToken}
+      roleActionId={props.roleActionId}
+      roleActionToken={props.roleActionToken}
+      statusMessage={actions?.submitError ? "" : actions?.statusMessage || props.statusMessage || ""}
+      fallbackUrl={props.fallbackUrl}
+      accounts={props.accounts}
+      embedded={Boolean(actions?.embedded)}
+      submitting={Boolean(actions?.submitting)}
+      refreshing={Boolean(actions?.refreshing)}
+      submitError={actions?.submitError || ""}
+      onSubmit={actions?.onSubmit}
+      onRefresh={actions?.onRefresh}
+    />
+  );
+}
+
+function A2uiJobsAdapter({ props }) {
+  const actions = useContext(SurfaceActionContext);
+  return (
+    <JobsOverviewSurface
+      surfaceId={props.surfaceId}
+      totalCount={props.totalCount}
+      fallbackUrl={props.fallbackUrl}
+      jobs={props.jobs}
+      embedded={Boolean(actions?.embedded)}
+      refreshing={Boolean(actions?.refreshing)}
+      submitError={actions?.submitError || ""}
+      onRefresh={actions?.onRefresh}
+    />
+  );
+}
+
+function A2uiOperationsAdapter({ props }) {
+  const actions = useContext(SurfaceActionContext);
+  return (
+    <OperationsOverviewSurface
+      surfaceId={props.surfaceId}
+      moduleCount={props.moduleCount}
+      activeModuleCount={props.activeModuleCount}
+      providerCount={props.providerCount}
+      fallbackUrl={props.fallbackUrl}
+      providers={props.providers}
+      nativeScreens={props.nativeScreens}
+      embedded={Boolean(actions?.embedded)}
+      refreshing={Boolean(actions?.refreshing)}
+      submitError={actions?.submitError || ""}
+      onRefresh={actions?.onRefresh}
+    />
+  );
+}
+
 const ZALAVA_IMPLEMENTATIONS = [
   createComponentImplementation(ModuleConfigFormApi, A2uiModuleConfigFormAdapter),
   createComponentImplementation(ModuleListSurfaceApi, A2uiModuleListAdapter),
   createComponentImplementation(RolePermissionSurfaceApi, A2uiRolePermissionAdapter),
+  createComponentImplementation(AccountsSurfaceApi, A2uiAccountsAdapter),
+  createComponentImplementation(JobsSurfaceApi, A2uiJobsAdapter),
+  createComponentImplementation(OperationsSurfaceApi, A2uiOperationsAdapter),
 ];
 
 function csrfToken() {
@@ -104,6 +170,9 @@ function surfaceEndpoint(kind, moduleId) {
       ? `/api/surfaces/permissions?moduleId=${encodeURIComponent(moduleId)}`
       : "/api/surfaces/permissions";
   }
+  if (kind === "accounts") return "/api/surfaces/accounts";
+  if (kind === "jobs-overview") return "/api/surfaces/jobs";
+  if (kind === "operations-overview") return "/api/surfaces/operations";
   return `/api/surfaces/modules/${encodeURIComponent(moduleId)}/configuration`;
 }
 

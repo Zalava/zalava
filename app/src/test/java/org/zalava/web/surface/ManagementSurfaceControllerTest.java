@@ -95,11 +95,11 @@ class ManagementSurfaceControllerTest {
     mvc.perform(get("/zalava/accounts/permissions/surface").with(user(memberLogin).roles("MEMBER")))
         .andExpect(status().isForbidden());
 
-    // 2. Admin discovers all 3 management surfaces in catalog
+    // 2. Admin discovers all 6 management surfaces in catalog
     mvc.perform(get("/api/surfaces/catalog").with(user(adminLogin).roles("ADMIN")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.protocolVersion").value("1.0"))
-        .andExpect(jsonPath("$.surfaces.length()").value(3));
+        .andExpect(jsonPath("$.surfaces.length()").value(6));
 
     // 3. Direct JTE pages render cleanly with no LLM provider configured
     mvc.perform(get("/modules/surface").with(user(adminLogin).roles("ADMIN")))

@@ -26,14 +26,17 @@ public final class TrustedSurfaceController {
 
   private final ModuleConfigurationSurfaceService configSurfaceService;
   private final ManagementSurfaceService managementSurfaceService;
+  private final ProgressiveManagementSurfaceService progressiveSurfaceService;
   private final AuthenticatedActorResolver actors;
 
   public TrustedSurfaceController(
       ModuleConfigurationSurfaceService configSurfaceService,
       ManagementSurfaceService managementSurfaceService,
+      ProgressiveManagementSurfaceService progressiveSurfaceService,
       AuthenticatedActorResolver actors) {
     this.configSurfaceService = configSurfaceService;
     this.managementSurfaceService = managementSurfaceService;
+    this.progressiveSurfaceService = progressiveSurfaceService;
     this.actors = actors;
   }
 
@@ -85,6 +88,34 @@ public final class TrustedSurfaceController {
     }
   }
 
+  @GetMapping("/accounts")
+  public A2uiProtocol.SurfaceEnvelope accounts(Authentication authentication) {
+    Actor actor = actors.actor(authentication);
+    AccountRole role = actors.role(authentication);
+    try {
+      return progressiveSurfaceService.loadAccounts(actor, role);
+    } catch (ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException forbidden) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, forbidden.getMessage());
+    }
+  }
+
+  @GetMapping("/jobs")
+  public A2uiProtocol.SurfaceEnvelope jobs(Authentication authentication) {
+    Actor actor = actors.actor(authentication);
+    return progressiveSurfaceService.loadJobsOverview(actor);
+  }
+
+  @GetMapping("/operations")
+  public A2uiProtocol.SurfaceEnvelope operations(Authentication authentication) {
+    Actor actor = actors.actor(authentication);
+    AccountRole role = actors.role(authentication);
+    try {
+      return progressiveSurfaceService.loadOperationsOverview(actor, role);
+    } catch (ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException forbidden) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, forbidden.getMessage());
+    }
+  }
+
   @PostMapping("/actions")
   public ResponseEntity<Object> submitAction(
       @RequestBody ModuleConfigurationSurfaceService.ActionSubmission submission,
@@ -107,6 +138,10 @@ public final class TrustedSurfaceController {
                 managementSurfaceService.submitToolAccess(actor, role, submission);
             case UPDATE_PAGE_ACCESS ->
                 managementSurfaceService.submitPageAccess(actor, role, submission);
+            case UPDATE_ACCOUNT_STATUS ->
+                progressiveSurfaceService.submitAccountStatus(actor, role, submission);
+            case UPDATE_ACCOUNT_ROLE ->
+                progressiveSurfaceService.submitAccountRole(actor, role, submission);
           };
       if (outcome.status()
           == ModuleConfigurationSurfaceService.SubmissionStatus.VALIDATION_FAILED) {

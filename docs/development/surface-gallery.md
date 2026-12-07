@@ -21,6 +21,19 @@ We evaluated adding Storybook against Zalava's existing Vite 8 + `node --test` +
 | `ZalavaModuleListSurface` | `module-list` | `/modules/surface` | `/modules` | Inspect installed modules, open configuration, and invoke Start/Stop/Disable lifecycle actions |
 | `ZalavaModuleConfigForm` | `module-configuration` | `/modules/{moduleId}/configure-surface` | `/modules/{moduleId}` | Validate and persist module configuration and write-only secret references |
 | `ZalavaRolePermissionSurface` | `role-permissions` | `/zalava/accounts/permissions/surface` | `/zalava/accounts/permissions` | Manage default member access to eligible module tools and web pages |
+| `ZalavaAccountsSurface` | `accounts` | `/zalava/accounts/surface` | `/zalava/accounts` | Manage account roles and enabled state (`ADMIN`-only; password creation/reset stays on classic page) |
+| `ZalavaJobsSurface` | `jobs-overview` | `/jobs/surface` | `/jobs` | Actor-scoped background jobs overview (`ADMIN` and `MEMBER`) linking to `/jobs/{id}` |
+| `ZalavaOperationsSurface` | `operations-overview` | `/monitoring/surface` | `/monitoring` | Unified read-only runtime providers, modules, and native-screen diagnostics overview (`ADMIN`-only) |
+
+## Documented native full-page exceptions (`A2UI-MGMT-01`)
+
+The following complex full-page workflows intentionally remain native JTE/htmx screens (reusing `zalava-tokens.css` and shared UI conventions) rather than A2UI composition:
+- **Model providers (`/settings/models`):** Multi-provider credential rotation, endpoint testing, and active-model routing matrix.
+- **Knowledge (`/knowledge`):** Multipart uploads, extraction/derivation progress streams, and search browsing.
+- **Memory (`/memory`):** Rich markdown editing and semantic recall inspection.
+- **Monitoring & live logs (`/monitoring`, `/zalava/logs`):** Streaming log tails and external Grafana dashboards.
+- **Job detail & reports (`/jobs/{id}`):** Long-form execution traces, artifacts, and approval detail inspection.
+- **Account creation & password reset (`/zalava/accounts`):** One-time temporary password generation/reveal flows stay out of A2UI snapshots and chat history.
 
 ## htmx-safe mounting (`app/frontend/src/surfaces/surface-mount.jsx`)
 

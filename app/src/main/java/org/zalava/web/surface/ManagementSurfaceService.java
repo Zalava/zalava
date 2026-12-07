@@ -34,6 +34,7 @@ public final class ManagementSurfaceService {
   private final MemberToolAccess memberToolAccess;
   private final ModulePageAccess modulePageAccess;
   private final TrustedSurfaceRegistry registry;
+  private final ProgressiveManagementSurfaceService progressiveSurfaces;
 
   public ManagementSurfaceService(
       ZalavaRuntime runtime,
@@ -41,44 +42,50 @@ public final class ManagementSurfaceService {
       EnabledModuleManagement enabledModules,
       MemberToolAccess memberToolAccess,
       ModulePageAccess modulePageAccess,
-      TrustedSurfaceRegistry registry) {
+      TrustedSurfaceRegistry registry,
+      ProgressiveManagementSurfaceService progressiveSurfaces) {
     this.runtime = runtime;
     this.configurationStore = configurationStore;
     this.enabledModules = enabledModules;
     this.memberToolAccess = memberToolAccess;
     this.modulePageAccess = modulePageAccess;
     this.registry = registry;
+    this.progressiveSurfaces = progressiveSurfaces;
   }
 
   public List<A2uiProtocol.SurfaceDescriptor> discover(AccountRole role) {
-    if (role != AccountRole.ADMIN) {
-      return List.of();
+    List<A2uiProtocol.SurfaceDescriptor> items = new ArrayList<>();
+    if (role == AccountRole.ADMIN) {
+      items.add(
+          new A2uiProtocol.SurfaceDescriptor(
+              A2uiProtocol.SurfaceKind.MODULE_LIST.wireValue(),
+              "Modules & lifecycle",
+              "Inspect installed modules, open configuration, and control module lifecycle.",
+              A2uiProtocol.SurfaceKind.MODULE_LIST.componentName(),
+              A2uiProtocol.SurfaceKind.MODULE_LIST.directPath(),
+              A2uiProtocol.SurfaceKind.MODULE_LIST.fallbackPath(),
+              true));
+      items.add(
+          new A2uiProtocol.SurfaceDescriptor(
+              A2uiProtocol.SurfaceKind.MODULE_CONFIGURATION.wireValue(),
+              "Module configuration",
+              "Validate and persist module configuration and secret references.",
+              A2uiProtocol.SurfaceKind.MODULE_CONFIGURATION.componentName(),
+              A2uiProtocol.SurfaceKind.MODULE_CONFIGURATION.directPath(),
+              A2uiProtocol.SurfaceKind.MODULE_CONFIGURATION.fallbackPath(),
+              true));
+      items.add(
+          new A2uiProtocol.SurfaceDescriptor(
+              A2uiProtocol.SurfaceKind.ROLE_PERMISSIONS.wireValue(),
+              "Member tool & page permissions",
+              "Manage default member access to module tools and web pages.",
+              A2uiProtocol.SurfaceKind.ROLE_PERMISSIONS.componentName(),
+              A2uiProtocol.SurfaceKind.ROLE_PERMISSIONS.directPath(),
+              A2uiProtocol.SurfaceKind.ROLE_PERMISSIONS.fallbackPath(),
+              true));
     }
-    return List.of(
-        new A2uiProtocol.SurfaceDescriptor(
-            A2uiProtocol.SurfaceKind.MODULE_LIST.wireValue(),
-            "Modules & lifecycle",
-            "Inspect installed modules, open configuration, and control module lifecycle.",
-            A2uiProtocol.SurfaceKind.MODULE_LIST.componentName(),
-            A2uiProtocol.SurfaceKind.MODULE_LIST.directPath(),
-            A2uiProtocol.SurfaceKind.MODULE_LIST.fallbackPath(),
-            true),
-        new A2uiProtocol.SurfaceDescriptor(
-            A2uiProtocol.SurfaceKind.MODULE_CONFIGURATION.wireValue(),
-            "Module configuration",
-            "Validate and persist module configuration and secret references.",
-            A2uiProtocol.SurfaceKind.MODULE_CONFIGURATION.componentName(),
-            A2uiProtocol.SurfaceKind.MODULE_CONFIGURATION.directPath(),
-            A2uiProtocol.SurfaceKind.MODULE_CONFIGURATION.fallbackPath(),
-            true),
-        new A2uiProtocol.SurfaceDescriptor(
-            A2uiProtocol.SurfaceKind.ROLE_PERMISSIONS.wireValue(),
-            "Member tool & page permissions",
-            "Manage default member access to module tools and web pages.",
-            A2uiProtocol.SurfaceKind.ROLE_PERMISSIONS.componentName(),
-            A2uiProtocol.SurfaceKind.ROLE_PERMISSIONS.directPath(),
-            A2uiProtocol.SurfaceKind.ROLE_PERMISSIONS.fallbackPath(),
-            true));
+    items.addAll(progressiveSurfaces.discoverAdditional(role));
+    return List.copyOf(items);
   }
 
   public A2uiProtocol.SurfaceEnvelope loadModuleList(Actor actor, AccountRole role) {

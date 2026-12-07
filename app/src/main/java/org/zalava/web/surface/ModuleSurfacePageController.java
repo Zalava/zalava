@@ -22,14 +22,17 @@ public final class ModuleSurfacePageController {
 
   private final ModuleConfigurationSurfaceService configSurfaceService;
   private final ManagementSurfaceService managementSurfaceService;
+  private final ProgressiveManagementSurfaceService progressiveSurfaceService;
   private final AuthenticatedActorResolver actors;
 
   public ModuleSurfacePageController(
       ModuleConfigurationSurfaceService configSurfaceService,
       ManagementSurfaceService managementSurfaceService,
+      ProgressiveManagementSurfaceService progressiveSurfaceService,
       AuthenticatedActorResolver actors) {
     this.configSurfaceService = configSurfaceService;
     this.managementSurfaceService = managementSurfaceService;
+    this.progressiveSurfaceService = progressiveSurfaceService;
     this.actors = actors;
   }
 
@@ -85,6 +88,55 @@ public final class ModuleSurfacePageController {
     model.addAttribute("moduleId", moduleId);
     model.addAttribute("fallbackUrl", A2uiProtocol.SurfaceKind.ROLE_PERMISSIONS.fallbackPath());
     model.addAttribute("fallbackLabel", "Open classic permissions page");
+    return "ui/surface-host";
+  }
+
+  @GetMapping("/zalava/accounts/surface")
+  public String accountsSurface(Authentication authentication, Model model) {
+    Actor actor = actors.actor(authentication);
+    AccountRole role = actors.role(authentication);
+    try {
+      progressiveSurfaceService.loadAccounts(actor, role);
+    } catch (ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException forbidden) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, forbidden.getMessage());
+    }
+    model.addAttribute("pageTitle", "Accounts — Zalava");
+    model.addAttribute("activePage", "settings");
+    model.addAttribute("surfaceKind", A2uiProtocol.SurfaceKind.ACCOUNTS.wireValue());
+    model.addAttribute("moduleId", "");
+    model.addAttribute("fallbackUrl", A2uiProtocol.SurfaceKind.ACCOUNTS.fallbackPath());
+    model.addAttribute("fallbackLabel", "Open classic accounts page");
+    return "ui/surface-host";
+  }
+
+  @GetMapping("/jobs/surface")
+  public String jobsSurface(Authentication authentication, Model model) {
+    Actor actor = actors.actor(authentication);
+    progressiveSurfaceService.loadJobsOverview(actor);
+    model.addAttribute("pageTitle", "Jobs — Zalava");
+    model.addAttribute("activePage", "jobs");
+    model.addAttribute("surfaceKind", A2uiProtocol.SurfaceKind.JOBS_OVERVIEW.wireValue());
+    model.addAttribute("moduleId", "");
+    model.addAttribute("fallbackUrl", A2uiProtocol.SurfaceKind.JOBS_OVERVIEW.fallbackPath());
+    model.addAttribute("fallbackLabel", "Open classic jobs page");
+    return "ui/surface-host";
+  }
+
+  @GetMapping("/monitoring/surface")
+  public String operationsSurface(Authentication authentication, Model model) {
+    Actor actor = actors.actor(authentication);
+    AccountRole role = actors.role(authentication);
+    try {
+      progressiveSurfaceService.loadOperationsOverview(actor, role);
+    } catch (ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException forbidden) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, forbidden.getMessage());
+    }
+    model.addAttribute("pageTitle", "Operations — Zalava");
+    model.addAttribute("activePage", "monitoring");
+    model.addAttribute("surfaceKind", A2uiProtocol.SurfaceKind.OPERATIONS_OVERVIEW.wireValue());
+    model.addAttribute("moduleId", "");
+    model.addAttribute("fallbackUrl", A2uiProtocol.SurfaceKind.OPERATIONS_OVERVIEW.fallbackPath());
+    model.addAttribute("fallbackLabel", "Open classic monitoring page");
     return "ui/surface-host";
   }
 }

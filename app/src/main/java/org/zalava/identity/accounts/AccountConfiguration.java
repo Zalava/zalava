@@ -159,6 +159,7 @@ public class AccountConfiguration {
                         "/api/skills/**",
                         "/api/channel-links",
                         "/api/channel-links/**",
+                        "/api/surfaces/jobs",
                         "/ws/chat",
                         "/ws/ui/chat",
                         "/zalava-chat/**",
