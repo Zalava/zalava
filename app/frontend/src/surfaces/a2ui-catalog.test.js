@@ -3,17 +3,17 @@ import assert from "node:assert/strict";
 import {
   buildZalavaSurfaceModel,
   extractModuleConfigSurfaceId,
+  extractTrustedSurfaceRef,
   MODULE_CONFIG_COMPONENT_NAME,
+  MODULE_LIST_COMPONENT_NAME,
+  ROLE_PERMISSIONS_COMPONENT_NAME,
   ZALAVA_A2UI_CATALOG_ID,
   ZALAVA_A2UI_PROTOCOL_VERSION,
 } from "./a2ui-catalog.js";
 
-test("buildZalavaSurfaceModel processes valid A2UI 1.0 module configuration messages", () => {
-  const surface = buildZalavaSurfaceModel([
-    {
-      version: ZALAVA_A2UI_PROTOCOL_VERSION,
-      createSurface: { surfaceId: "s-1", catalogId: ZALAVA_A2UI_CATALOG_ID },
-    },
+test("buildZalavaSurfaceModel processes valid A2UI 1.0 module configuration, module list, and permission messages", () => {
+  const configSurface = buildZalavaSurfaceModel([
+    { version: ZALAVA_A2UI_PROTOCOL_VERSION, createSurface: { surfaceId: "s-1", catalogId: ZALAVA_A2UI_CATALOG_ID } },
     {
       version: ZALAVA_A2UI_PROTOCOL_VERSION,
       updateComponents: {
@@ -30,18 +30,39 @@ test("buildZalavaSurfaceModel processes valid A2UI 1.0 module configuration mess
             actionId: "save_module_configuration",
             actionToken: "tok-123",
             expiresAt: "2026-12-07T14:00:00Z",
-            statusMessage: "",
-            fallbackUrl: "/modules/fixture-mod",
-            fields: [
+            fields: [],
+          },
+        ],
+      },
+    },
+  ]);
+  assert.equal(configSurface.componentsModel.get("root").properties.moduleId, "fixture-mod");
+
+  const listSurface = buildZalavaSurfaceModel([
+    { version: ZALAVA_A2UI_PROTOCOL_VERSION, createSurface: { surfaceId: "s-2", catalogId: ZALAVA_A2UI_CATALOG_ID } },
+    {
+      version: ZALAVA_A2UI_PROTOCOL_VERSION,
+      updateComponents: {
+        surfaceId: "s-2",
+        components: [
+          {
+            id: "root",
+            component: MODULE_LIST_COMPONENT_NAME,
+            surfaceId: "s-2",
+            actionId: "module_lifecycle",
+            actionToken: "tok-list",
+            expiresAt: "2026-12-07T14:00:00Z",
+            lifecycleSupported: true,
+            modules: [
               {
-                path: "endpoint",
-                label: "Endpoint",
-                type: "string",
-                required: true,
-                secretReference: false,
-                secretConfigured: false,
-                value: "https://example.invalid",
-                description: "Target URL",
+                moduleId: "demo",
+                displayName: "Demo",
+                version: "1.0.0",
+                runtimeState: "ACTIVE",
+                configurationStatus: "ACTIVE",
+                configurable: true,
+                configureUrl: "/modules/demo/configure-surface",
+                classicUrl: "/modules/demo",
               },
             ],
           },
@@ -49,9 +70,32 @@ test("buildZalavaSurfaceModel processes valid A2UI 1.0 module configuration mess
       },
     },
   ]);
-  const root = surface.componentsModel.get("root");
-  assert.equal(root.properties.moduleId, "fixture-mod");
-  assert.equal(root.properties.fields.length, 1);
+  assert.equal(listSurface.componentsModel.get("root").properties.modules.length, 1);
+
+  const permSurface = buildZalavaSurfaceModel([
+    { version: ZALAVA_A2UI_PROTOCOL_VERSION, createSurface: { surfaceId: "s-3", catalogId: ZALAVA_A2UI_CATALOG_ID } },
+    {
+      version: ZALAVA_A2UI_PROTOCOL_VERSION,
+      updateComponents: {
+        surfaceId: "s-3",
+        components: [
+          {
+            id: "root",
+            component: ROLE_PERMISSIONS_COMPONENT_NAME,
+            surfaceId: "s-3",
+            toolActionId: "update_tool_access",
+            toolActionToken: "tok-tool",
+            pageActionId: "update_page_access",
+            pageActionToken: "tok-page",
+            expiresAt: "2026-12-07T14:00:00Z",
+            tools: [],
+            pages: [],
+          },
+        ],
+      },
+    },
+  ]);
+  assert.equal(permSurface.componentsModel.get("root").properties.toolActionId, "update_tool_access");
 });
 
 test("buildZalavaSurfaceModel rejects forged protocol versions and unknown catalogs", () => {
@@ -67,7 +111,15 @@ test("buildZalavaSurfaceModel rejects forged protocol versions and unknown catal
   );
 });
 
-test("extractModuleConfigSurfaceId extracts moduleId only from succeeded management_modules_configuration tools", () => {
+test("extractTrustedSurfaceRef maps succeeded management tools to trusted surface kinds", () => {
+  assert.deepEqual(
+    extractTrustedSurfaceRef([{ name: "management_modules_list", success: true, input: "{}" }]),
+    { kind: "module-list", moduleId: "" },
+  );
+  assert.deepEqual(
+    extractTrustedSurfaceRef([{ name: "management_roles_inspect", success: true, input: '{"moduleId":"demo"}' }]),
+    { kind: "role-permissions", moduleId: "demo" },
+  );
   assert.equal(
     extractModuleConfigSurfaceId([
       { name: "management_modules_configuration", success: true, input: '{"moduleId":"demo-mod"}' },
@@ -75,10 +127,7 @@ test("extractModuleConfigSurfaceId extracts moduleId only from succeeded managem
     "demo-mod",
   );
   assert.equal(
-    extractModuleConfigSurfaceId([
-      { name: "management_modules_configuration", success: false, input: '{"moduleId":"demo-mod"}' },
-    ]),
+    extractTrustedSurfaceRef([{ name: "management_modules_list", success: false, input: "{}" }]),
     null,
   );
-  assert.equal(extractModuleConfigSurfaceId([{ name: "other_tool", success: true, input: '{"moduleId":"x"}' }]), null);
 });

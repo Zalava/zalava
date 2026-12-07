@@ -13,12 +13,59 @@ public final class A2uiProtocol {
   public static final String PROTOCOL_VERSION = "1.0";
   public static final String CATALOG_ID = "https://zalava.org/catalog/v1";
   public static final String COMPONENT_MODULE_CONFIG_FORM = "ZalavaModuleConfigForm";
+  public static final String COMPONENT_MODULE_LIST = "ZalavaModuleListSurface";
+  public static final String COMPONENT_ROLE_PERMISSIONS = "ZalavaRolePermissionSurface";
   public static final String ROOT_COMPONENT_ID = "root";
 
   private A2uiProtocol() {}
 
+  public enum SurfaceKind {
+    MODULE_LIST("module-list", COMPONENT_MODULE_LIST, "/modules/surface", "/modules"),
+    MODULE_CONFIGURATION(
+        "module-configuration",
+        COMPONENT_MODULE_CONFIG_FORM,
+        "/modules/{moduleId}/configure-surface",
+        "/modules/{moduleId}"),
+    ROLE_PERMISSIONS(
+        "role-permissions",
+        COMPONENT_ROLE_PERMISSIONS,
+        "/zalava/accounts/permissions/surface",
+        "/zalava/accounts/permissions");
+
+    private final String wireValue;
+    private final String componentName;
+    private final String directPath;
+    private final String fallbackPath;
+
+    SurfaceKind(String wireValue, String componentName, String directPath, String fallbackPath) {
+      this.wireValue = wireValue;
+      this.componentName = componentName;
+      this.directPath = directPath;
+      this.fallbackPath = fallbackPath;
+    }
+
+    public String wireValue() {
+      return wireValue;
+    }
+
+    public String componentName() {
+      return componentName;
+    }
+
+    public String directPath() {
+      return directPath;
+    }
+
+    public String fallbackPath() {
+      return fallbackPath;
+    }
+  }
+
   public enum ActionType {
-    SAVE_MODULE_CONFIGURATION("save_module_configuration");
+    SAVE_MODULE_CONFIGURATION("save_module_configuration"),
+    MODULE_LIFECYCLE("module_lifecycle"),
+    UPDATE_TOOL_ACCESS("update_tool_access"),
+    UPDATE_PAGE_ACCESS("update_page_access");
 
     private final String wireValue;
 
@@ -35,6 +82,32 @@ public final class A2uiProtocol {
       for (ActionType type : values()) {
         if (type.wireValue.equals(value)) {
           return type;
+        }
+      }
+      return null;
+    }
+  }
+
+  public enum LifecycleCommand {
+    START("start"),
+    STOP("stop"),
+    DISABLE("disable");
+
+    private final String wireValue;
+
+    LifecycleCommand(String wireValue) {
+      this.wireValue = wireValue;
+    }
+
+    public String wireValue() {
+      return wireValue;
+    }
+
+    public static LifecycleCommand fromWireValue(String value) {
+      if (value == null) return null;
+      for (LifecycleCommand cmd : values()) {
+        if (cmd.wireValue.equalsIgnoreCase(value.trim())) {
+          return cmd;
         }
       }
       return null;
@@ -61,6 +134,15 @@ public final class A2uiProtocol {
     envelope.put("updateComponents", update);
     return Map.copyOf(envelope);
   }
+
+  public record SurfaceDescriptor(
+      String kind,
+      String title,
+      String description,
+      String componentName,
+      String directPath,
+      String fallbackPath,
+      boolean administratorOnly) {}
 
   public record SurfaceEnvelope(
       String surfaceId,

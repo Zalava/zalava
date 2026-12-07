@@ -1,7 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { A2uiSurface, createComponentImplementation } from "@a2ui/react";
-import { buildZalavaSurfaceModel, ModuleConfigFormApi } from "./a2ui-catalog.js";
+import {
+  buildZalavaSurfaceModel,
+  ModuleConfigFormApi,
+  ModuleListSurfaceApi,
+  RolePermissionSurfaceApi,
+} from "./a2ui-catalog.js";
 import { ModuleConfigForm } from "./ModuleConfigForm.jsx";
+import { ModuleListSurface } from "./ModuleListSurface.jsx";
+import { RolePermissionSurface } from "./RolePermissionSurface.jsx";
 
 const SurfaceActionContext = createContext(null);
 
@@ -16,7 +23,7 @@ function A2uiModuleConfigFormAdapter({ props }) {
       surfaceId={props.surfaceId}
       actionId={props.actionId}
       actionToken={props.actionToken}
-      statusMessage={actions?.statusMessage || props.statusMessage || ""}
+      statusMessage={actions?.submitError ? "" : actions?.statusMessage || props.statusMessage || ""}
       fallbackUrl={props.fallbackUrl}
       fields={props.fields}
       embedded={Boolean(actions?.embedded)}
@@ -31,10 +38,56 @@ function A2uiModuleConfigFormAdapter({ props }) {
   );
 }
 
-const ZalavaModuleConfigFormImpl = createComponentImplementation(
-  ModuleConfigFormApi,
-  A2uiModuleConfigFormAdapter,
-);
+function A2uiModuleListAdapter({ props }) {
+  const actions = useContext(SurfaceActionContext);
+  return (
+    <ModuleListSurface
+      surfaceId={props.surfaceId}
+      actionId={props.actionId}
+      actionToken={props.actionToken}
+      lifecycleSupported={props.lifecycleSupported}
+      statusMessage={actions?.submitError ? "" : actions?.statusMessage || props.statusMessage || ""}
+      fallbackUrl={props.fallbackUrl}
+      modules={props.modules}
+      embedded={Boolean(actions?.embedded)}
+      submitting={Boolean(actions?.submitting)}
+      refreshing={Boolean(actions?.refreshing)}
+      submitError={actions?.submitError || ""}
+      onSubmit={actions?.onSubmit}
+      onRefresh={actions?.onRefresh}
+    />
+  );
+}
+
+function A2uiRolePermissionAdapter({ props }) {
+  const actions = useContext(SurfaceActionContext);
+  return (
+    <RolePermissionSurface
+      surfaceId={props.surfaceId}
+      moduleFilter={props.moduleFilter}
+      toolActionId={props.toolActionId}
+      toolActionToken={props.toolActionToken}
+      pageActionId={props.pageActionId}
+      pageActionToken={props.pageActionToken}
+      statusMessage={actions?.submitError ? "" : actions?.statusMessage || props.statusMessage || ""}
+      fallbackUrl={props.fallbackUrl}
+      tools={props.tools}
+      pages={props.pages}
+      embedded={Boolean(actions?.embedded)}
+      submitting={Boolean(actions?.submitting)}
+      refreshing={Boolean(actions?.refreshing)}
+      submitError={actions?.submitError || ""}
+      onSubmit={actions?.onSubmit}
+      onRefresh={actions?.onRefresh}
+    />
+  );
+}
+
+const ZALAVA_IMPLEMENTATIONS = [
+  createComponentImplementation(ModuleConfigFormApi, A2uiModuleConfigFormAdapter),
+  createComponentImplementation(ModuleListSurfaceApi, A2uiModuleListAdapter),
+  createComponentImplementation(RolePermissionSurfaceApi, A2uiRolePermissionAdapter),
+];
 
 function csrfToken() {
   const raw = document.cookie
@@ -44,12 +97,22 @@ function csrfToken() {
   return raw ? decodeURIComponent(raw) : "";
 }
 
+function surfaceEndpoint(kind, moduleId) {
+  if (kind === "module-list") return "/api/surfaces/modules";
+  if (kind === "role-permissions") {
+    return moduleId
+      ? `/api/surfaces/permissions?moduleId=${encodeURIComponent(moduleId)}`
+      : "/api/surfaces/permissions";
+  }
+  return `/api/surfaces/modules/${encodeURIComponent(moduleId)}/configuration`;
+}
+
 /**
- * Host-owned A2UI 1.0 surface container. Fetches deterministic server-authored A2UI messages,
- * renders them through the official @a2ui/react A2uiSurface renderer, and submits actions directly
- * over CSRF-protected HTTP with zero LLM invocation.
+ * Host-owned A2UI 1.0 surface container shared across direct JTE management pages and inline Chat.
+ * Fetches deterministic server-authored A2UI messages, renders through @a2ui/react A2uiSurface,
+ * and submits actions directly over CSRF-protected HTTP with zero LLM invocation.
  */
-export function ZalavaA2uiSurface({ moduleId, embedded = false }) {
+export function ZalavaA2uiSurface({ kind = "module-configuration", moduleId = "", embedded = false }) {
   const [surface, setSurface] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -66,29 +129,36 @@ export function ZalavaA2uiSurface({ moduleId, embedded = false }) {
     setStatusMessage("");
     setFieldErrors({});
     try {
-      const response = await fetch(`/api/surfaces/modules/${encodeURIComponent(moduleId)}/configuration`, {
+      const response = await fetch(surfaceEndpoint(kind, moduleId), {
         headers: { Accept: "application/json" },
       });
       if (!response.ok) {
         const message =
           response.status === 403
-            ? "Administrator permission is required to configure this module."
+            ? "Administrator permission is required to access this management surface."
             : response.status === 404
-              ? "Module configuration surface was not found."
-              : "Module configuration surface could not be loaded.";
+              ? "Requested management surface was not found."
+              : "Management surface could not be loaded.";
         throw new Error(message);
       }
       const envelope = await response.json();
-      const model = buildZalavaSurfaceModel(envelope.messages, [ZalavaModuleConfigFormImpl]);
+      const model = buildZalavaSurfaceModel(envelope.messages, ZALAVA_IMPLEMENTATIONS);
       setSurface(model);
       setResetVersion((v) => v + 1);
     } catch (error) {
-      setLoadError(error.message || "Module configuration surface could not be loaded.");
-      setSurface(null);
+      const message = error.message || "Management surface could not be loaded.";
+      setSurface((current) => {
+        if (current) {
+          setSubmitError(message);
+          return current;
+        }
+        setLoadError(message);
+        return null;
+      });
     } finally {
       setLoading(false);
     }
-  }, [moduleId]);
+  }, [kind, moduleId]);
 
   useEffect(() => {
     loadSurface();
@@ -112,18 +182,18 @@ export function ZalavaA2uiSurface({ moduleId, embedded = false }) {
       });
       const body = await response.json().catch(() => ({}));
       if (body.surface?.messages) {
-        const updatedModel = buildZalavaSurfaceModel(body.surface.messages, [ZalavaModuleConfigFormImpl]);
+        const updatedModel = buildZalavaSurfaceModel(body.surface.messages, ZALAVA_IMPLEMENTATIONS);
         setSurface(updatedModel);
       }
       if (!response.ok) {
         setFieldErrors(body.fieldErrors || {});
-        setSubmitError(body.message || body.error || "Configuration could not be saved.");
+        setSubmitError(body.message || body.error || "Action could not be completed.");
         return;
       }
-      setStatusMessage(body.message || "Configuration saved.");
+      setStatusMessage(body.message || "Saved.");
       setResetVersion((v) => v + 1);
     } catch (error) {
-      setSubmitError(error.message || "Configuration could not be saved.");
+      setSubmitError(error.message || "Action could not be completed.");
     } finally {
       setSubmitting(false);
     }
@@ -148,7 +218,7 @@ export function ZalavaA2uiSurface({ moduleId, embedded = false }) {
     <div className={`zalava-surface-host ${embedded ? "zalava-surface-host--embedded" : ""}`}>
       {loading && !surface && (
         <p className="zalava-surface-loading" role="status">
-          Loading module configuration…
+          Loading management surface…
         </p>
       )}
       {loadError && (

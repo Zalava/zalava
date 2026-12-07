@@ -19,7 +19,8 @@ import { partitionApprovals } from "./approval-cards.js";
 import { InlineApprovalCard } from "./InlineApprovalCard.jsx";
 import { loadInspectorPreference, saveInspectorPreference } from "./message-inspector.js";
 import { MessageInspector } from "./MessageInspector.jsx";
-import { extractModuleConfigSurfaceId } from "./surfaces/a2ui-catalog.js";
+import { extractTrustedSurfaceRef } from "./surfaces/a2ui-catalog.js";
+import { registerHtmxSurfaceLifecycle } from "./surfaces/surface-mount.jsx";
 import { ZalavaA2uiSurface } from "./surfaces/ZalavaA2uiSurface.jsx";
 import "./style.css";
 
@@ -588,14 +589,14 @@ function ConversationAnswer() {
   const timing = useMessageTiming();
   const run = original.execution;
   const runApprovals = original.role === "assistant" && original.runId ? (approvalPartitions.byRunId.get(original.runId) ?? []) : [];
-  const configSurfaceModuleId = original.role === "assistant" && !original.streaming ? extractModuleConfigSurfaceId(original.tools) : null;
+  const trustedSurfaceRef = original.role === "assistant" && !original.streaming ? extractTrustedSurfaceRef(original.tools) : null;
   const isInspected = inspectorOpen && inspectorTab === "Details" && selectedMessageId === original.id;
   return <MessagePrimitive.Root asChild><article aria-label={original.role === "user" ? "Your message" : "Zalava response"} className={`message ${original.role} ${original.failure ? "failure" : ""} ${isInspected ? "message--inspected" : ""}`}>
     <header className="answer-heading">{original.role === "assistant" && <span className="answer-timing">{original.streaming ? "Responding…" : formatDuration(timing?.totalStreamTime)}</span>}</header>
     {original.streaming && !original.content && <p className="assistant-pending" role="status">Zalava is responding…</p>}
     <div className="answer-content"><MessagePrimitive.Parts components={{Text:MessageText,tools:{Fallback:HIDDEN_TEXT}}}/></div>
     {runApprovals.length > 0 && <div className="inline-approval-group">{runApprovals.map((approval) => <InlineApprovalCard key={approval.requestId} approval={approval} connected={status === "Connected"} onDecide={decideApproval} />)}</div>}
-    {configSurfaceModuleId && <ZalavaA2uiSurface moduleId={configSurfaceModuleId} embedded />}
+    {trustedSurfaceRef && <ZalavaA2uiSurface kind={trustedSurfaceRef.kind} moduleId={trustedSurfaceRef.moduleId} embedded />}
     {original.role === "assistant" && original.tools?.some(hasActionUpdate) && <div className="approval-updates"><strong>Action updates</strong>{original.tools.map((tool,index) => hasActionUpdate(tool) && <p className="approval-outcome" role="status" key={`${tool.name}-${index}`}>Action {index+1} · {friendlyAction(tool.name)}: {approvalOutcome(tool)} <a href={`#approval-tool-${original.runId}-${index}`} onClick={(event) => { event.preventDefault(); inspectMessage(original.id, `approval-tool-${original.runId}-${index}`, event.currentTarget); }}>View action {index+1} details</a></p>)}</div>}
     {original.attachmentNames?.map(name => <span className="attachment-chip" key={name}>{name}</span>)}
     {original.jobIds?.map(id => <a href={`/jobs/${id}`} key={id}>View task</a>)}
@@ -996,10 +997,7 @@ function Chat() {
   );
 }
 
-const surfaceRoot = document.getElementById("zalava-surface-root");
 if (rootEl) {
   createRoot(rootEl).render(<ZalavaRuntime><Chat /></ZalavaRuntime>);
-} else if (surfaceRoot) {
-  const moduleId = surfaceRoot.dataset.moduleId || "";
-  createRoot(surfaceRoot).render(<ZalavaA2uiSurface moduleId={moduleId} />);
 }
+registerHtmxSurfaceLifecycle();

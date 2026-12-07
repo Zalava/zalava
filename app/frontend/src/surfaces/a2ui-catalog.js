@@ -4,6 +4,8 @@ import { z } from "zod";
 export const ZALAVA_A2UI_PROTOCOL_VERSION = "1.0";
 export const ZALAVA_A2UI_CATALOG_ID = "https://zalava.org/catalog/v1";
 export const MODULE_CONFIG_COMPONENT_NAME = "ZalavaModuleConfigForm";
+export const MODULE_LIST_COMPONENT_NAME = "ZalavaModuleListSurface";
+export const ROLE_PERMISSIONS_COMPONENT_NAME = "ZalavaRolePermissionSurface";
 
 export const ModuleConfigFieldSchema = z.object({
   path: z.string().min(1),
@@ -31,16 +33,86 @@ export const ModuleConfigFormSchema = z.object({
   fields: z.array(ModuleConfigFieldSchema),
 });
 
+export const ModuleListItemSchema = z.object({
+  moduleId: z.string().min(1),
+  displayName: z.string(),
+  version: z.string(),
+  description: z.string().optional(),
+  runtimeState: z.string(),
+  configurationStatus: z.string(),
+  configurable: z.boolean(),
+  configureUrl: z.string(),
+  classicUrl: z.string(),
+});
+
+export const ModuleListSurfaceSchema = z.object({
+  surfaceId: z.string().min(1),
+  actionId: z.string().min(1),
+  actionToken: z.string().min(1),
+  expiresAt: z.string(),
+  lifecycleSupported: z.boolean(),
+  statusMessage: z.string().optional(),
+  fallbackUrl: z.string().optional(),
+  modules: z.array(ModuleListItemSchema),
+});
+
+export const PermissionToolRowSchema = z.object({
+  moduleId: z.string().min(1),
+  providerId: z.string().min(1),
+  toolName: z.string().min(1),
+  providerName: z.string(),
+  description: z.string().optional(),
+  eligible: z.boolean(),
+  membersAllowed: z.boolean(),
+});
+
+export const PermissionPageRowSchema = z.object({
+  moduleId: z.string().min(1),
+  pageId: z.string().min(1),
+  title: z.string(),
+  membersAllowed: z.boolean(),
+});
+
+export const RolePermissionSurfaceSchema = z.object({
+  surfaceId: z.string().min(1),
+  moduleFilter: z.string().optional(),
+  toolActionId: z.string().min(1),
+  toolActionToken: z.string().min(1),
+  pageActionId: z.string().min(1),
+  pageActionToken: z.string().min(1),
+  expiresAt: z.string(),
+  statusMessage: z.string().optional(),
+  fallbackUrl: z.string().optional(),
+  tools: z.array(PermissionToolRowSchema),
+  pages: z.array(PermissionPageRowSchema),
+});
+
 export const ModuleConfigFormApi = {
   name: MODULE_CONFIG_COMPONENT_NAME,
   schema: ModuleConfigFormSchema,
 };
 
+export const ModuleListSurfaceApi = {
+  name: MODULE_LIST_COMPONENT_NAME,
+  schema: ModuleListSurfaceSchema,
+};
+
+export const RolePermissionSurfaceApi = {
+  name: ROLE_PERMISSIONS_COMPONENT_NAME,
+  schema: RolePermissionSurfaceSchema,
+};
+
+export const ALL_SURFACE_APIS = [
+  ModuleConfigFormApi,
+  ModuleListSurfaceApi,
+  RolePermissionSurfaceApi,
+];
+
 /**
  * Builds an official A2UI 1.0 MessageProcessor loaded with Zalava's strict catalog and processes
  * server-authored A2UI messages into a validated SurfaceModel.
  */
-export function buildZalavaSurfaceModel(messages, componentImplementations = [ModuleConfigFormApi]) {
+export function buildZalavaSurfaceModel(messages, componentImplementations = ALL_SURFACE_APIS) {
   const catalog = new Catalog(ZALAVA_A2UI_CATALOG_ID, ZALAVA_A2UI_PROTOCOL_VERSION, componentImplementations, []);
   const processor = new MessageProcessor([catalog]);
   processor.processMessages(messages);
@@ -57,23 +129,35 @@ export function buildZalavaSurfaceModel(messages, componentImplementations = [Mo
 }
 
 /**
- * Extracts a moduleId from a server-recorded management_modules_configuration tool call so Chat can
- * mount the trusted host-owned inline surface without trusting model Markdown.
+ * Extracts a trusted surface reference from server-recorded management inspection tool calls so
+ * Chat can mount the matching host-owned inline surface without trusting model Markdown.
  */
-export function extractModuleConfigSurfaceId(tools) {
+export function extractTrustedSurfaceRef(tools) {
   if (!Array.isArray(tools)) return null;
   for (let i = tools.length - 1; i >= 0; i -= 1) {
     const tool = tools[i];
     if (!tool || tool.success === false) continue;
-    if (tool.name !== "management_modules_configuration") continue;
+    let parsed = {};
     try {
-      const parsed = typeof tool.input === "string" ? JSON.parse(tool.input) : tool.input;
-      if (parsed && typeof parsed.moduleId === "string" && parsed.moduleId.trim()) {
-        return parsed.moduleId.trim();
-      }
+      parsed = typeof tool.input === "string" ? JSON.parse(tool.input) : (tool.input ?? {});
     } catch {
-      // Ignore malformed preview
+      parsed = {};
+    }
+    if (tool.name === "management_modules_configuration" && typeof parsed?.moduleId === "string" && parsed.moduleId.trim()) {
+      return { kind: "module-configuration", moduleId: parsed.moduleId.trim() };
+    }
+    if (tool.name === "management_modules_list") {
+      return { kind: "module-list", moduleId: "" };
+    }
+    if (tool.name === "management_roles_inspect") {
+      const moduleId = typeof parsed?.moduleId === "string" ? parsed.moduleId.trim() : "";
+      return { kind: "role-permissions", moduleId };
     }
   }
   return null;
+}
+
+export function extractModuleConfigSurfaceId(tools) {
+  const ref = extractTrustedSurfaceRef(tools);
+  return ref?.kind === "module-configuration" ? ref.moduleId : null;
 }

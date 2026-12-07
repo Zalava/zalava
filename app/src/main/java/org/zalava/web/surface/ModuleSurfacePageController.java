@@ -6,25 +6,49 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
 import org.zalava.identity.accounts.security.AuthenticatedActorResolver;
 
 /**
- * Transport-only controller hosting the direct JTE module configuration page backed by the shared
- * React + A2UI surface bundle. Works with no LLM provider configured.
+ * Transport-only controller hosting direct JTE management pages backed by Zalava's shared React +
+ * A2UI 1.0 surface bundle. Works with no LLM provider configured and preserves classic pages as
+ * fallbacks.
  */
 @Controller
 public final class ModuleSurfacePageController {
 
-  private final ModuleConfigurationSurfaceService surfaceService;
+  private final ModuleConfigurationSurfaceService configSurfaceService;
+  private final ManagementSurfaceService managementSurfaceService;
   private final AuthenticatedActorResolver actors;
 
   public ModuleSurfacePageController(
-      ModuleConfigurationSurfaceService surfaceService, AuthenticatedActorResolver actors) {
-    this.surfaceService = surfaceService;
+      ModuleConfigurationSurfaceService configSurfaceService,
+      ManagementSurfaceService managementSurfaceService,
+      AuthenticatedActorResolver actors) {
+    this.configSurfaceService = configSurfaceService;
+    this.managementSurfaceService = managementSurfaceService;
     this.actors = actors;
+  }
+
+  @GetMapping("/modules/surface")
+  public String moduleListSurface(Authentication authentication, Model model) {
+    Actor actor = actors.actor(authentication);
+    AccountRole role = actors.role(authentication);
+    try {
+      managementSurfaceService.loadModuleList(actor, role);
+    } catch (ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException forbidden) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, forbidden.getMessage());
+    }
+    model.addAttribute("pageTitle", "Modules — Zalava");
+    model.addAttribute("activePage", "modules");
+    model.addAttribute("surfaceKind", A2uiProtocol.SurfaceKind.MODULE_LIST.wireValue());
+    model.addAttribute("moduleId", "");
+    model.addAttribute("fallbackUrl", A2uiProtocol.SurfaceKind.MODULE_LIST.fallbackPath());
+    model.addAttribute("fallbackLabel", "Open classic modules page");
+    return "ui/surface-host";
   }
 
   @GetMapping("/modules/{moduleId}/configure-surface")
@@ -33,7 +57,7 @@ public final class ModuleSurfacePageController {
     Actor actor = actors.actor(authentication);
     AccountRole role = actors.role(authentication);
     try {
-      surfaceService.load(actor, role, moduleId);
+      configSurfaceService.load(actor, role, moduleId);
     } catch (ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException forbidden) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, forbidden.getMessage());
     } catch (ModuleConfigurationSurfaceService.ModuleNotFoundException missing) {
@@ -41,5 +65,26 @@ public final class ModuleSurfacePageController {
     }
     model.addAttribute("moduleId", moduleId);
     return "ui/module-config-surface";
+  }
+
+  @GetMapping("/zalava/accounts/permissions/surface")
+  public String rolePermissionsSurface(
+      @RequestParam(name = "moduleId", required = false, defaultValue = "") String moduleId,
+      Authentication authentication,
+      Model model) {
+    Actor actor = actors.actor(authentication);
+    AccountRole role = actors.role(authentication);
+    try {
+      managementSurfaceService.loadRolePermissions(actor, role, moduleId);
+    } catch (ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException forbidden) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, forbidden.getMessage());
+    }
+    model.addAttribute("pageTitle", "Permissions — Zalava");
+    model.addAttribute("activePage", "settings");
+    model.addAttribute("surfaceKind", A2uiProtocol.SurfaceKind.ROLE_PERMISSIONS.wireValue());
+    model.addAttribute("moduleId", moduleId);
+    model.addAttribute("fallbackUrl", A2uiProtocol.SurfaceKind.ROLE_PERMISSIONS.fallbackPath());
+    model.addAttribute("fallbackLabel", "Open classic permissions page");
+    return "ui/surface-host";
   }
 }

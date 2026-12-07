@@ -1,5 +1,6 @@
 package org.zalava.web.surface;
 
+import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -9,6 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.zalava.identity.accounts.domain.AccountRole;
@@ -22,13 +24,38 @@ import org.zalava.identity.accounts.security.AuthenticatedActorResolver;
 @RequestMapping("/api/surfaces")
 public final class TrustedSurfaceController {
 
-  private final ModuleConfigurationSurfaceService surfaceService;
+  private final ModuleConfigurationSurfaceService configSurfaceService;
+  private final ManagementSurfaceService managementSurfaceService;
   private final AuthenticatedActorResolver actors;
 
   public TrustedSurfaceController(
-      ModuleConfigurationSurfaceService surfaceService, AuthenticatedActorResolver actors) {
-    this.surfaceService = surfaceService;
+      ModuleConfigurationSurfaceService configSurfaceService,
+      ManagementSurfaceService managementSurfaceService,
+      AuthenticatedActorResolver actors) {
+    this.configSurfaceService = configSurfaceService;
+    this.managementSurfaceService = managementSurfaceService;
     this.actors = actors;
+  }
+
+  @GetMapping("/catalog")
+  public Map<String, Object> catalog(Authentication authentication) {
+    AccountRole role = actors.role(authentication);
+    List<A2uiProtocol.SurfaceDescriptor> surfaces = managementSurfaceService.discover(role);
+    return Map.of(
+        "protocolVersion", A2uiProtocol.PROTOCOL_VERSION,
+        "catalogId", A2uiProtocol.CATALOG_ID,
+        "surfaces", surfaces);
+  }
+
+  @GetMapping("/modules")
+  public A2uiProtocol.SurfaceEnvelope moduleList(Authentication authentication) {
+    Actor actor = actors.actor(authentication);
+    AccountRole role = actors.role(authentication);
+    try {
+      return managementSurfaceService.loadModuleList(actor, role);
+    } catch (ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException forbidden) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, forbidden.getMessage());
+    }
   }
 
   @GetMapping("/modules/{moduleId}/configuration")
@@ -37,11 +64,24 @@ public final class TrustedSurfaceController {
     Actor actor = actors.actor(authentication);
     AccountRole role = actors.role(authentication);
     try {
-      return surfaceService.load(actor, role, moduleId);
+      return configSurfaceService.load(actor, role, moduleId);
     } catch (ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException forbidden) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, forbidden.getMessage());
     } catch (ModuleConfigurationSurfaceService.ModuleNotFoundException missing) {
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, missing.getMessage());
+    }
+  }
+
+  @GetMapping("/permissions")
+  public A2uiProtocol.SurfaceEnvelope rolePermissions(
+      @RequestParam(name = "moduleId", required = false, defaultValue = "") String moduleId,
+      Authentication authentication) {
+    Actor actor = actors.actor(authentication);
+    AccountRole role = actors.role(authentication);
+    try {
+      return managementSurfaceService.loadRolePermissions(actor, role, moduleId);
+    } catch (ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException forbidden) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, forbidden.getMessage());
     }
   }
 
@@ -52,8 +92,22 @@ public final class TrustedSurfaceController {
     Actor actor = actors.actor(authentication);
     AccountRole role = actors.role(authentication);
     try {
+      A2uiProtocol.ActionType actionType =
+          submission == null ? null : A2uiProtocol.ActionType.fromWireValue(submission.actionId());
+      if (actionType == null) {
+        throw new ModuleConfigurationSurfaceService.RejectedTokenException(
+            TrustedSurfaceRegistry.RejectionReason.ACTION_MISMATCH);
+      }
       ModuleConfigurationSurfaceService.ActionOutcome outcome =
-          surfaceService.submit(actor, role, submission);
+          switch (actionType) {
+            case SAVE_MODULE_CONFIGURATION -> configSurfaceService.submit(actor, role, submission);
+            case MODULE_LIFECYCLE ->
+                managementSurfaceService.submitLifecycle(actor, role, submission);
+            case UPDATE_TOOL_ACCESS ->
+                managementSurfaceService.submitToolAccess(actor, role, submission);
+            case UPDATE_PAGE_ACCESS ->
+                managementSurfaceService.submitPageAccess(actor, role, submission);
+          };
       if (outcome.status()
           == ModuleConfigurationSurfaceService.SubmissionStatus.VALIDATION_FAILED) {
         return ResponseEntity.badRequest().body(outcome);
