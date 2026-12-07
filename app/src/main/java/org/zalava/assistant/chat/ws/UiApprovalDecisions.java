@@ -92,13 +92,14 @@ final class UiApprovalDecisions {
         .map(entry -> toDirectPermission(entry, actor, now))
         .filter(
             permission ->
-                "pending".equals(permission.status()) || !permission.conversationId().isBlank())
+                UiApprovalStatus.PENDING.wireValue().equals(permission.status())
+                    || !permission.conversationId().isBlank())
         .toList();
   }
 
   private UiEvent.DirectPermission toDirectPermission(
       ZalavaToolApprovalRequests.Entry entry, Actor actor, Instant now) {
-    String status = approvalStatus(entry, now);
+    UiApprovalStatus status = approvalStatus(entry, now);
     String conversationId = publicConversationId(entry, actor);
     String runId = entry.attributes().getOrDefault("agentRunId", "");
     String actionLabel = boundary.redact(entry.toolName());
@@ -108,33 +109,33 @@ final class UiApprovalDecisions {
             ? "Modifies state (requires approval)"
             : "Read-only access (requires confirmation)";
     String expiresAt = entry.attributes().getOrDefault("permissionPolicyExpiresAt", "");
-    String outcomeMessage = outcomeMessage(status);
     return new UiEvent.DirectPermission(
         entry.requestId(),
         entry.providerId() + "/" + entry.toolName(),
         safeArguments(entry.arguments()),
         conversationId,
         runId,
-        status,
+        status.wireValue(),
         actionLabel,
         targetLabel,
         impactLabel,
         expiresAt,
-        outcomeMessage);
+        status.outcomeMessage());
   }
 
-  private static String approvalStatus(ZalavaToolApprovalRequests.Entry entry, Instant now) {
+  private static UiApprovalStatus approvalStatus(
+      ZalavaToolApprovalRequests.Entry entry, Instant now) {
     return switch (entry.decision()) {
-      case PENDING -> isExpired(entry, now) ? "expired" : "pending";
-      case DENIED -> "denied";
-      case REVOKED -> "revoked";
+      case PENDING -> isExpired(entry, now) ? UiApprovalStatus.EXPIRED : UiApprovalStatus.PENDING;
+      case DENIED -> UiApprovalStatus.DENIED;
+      case REVOKED -> UiApprovalStatus.REVOKED;
       case ALLOWED -> {
         String executionOutcome =
             entry.attributes().getOrDefault(ZalavaToolApprovalRequests.EXECUTION_OUTCOME, "");
         yield switch (executionOutcome) {
-          case "succeeded" -> "completed";
-          case "failed" -> "failed";
-          default -> "approved";
+          case "succeeded" -> UiApprovalStatus.COMPLETED;
+          case "failed" -> UiApprovalStatus.FAILED;
+          default -> UiApprovalStatus.APPROVED;
         };
       }
     };
@@ -161,16 +162,30 @@ final class UiApprovalDecisions {
     }
   }
 
-  private static String outcomeMessage(String status) {
-    return switch (status) {
-      case "completed" -> "Approved and completed.";
-      case "failed" -> "Approved, but execution failed. It was not retried.";
-      case "approved" -> "Approved.";
-      case "denied" -> "Permission denied; operation was not run.";
-      case "expired" -> "Approval request expired; operation was not run.";
-      case "revoked" -> "Approval was revoked.";
-      default -> "";
-    };
+  private enum UiApprovalStatus {
+    PENDING("pending", ""),
+    APPROVED("approved", "Approved."),
+    COMPLETED("completed", "Approved and completed."),
+    FAILED("failed", "Approved, but execution failed. It was not retried."),
+    DENIED("denied", "Permission denied; operation was not run."),
+    EXPIRED("expired", "Approval request expired; operation was not run."),
+    REVOKED("revoked", "Approval was revoked.");
+
+    private final String wireValue;
+    private final String outcomeMessage;
+
+    UiApprovalStatus(String wireValue, String outcomeMessage) {
+      this.wireValue = wireValue;
+      this.outcomeMessage = outcomeMessage;
+    }
+
+    String wireValue() {
+      return wireValue;
+    }
+
+    String outcomeMessage() {
+      return outcomeMessage;
+    }
   }
 
   synchronized String decideDirect(String loginName, UiCommand.DecideDirectApproval command) {
