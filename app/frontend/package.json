@@ -4,9 +4,11 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "node --test src/action-outcomes.test.js && vite build"
+    "build": "node --test src/*.test.js src/surfaces/*.test.js && vite build"
   },
   "dependencies": {
+    "@a2ui/react": "0.17.0",
+    "@a2ui/web_core": "0.17.0",
     "@assistant-ui/react": "^0.15.38",
     "react": "19.3.1",
     "react-dom": "19.3.1",

@@ -152,11 +152,11 @@ class BrowserChatAcceptanceTest {
             .click();
         page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Pending permission"))
             .waitFor();
-        PlaywrightAssertions.assertThat(
-                page.getByRole(
-                    AriaRole.TAB, new Page.GetByRoleOptions().setName("Tools").setExact(true)))
-            .hasAttribute("aria-selected", "true");
-        assertThat(page.locator(".approval-fields").innerText())
+        Locator approvalCard =
+            page.locator(
+                "[data-trusted-approval='true'][data-request-id='" + request.requestId() + "']");
+        PlaywrightAssertions.assertThat(approvalCard).isVisible();
+        assertThat(approvalCard.locator(".approval-fields").innerText())
             .contains("sample-web", "nginx:alpine", "[REDACTED]")
             .doesNotContain("must-stay-secret");
         page.screenshot(
@@ -165,11 +165,9 @@ class BrowserChatAcceptanceTest {
                 .setFullPage(true));
         page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Deny").setExact(true))
             .click();
-        page.getByText("Permission denied; operation was not run.").waitFor();
+        page.getByText("Permission denied; operation was not run.").first().waitFor();
         assertThat(approvalRequests.get(request.requestId()).decision())
             .isEqualTo(ZalavaToolApprovalRequests.Decision.DENIED);
-        page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Close details"))
-            .click();
         page.locator("#message").fill("unsent draft " + width);
         workspace.click();
         page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName("Run").setExact(true))
@@ -253,12 +251,15 @@ class BrowserChatAcceptanceTest {
             new Page.ScreenshotOptions()
                 .setPath(Path.of("build/browser-acceptance/chat-compact-" + width + ".png"))
                 .setFullPage(true));
-        page.locator(".answer-execution summary").last().click();
+        page.locator(".answer-details-toggle").last().click();
         page.screenshot(
             new Page.ScreenshotOptions()
                 .setPath(Path.of("build/browser-acceptance/chat-evidence-" + width + ".png"))
                 .setFullPage(true));
-        page.locator(".answer-execution summary").last().click();
+        page.getByRole(
+                AriaRole.BUTTON,
+                new Page.GetByRoleOptions().setName("Close details").setExact(true))
+            .click();
         page.locator("#message").fill("Line one\nLine two\nLine three\nLine four\nLine five");
         assertThat(page.locator("#message").boundingBox().height).isGreaterThan(70);
         page.locator("#message").focus();

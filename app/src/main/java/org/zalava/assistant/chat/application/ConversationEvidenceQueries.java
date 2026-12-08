@@ -27,6 +27,9 @@ import org.zalava.web.control.application.port.in.InvocationLogQueries;
 /** Composes bounded, owner-scoped conversation evidence and current approval outcomes. */
 public final class ConversationEvidenceQueries {
   private static final Logger LOG = LoggerFactory.getLogger(ConversationEvidenceQueries.class);
+  private static final String ERROR_TYPE_PENDING_APPROVAL = "pending_approval";
+  private static final Set<String> STANDING_ERROR_TYPES =
+      Set.of("provider_failure", "execution", "validation", "unsupported");
   private final ActorChatQueries conversations;
   private final AgentRunQueries runs;
   private final InvocationLogQueries tools;
@@ -75,7 +78,17 @@ public final class ConversationEvidenceQueries {
                         boundary.redact(run.promptPreview()),
                         boundary.redact(run.resultPreview()),
                         boundary.redact(run.errorPreview()),
-                        run.contextSourceMetrics()))
+                        run.contextSourceMetrics(),
+                        run.usage().inputCharacters(),
+                        run.usage().outputCharacters(),
+                        run.usage().totalCharacters(),
+                        run.usage().inputTokens(),
+                        run.usage().outputTokens(),
+                        run.usage().totalTokens(),
+                        run.usage().model() == null ? null : boundary.redact(run.usage().model()),
+                        run.usage().provider() == null
+                            ? null
+                            : boundary.redact(run.usage().provider())))
             .toList(),
         toolEvidence(actor, internalId));
   }
@@ -111,9 +124,11 @@ public final class ConversationEvidenceQueries {
               boundary.redact(tool.resultPreview()),
               boundary.redact(tool.inputPreview()),
               tool.runId(),
-              "pending_approval".equals(tool.errorType()) && approvalStatus.equals("pending"),
+              ERROR_TYPE_PENDING_APPROVAL.equals(tool.errorType())
+                  && ToolApprovalState.PENDING.wireValue().equals(approvalStatus),
               approvalStatus,
-              null));
+              null,
+              approvalId));
     }
     for (var supplement : supplements) {
       try {
@@ -153,9 +168,8 @@ public final class ConversationEvidenceQueries {
   private ExecutionKey standingKey(InvocationLogQueries.Entry tool) {
     if (!tool.confirmed()
         || tool.runId() == null
-        || (tool.errorType() != null
-            && !Set.of("provider_failure", "execution", "validation", "unsupported")
-                .contains(tool.errorType()))) return null;
+        || (tool.errorType() != null && !STANDING_ERROR_TYPES.contains(tool.errorType())))
+      return null;
     return tool.auditExecutionId() == null
         ? null
         : new ExecutionKey(tool.providerId(), tool.toolName(), tool.auditExecutionId());
@@ -164,7 +178,7 @@ public final class ConversationEvidenceQueries {
   private record ExecutionKey(String provider, String tool, String executionId) {}
 
   private String approvalId(InvocationLogQueries.Entry tool) {
-    if (!"pending_approval".equals(tool.errorType())) return null;
+    if (!ERROR_TYPE_PENDING_APPROVAL.equals(tool.errorType())) return null;
     try {
       var result = decoder.decode(tool.resultPreview());
       if (result.get("content") instanceof Map<?, ?> content
@@ -177,27 +191,52 @@ public final class ConversationEvidenceQueries {
 
   private String approvalState(
       InvocationLogQueries.Entry tool, Actor actor, String conversationId) {
-    if (!"pending_approval".equals(tool.errorType())) return "";
+    if (!ERROR_TYPE_PENDING_APPROVAL.equals(tool.errorType()))
+      return ToolApprovalState.NONE.wireValue();
     try {
       var result = decoder.decode(tool.resultPreview());
-      if (!(result.get("content") instanceof Map<?, ?> content)) return "unknown";
-      if (!(content.get("approvalRequestId") instanceof String requestId)) return "unknown";
+      if (!(result.get("content") instanceof Map<?, ?> content))
+        return ToolApprovalState.UNKNOWN.wireValue();
+      if (!(content.get("approvalRequestId") instanceof String requestId))
+        return ToolApprovalState.UNKNOWN.wireValue();
       var entry = approvals.get(requestId);
       if (!actor.accountId().toString().equals(entry.actorId())
-          || !conversationId.equals(entry.attributes().get("conversationId"))) return "unknown";
+          || !conversationId.equals(entry.attributes().get("conversationId")))
+        return ToolApprovalState.UNKNOWN.wireValue();
       return approvalStatus(entry);
     } catch (RuntimeException unavailable) {
-      return "unknown";
+      return ToolApprovalState.UNKNOWN.wireValue();
     }
   }
 
   private static String approvalStatus(ZalavaToolApprovalRequests.Entry entry) {
     return switch (entry.decision()) {
-      case PENDING -> "pending";
-      case DENIED, REVOKED -> "denied";
+      case PENDING -> ToolApprovalState.PENDING.wireValue();
+      case DENIED, REVOKED -> ToolApprovalState.DENIED.wireValue();
       case ALLOWED ->
-          entry.attributes().getOrDefault(ZalavaToolApprovalRequests.EXECUTION_OUTCOME, "unknown");
+          entry
+              .attributes()
+              .getOrDefault(
+                  ZalavaToolApprovalRequests.EXECUTION_OUTCOME,
+                  ToolApprovalState.UNKNOWN.wireValue());
     };
+  }
+
+  private enum ToolApprovalState {
+    NONE(""),
+    PENDING("pending"),
+    DENIED("denied"),
+    UNKNOWN("unknown");
+
+    private final String wireValue;
+
+    ToolApprovalState(String wireValue) {
+      this.wireValue = wireValue;
+    }
+
+    String wireValue() {
+      return wireValue;
+    }
   }
 
   public static final class EvidenceNotFound extends RuntimeException {}
@@ -216,7 +255,51 @@ public final class ConversationEvidenceQueries {
       String prompt,
       String result,
       String error,
-      List<AgentRun.ContextSourceMetric> contextSources) {}
+      List<AgentRun.ContextSourceMetric> contextSources,
+      Integer inputCharacters,
+      Integer outputCharacters,
+      Integer totalCharacters,
+      Integer inputTokens,
+      Integer outputTokens,
+      Integer totalTokens,
+      String model,
+      String provider) {
+    public Run(
+        String id,
+        String at,
+        String completedAt,
+        String status,
+        long durationMillis,
+        int selectedToolCount,
+        int contextCharactersUsed,
+        int contextCharacterBudget,
+        String prompt,
+        String result,
+        String error,
+        List<AgentRun.ContextSourceMetric> contextSources) {
+      this(
+          id,
+          at,
+          completedAt,
+          status,
+          durationMillis,
+          selectedToolCount,
+          contextCharactersUsed,
+          contextCharacterBudget,
+          prompt,
+          result,
+          error,
+          contextSources,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null);
+    }
+  }
 
   public record Tool(
       String at,
@@ -230,7 +313,37 @@ public final class ConversationEvidenceQueries {
       String runId,
       boolean pendingApproval,
       String approvalStatus,
-      String actionOutcome) {
+      String actionOutcome,
+      String approvalRequestId) {
+    public Tool(
+        String at,
+        String provider,
+        String name,
+        boolean success,
+        Long durationMillis,
+        String error,
+        String result,
+        String input,
+        String runId,
+        boolean pendingApproval,
+        String approvalStatus,
+        String actionOutcome) {
+      this(
+          at,
+          provider,
+          name,
+          success,
+          durationMillis,
+          error,
+          result,
+          input,
+          runId,
+          pendingApproval,
+          approvalStatus,
+          actionOutcome,
+          null);
+    }
+
     private Tool withActionOutcome(String outcome) {
       return new Tool(
           at,
@@ -244,7 +357,8 @@ public final class ConversationEvidenceQueries {
           runId,
           pendingApproval,
           approvalStatus,
-          outcome);
+          outcome,
+          approvalRequestId);
     }
   }
 }

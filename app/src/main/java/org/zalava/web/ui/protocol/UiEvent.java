@@ -112,7 +112,22 @@ public sealed interface UiEvent
     }
   }
 
-  record DirectPermission(String requestId, String summary, String arguments) {}
+  record DirectPermission(
+      String requestId,
+      String summary,
+      String arguments,
+      String conversationId,
+      String runId,
+      String status,
+      String actionLabel,
+      String targetLabel,
+      String impactLabel,
+      String expiresAt,
+      String outcomeMessage) {
+    public DirectPermission(String requestId, String summary, String arguments) {
+      this(requestId, summary, arguments, "", "", "pending", "", "", "", "", "");
+    }
+  }
 
   record ArtifactAvailable(String protocolVersion, String artifactId, String name)
       implements UiEvent {}

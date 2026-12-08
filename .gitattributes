@@ -1,3 +1,4 @@
 /gradlew text eol=lf
 *.bat text eol=crlf
 *.jar binary
+app/src/main/resources/static/zalava-chat/assets/** -whitespace

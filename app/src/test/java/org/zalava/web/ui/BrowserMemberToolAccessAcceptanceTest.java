@@ -143,14 +143,21 @@ class BrowserMemberToolAccessAcceptanceTest {
         assertThat(clockPage.locator(".messages")).containsText("Clock result verified");
         var answer = clockPage.locator(".message.assistant").last();
         assertThat(answer.locator(".answer-timing")).hasText("2 min 3 s 45 ms");
-        assertThat(answer.locator(".answer-execution")).not().hasAttribute("open", "");
-        answer.locator(".answer-execution > summary").click();
-        var toolCall = answer.locator(".answer-tool");
+        assertThat(clockPage.locator("#chat-inspector")).not().isVisible();
+        answer.locator(".answer-details-toggle").click();
+        var inspector = clockPage.locator("#chat-inspector");
+        assertThat(inspector).isVisible();
+        var toolCall = inspector.locator(".answer-tool");
         assertThat(toolCall).hasCount(1);
         assertThat(toolCall.locator("summary")).containsText("12 s 285 ms");
         toolCall.locator("summary").click();
         assertThat(toolCall).containsText("UTC");
         assertThat(toolCall).containsText("2026-10-26T12:00:00Z");
+        clockPage
+            .getByRole(
+                AriaRole.BUTTON,
+                new Page.GetByRoleOptions().setName("Close details").setExact(true))
+            .click();
         String firstRun = answer.locator("[data-run-id]").getAttribute("data-run-id");
         clockPage.locator("#message").fill("Use current time in UTC");
         clockPage
@@ -173,16 +180,12 @@ class BrowserMemberToolAccessAcceptanceTest {
             .hasAttribute("data-run-id", firstRun);
         assertThat(clockPage.locator(".message.assistant").last().locator("[data-run-id]"))
             .hasAttribute("data-run-id", secondRun);
-        clockPage
-            .locator(".message.assistant")
-            .last()
-            .locator(".answer-execution > summary")
-            .click();
-        clockPage.locator(".message.assistant").last().locator(".answer-tool > summary").click();
+        clockPage.locator(".message.assistant").last().locator(".answer-details-toggle").click();
+        clockPage.locator("#chat-inspector .answer-tool > summary").click();
         for (int width : new int[] {1440, 768, 390}) {
           clockPage.setViewportSize(width, 900);
           settleLayout(clockPage);
-          assertThat(clockPage.locator("#chat-inspector")).not().isVisible();
+          assertThat(clockPage.locator("#chat-inspector")).isVisible();
           assertThat(
                   (Boolean) clockPage.evaluate("document.documentElement.scrollWidth<=innerWidth"))
               .isTrue();
@@ -192,6 +195,12 @@ class BrowserMemberToolAccessAcceptanceTest {
                       Path.of(
                           "build/browser-acceptance/module-access/chat-tools-" + width + ".png")));
         }
+        clockPage.setViewportSize(1440, 900);
+        clockPage
+            .getByRole(
+                AriaRole.BUTTON,
+                new Page.GetByRoleOptions().setName("Close details").setExact(true))
+            .click();
         clockPage.locator("#message").fill("Trigger a scripted provider failure");
         clockPage
             .getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
@@ -199,8 +208,8 @@ class BrowserMemberToolAccessAcceptanceTest {
         var failedAnswer = clockPage.locator(".message.failure").last();
         assertThat(failedAnswer).containsText("could not complete");
         assertThat(failedAnswer.locator(".answer-timing")).not().containsText("unavailable");
-        failedAnswer.locator(".answer-execution > summary").click();
-        assertThat(failedAnswer).containsText("Failed");
+        failedAnswer.locator(".answer-details-toggle").click();
+        assertThat(clockPage.locator("#chat-inspector")).containsText("Failed");
         assertThat(browserErrors).isEmpty();
       }
       row.locator("select[name=decision]").selectOption("DENY");

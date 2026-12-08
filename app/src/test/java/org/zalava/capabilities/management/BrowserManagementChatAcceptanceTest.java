@@ -161,7 +161,8 @@ class BrowserManagementChatAcceptanceTest {
           .isVisible();
       page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Deny").setExact(true))
           .click();
-      PlaywrightAssertions.assertThat(page.getByText("Permission denied; operation was not run."))
+      PlaywrightAssertions.assertThat(
+              page.getByText("Permission denied; operation was not run.").first())
           .isVisible();
 
       sendMessage(page, "suggest fixture permissions");
