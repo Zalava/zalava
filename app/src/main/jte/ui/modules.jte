@@ -58,15 +58,18 @@
 </div>@endif
 @if(model.moduleRestartRequired() || !model.restart().phase().equals("IDLE"))
 <div class="module-restart-notice mt-4" data-zalava-restart-status="${model.restart().phase()}" role="status">
-@if(model.moduleRestartRequired())<p>Restart Zalava to apply module changes.</p>@endif
+<div class="module-restart-copy">
+@if(model.moduleRestartRequired())<p class="has-text-weight-semibold">Restart Zalava to apply module changes.</p>@endif
 @if(!model.restart().phase().equals("IDLE"))<p class="has-text-grey is-size-7">${model.restart().message()}</p>@endif
 @if(model.moduleRestartRequired() || model.restart().requested() || model.restart().phase().equals("FAILED"))
 <p class="has-text-grey is-size-7">Restarting briefly disconnects everyone. Sign in again when Zalava is ready.</p>
-@if(model.restart().available())
-<form method="post" action="/modules/restart" class="mt-2"><input type="hidden" name="${csrf.getParameterName()}" value="${csrf.getToken()}"><button class="button is-warning is-light is-small" type="submit" data-action="restart-zalava" disabled="${model.restart().requested()}">Restart Zalava</button></form>
-@else
+@if(!model.restart().available())
 <p class="has-text-grey is-size-7">Use your local service manager to restart Zalava.</p>
 @endif
+@endif
+</div>
+@if((model.moduleRestartRequired() || model.restart().requested() || model.restart().phase().equals("FAILED")) && model.restart().available())
+<form method="post" action="/modules/restart" class="module-restart-action"><input type="hidden" name="${csrf.getParameterName()}" value="${csrf.getToken()}"><button class="button is-warning is-light is-small" type="submit" data-action="restart-zalava" disabled="${model.restart().requested()}">Restart Zalava</button></form>
 @endif
 </div>
 @endif
@@ -85,11 +88,11 @@
                 </div>
             </div>
 
-            <form method="post" action="/modules/catalog/refresh" class="mb-4">
+            <form method="post" action="/modules/catalog/refresh" class="module-catalog-bar mb-3">
                 <input type="hidden" name="${csrf.getParameterName()}" value="${csrf.getToken()}">
-                <button class="button is-light" type="submit" data-action="refresh-catalog">Check catalog</button>
+                <button class="button is-light is-small" type="submit" data-action="refresh-catalog">Check catalog</button>
                 @if(model.catalogRefreshedAt() != null)
-                    <p class="has-text-grey is-size-7 mt-2" data-catalog-refreshed-at>Last checked <time datetime="${model.catalogRefreshedAt()}" data-local-time>${model.catalogRefreshedAt()}</time></p>
+                    <p class="has-text-grey is-size-7" data-catalog-refreshed-at>Last checked <time datetime="${model.catalogRefreshedAt()}" data-local-time>${model.catalogRefreshedAt()}</time></p>
                 @endif
             </form>
 
@@ -184,26 +187,26 @@
         </section>
         <details class="box module-list mt-5" data-module-developer-options>
             <summary class="has-text-weight-semibold">Developer options</summary>
-            <p class="has-text-grey mt-3 mb-4">Install a custom module artifact or an accepted local development build.</p>
-<section class="box module-list mb-5" aria-labelledby="uploaded-module-installation-heading">
+            <p class="has-text-grey is-size-7 mt-2 mb-3">Install a custom module artifact or an accepted local development build.</p>
+<section class="module-dev-panel mb-4" aria-labelledby="uploaded-module-installation-heading">
     <h2 id="uploaded-module-installation-heading" class="title is-5 mb-1">Upload a module JAR</h2>
-    <p class="has-text-grey is-size-7 mb-4">Zalava reads the module metadata and checksum from the JAR, then asks for installation approval. Uploading never starts the module.</p>
-    <form method="post" action="/modules/upload-installations" enctype="multipart/form-data" class="columns is-multiline">
+    <p class="has-text-grey is-size-7 mb-3">Zalava reads the module metadata and checksum from the JAR, then asks for installation approval. Uploading never starts the module.</p>
+    <form method="post" action="/modules/upload-installations" enctype="multipart/form-data" class="module-dev-upload">
       <input type="hidden" name="${csrf.getParameterName()}" value="${csrf.getToken()}">
-      <div class="column is-9"><label class="label is-small" for="module-jar">Module JAR</label><input class="input" id="module-jar" name="moduleJar" type="file" accept=".jar,application/java-archive" required></div>
-      <div class="column is-3 is-flex is-align-items-flex-end"><button class="button is-link is-fullwidth" type="submit" data-action="upload-module">Upload for approval</button></div>
+      <div class="field"><label class="label is-small" for="module-jar">Module JAR</label><input class="input" id="module-jar" name="moduleJar" type="file" accept=".jar,application/java-archive" required></div>
+      <div class="module-dev-submit"><button class="button is-link" type="submit" data-action="upload-module">Upload for approval</button></div>
     </form>
   </section>
-<section class="box module-list mb-5" aria-labelledby="local-module-installation-heading">
+<section class="module-dev-panel" aria-labelledby="local-module-installation-heading">
     <h2 id="local-module-installation-heading" class="title is-5 mb-1">Install a local build</h2>
-    <p class="has-text-grey is-size-7 mb-4">Prepare an approval request from an accepted local development candidate. The project must be under Zalava's mounted module workspace and already built.</p>
-    <form method="post" action="/modules/local-project-installations" class="columns is-multiline">
+    <p class="has-text-grey is-size-7 mb-3">Prepare an approval request from an accepted local development candidate. The project must be under Zalava's mounted module workspace and already built.</p>
+    <form method="post" action="/modules/local-project-installations" class="module-dev-local">
       <input type="hidden" name="${csrf.getParameterName()}" value="${csrf.getToken()}">
-      <div class="column is-5"><label class="label is-small" for="local-project-directory">Mounted project directory</label><input class="input" id="local-project-directory" name="projectDirectory" required maxlength="2000" placeholder="/var/lib/zalava/modules/example"></div>
-      <div class="column is-2"><label class="label is-small" for="local-module-id">Module id</label><input class="input" id="local-module-id" name="moduleId" required maxlength="160" placeholder="zalava-module-example"></div>
-      <div class="column is-2"><label class="label is-small" for="local-module-version">Version</label><input class="input" id="local-module-version" name="version" required maxlength="160" placeholder="1.0.0"></div>
-      <div class="column is-2"><label class="label is-small" for="local-development-request">Accepted development request</label><input class="input" id="local-development-request" name="developmentRequestId" required maxlength="128"></div>
-      <div class="column is-1 is-flex is-align-items-flex-end"><button class="button is-link is-fullwidth" type="submit" data-action="prepare-local-module">Prepare</button></div>
+      <div class="field module-dev-wide"><label class="label is-small" for="local-project-directory">Mounted project directory</label><input class="input" id="local-project-directory" name="projectDirectory" required maxlength="2000" placeholder="/var/lib/zalava/modules/example"></div>
+      <div class="field"><label class="label is-small" for="local-module-id">Module id</label><input class="input" id="local-module-id" name="moduleId" required maxlength="160" placeholder="zalava-module-example"></div>
+      <div class="field"><label class="label is-small" for="local-module-version">Version</label><input class="input" id="local-module-version" name="version" required maxlength="160" placeholder="1.0.0"></div>
+      <div class="field"><label class="label is-small" for="local-development-request">Accepted development request</label><input class="input" id="local-development-request" name="developmentRequestId" required maxlength="128"></div>
+      <div class="module-dev-submit"><button class="button is-link" type="submit" data-action="prepare-local-module">Prepare</button></div>
     </form>
   </section>
         </details>

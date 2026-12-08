@@ -10,7 +10,7 @@
     <div class="container">
         <div class="navbar-brand">
             <a class="navbar-item zalava-brand" href="/chat" aria-label="Zalava Chat">
-                <span class="zalava-brand-mark">Z</span>
+                <span class="zalava-brand-mark" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3.5h9l-9 9h9"/></svg></span>
                 <span class="zalava-brand-name">Zalava</span>
             </a>
             <button class="zalava-nav-collapse" type="button" data-nav-collapse aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">

@@ -29,12 +29,12 @@
 @template.ui.navigation(items = navigation.items(), activePage = "modules", csrfName = navigation.csrfParameter(), csrfValue = navigation.csrfToken(), accountName = navigation.accountName())
 <main class="section">
     <div class="container" data-module-detail="${model.moduleId()}">
-        <a class="is-size-7" href="/modules">← Modules</a>
-        <header class="mt-3 mb-5">
+        <a class="detail-back-link is-size-7" href="/modules">← Modules</a>
+        <header class="mt-2 mb-4">
             <p class="has-text-primary has-text-weight-bold is-uppercase is-size-7 mb-1">Module</p>
-            <h1 class="title is-3 mb-2">${model.displayName()}</h1>
-            <p class="has-text-grey">${model.moduleId()}</p>
-            <p class="mt-3">
+            <h1 class="title is-3 mb-1">${model.displayName()}</h1>
+            <p class="has-text-grey is-size-7 module-detail-id">${model.moduleId()}</p>
+            <div class="tag-row mt-2">
                 <span class="tag ${model.statusClass()}" data-module-status>${model.statusLabel()}</span>
                 <span class="tag is-light" data-runtime-state="${model.lifecycleState()}">${model.lifecycleState().equals("AVAILABLE") ? "Available in catalog" : model.lifecycleState().replace('_', ' ')}</span>
                 @if(model.version() != null)
@@ -43,7 +43,7 @@
                 @if(model.enabledExternal())
                     <span class="tag is-info is-light">Enabled external</span>
                 @endif
-            </p>
+            </div>
         </header>
         @if(model.moduleMessage() != null)
             <div class="notification is-success" role="status">${model.moduleMessage()}</div>
@@ -104,7 +104,7 @@
             @if("SETUP_REQUIRED".equals(model.lifecycleState()))
                 <p class="notification is-warning" role="status">${model.configurationIssue().isBlank() ? "Review the settings required by this module version." : model.configurationIssue()} Save the configuration before starting the module.</p>
             @endif
-            <form method="post" action="/modules/${model.moduleId()}/configuration" class="mt-5" id="configuration">
+            <form method="post" action="/modules/${model.moduleId()}/configuration" class="module-config-form mt-4" id="configuration">
                 <input type="hidden" name="${csrf.getParameterName()}" value="${csrf.getToken()}">
                 @for(var section : ModuleConfigurationForm.sections(model.configurationFields()))
                     <fieldset class="mb-5">

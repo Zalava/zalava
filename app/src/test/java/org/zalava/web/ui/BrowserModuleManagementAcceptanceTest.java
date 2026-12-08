@@ -171,7 +171,7 @@ class BrowserModuleManagementAcceptanceTest {
                 .screenshot(new Locator.ScreenshotOptions().setPath(baseline));
         var expected =
             Map.of(
-                390, "c423116cbb91e7de0bff63ee55276b5f1c90b3f2d120510ff1743e5ed617435c",
+                390, "283877ba3ca11d5b0d32b6aedb9b7827a205fac71057c0409b5dd5059bfeb86b",
                 768, "7973ca19281eeae791a49340f304845246df783f57fbf4b534e10f2cfd779e4c",
                 1440, "dfdc8781cd8f88387ca9d7866155e79d31924aecf1147aaea34632876bdee235");
         if (System.getenv("ZALAVA_CI_PLAYWRIGHT_VERSION") != null) {

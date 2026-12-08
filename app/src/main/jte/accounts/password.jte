@@ -12,7 +12,7 @@
 <body class="${required ? "zalava-auth" : ""}">
 @if(!required)@template.ui.navigation(items = navigation.items(), activePage = "account", csrfName = navigation.csrfParameter(), csrfValue = navigation.csrfToken(), accountName = navigation.accountName())@endif
 <main class="auth-layout">
-<section class="auth-introduction"><span class="auth-brand"><span class="zalava-brand-mark">Z</span>Zalava</span>
+<section class="auth-introduction"><span class="auth-brand"><span class="zalava-brand-mark" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3.5h9l-9 9h9"/></svg></span>Zalava</span>
 <p class="auth-eyebrow">Your workspace account</p><h1>Make your account yours.</h1><p>${required ? "Choose a new password before continuing to your workspace." : "Manage the password for your workspace account."}</p></section>
 <section class="auth-card" aria-labelledby="password-heading"><h2 id="password-heading">Change password</h2><p>${required ? "Your current password is temporary or has been reset. Choose at least 12 characters." : "Choose a unique password with at least 12 characters."}</p><p class="auth-help">Account: ${loginName}</p>
 @if(error != null)<p class="auth-alert" role="alert">${error}. Check your current password and use at least 12 characters for the new password.</p>@endif

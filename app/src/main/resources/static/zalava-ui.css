@@ -148,13 +148,13 @@ body {
 }
 
 .job-link {
-    color: var(--zalava-primary);
+    color: var(--zalava-color-primary-text);
     text-decoration: underline;
     text-underline-offset: .15em;
 }
 
 .job-link:hover {
-    color: var(--bulma-primary);
+    color: var(--zalava-color-primary-strong);
 }
 
 .job-detail-heading {
@@ -1323,15 +1323,22 @@ pre {
   }
 }
 
-.section > .container {
-  max-width: 68rem;
+.section > .container:not(.is-max-tablet):not(.is-max-desktop):not(.is-max-widescreen) {
+  max-width: 74rem;
+  width: 100%;
 }
 
-.section > .container > header {
+.section > .container > header,
+.accounts-layout > header {
   margin-bottom: 0.875rem !important;
 }
 
-.section > .container > header .title {
+.accounts-layout > header > p:first-child:is(.is-uppercase, .has-text-primary) {
+  display: none;
+}
+
+.section > .container > header .title,
+.accounts-layout > header .title {
   font-size: var(--zalava-text-xl);
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -1339,9 +1346,16 @@ pre {
 }
 
 .section > .container > header .subtitle,
-.section > .container > header > p {
+.section > .container > header > p,
+.accounts-layout > header > p {
   font-size: var(--zalava-text-sm);
   margin-top: 0;
+}
+
+.accounts-layout > section > .title.is-4 {
+  font-size: var(--zalava-text-lg);
+  font-weight: 650;
+  margin-bottom: 0.65rem;
 }
 
 .section .box {
@@ -1385,7 +1399,7 @@ pre {
   flex-wrap: wrap;
 }
 
-.activity-entry:hover {
+a.activity-entry:hover {
   background: var(--zalava-color-surface-subtle);
 }
 
@@ -1413,8 +1427,41 @@ pre {
 }
 
 .auth-recovery {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--zalava-ctrl-h);
+  padding: 0.45rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: var(--zalava-radius-sm);
   background: var(--zalava-color-primary);
   color: var(--zalava-color-on-primary);
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color var(--zalava-motion-fast), border-color var(--zalava-motion-fast), color var(--zalava-motion-fast);
+}
+
+.auth-recovery:hover {
+  background: var(--zalava-color-primary-strong);
+  color: var(--zalava-color-on-primary);
+}
+
+.auth-recovery.auth-secondary {
+  background: var(--zalava-color-primary-soft);
+  border-color: color-mix(in srgb, var(--zalava-color-primary) 24%, transparent);
+  color: var(--zalava-color-primary-text);
+}
+
+.auth-recovery.auth-secondary:hover {
+  background: color-mix(in srgb, var(--zalava-color-primary) 16%, var(--zalava-color-primary-soft));
+  border-color: var(--zalava-color-primary);
+  color: var(--zalava-color-primary-text);
+}
+
+.auth-card .zalava-account-identity {
+  padding-inline: 0;
 }
 
 [data-module-developer-options] summary {
@@ -1529,6 +1576,17 @@ pre {
   color: var(--zalava-color-danger);
 }
 
+details::details-content {
+  box-sizing: border-box;
+}
+
+.input,
+.textarea,
+.select,
+.select select {
+  box-sizing: border-box;
+}
+
 .input,
 .textarea,
 .select select {
@@ -1539,6 +1597,30 @@ pre {
   background-color: var(--zalava-color-surface);
   color: var(--zalava-color-text);
   box-shadow: none;
+}
+
+.input[type="file"] {
+  height: auto;
+  min-height: var(--zalava-ctrl-h);
+  padding: 0.3rem 0.5rem;
+}
+
+.input[type="file"]::file-selector-button {
+  margin-inline-end: 0.65rem;
+  padding: 0.25rem 0.65rem;
+  border: 1px solid var(--zalava-color-border-control);
+  border-radius: calc(var(--zalava-radius-sm) - 2px);
+  background-color: var(--zalava-color-surface-subtle);
+  color: var(--zalava-color-text);
+  font: inherit;
+  font-size: var(--zalava-text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.input[type="file"]::file-selector-button:hover {
+  background-color: var(--zalava-color-primary-soft);
+  border-color: var(--zalava-color-primary);
 }
 
 .input,
@@ -1737,6 +1819,7 @@ pre {
 
 .auth-card button.auth-secondary {
   background: var(--zalava-color-primary-soft);
+  border: 1px solid color-mix(in srgb, var(--zalava-color-primary) 24%, transparent);
   color: var(--zalava-color-primary-text);
 }
 
@@ -2078,23 +2161,9 @@ pre {
   }
 }
 
-@media screen and (min-width: 641px) and (max-width: 1024px) {
-  [aria-label="Workspace summary"].columns {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.75rem;
-    margin-inline: 0;
-  }
-
-  [aria-label="Workspace summary"].columns > .column {
-    padding: 0;
-  }
-}
-
 @media screen and (min-width: 1025px) {
   body {
     padding-left: var(--zalava-sidebar-w);
-    transition: padding-left var(--zalava-motion-fast);
   }
 
   .zalava-navbar {
@@ -2102,7 +2171,6 @@ pre {
     background-color: var(--zalava-color-sidebar);
     border-right: 1px solid var(--zalava-color-border);
     border-bottom: 0;
-    transition: width var(--zalava-motion-fast);
   }
 
   .zalava-navbar .container {
@@ -2232,4 +2300,560 @@ pre {
   outline: 2px solid var(--zalava-color-primary-text);
   outline-offset: 2px;
   box-shadow: var(--zalava-focus-ring);
+}
+
+/* ==========================================================================
+ * UI-REFRESH-03 — High-traffic server-rendered screen layouts:
+ * Dashboard KPI strip & work grid, Modules/Detail, Tasks, Settings,
+ * Accounts/Permissions, and harmonized Warm Calm Auth.
+ * ========================================================================== */
+
+/* Shared calm empty states & subtle helper utilities */
+.zalava-empty-inline {
+  padding: 0.85rem 1rem;
+  border-radius: var(--zalava-radius-sm);
+  background: var(--zalava-color-surface-subtle);
+  border: 1px dashed var(--zalava-color-border-strong);
+}
+
+.zalava-empty-inline p:last-child {
+  margin-bottom: 0;
+}
+
+.detail-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: 600;
+  color: var(--zalava-color-primary-text);
+  text-decoration: none;
+}
+
+.detail-back-link:hover {
+  text-decoration: underline;
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+/* Dashboard compact horizontal KPI strip & 2-column work grid */
+.dashboard-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.dashboard-metrics .dashboard-metric {
+  margin-bottom: 0;
+  padding: 0.8rem 1rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background-color: var(--zalava-color-surface);
+}
+
+.dashboard-metric[data-attention="true"] {
+  border-left: 3px solid var(--zalava-color-warning);
+}
+
+.dashboard-metric-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.dashboard-metric-head .heading {
+  margin-bottom: 0;
+}
+
+.dashboard-metric-head .title {
+  margin-bottom: 0;
+  font-size: 1.5rem;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-metric-note {
+  margin: 0.3rem 0 0;
+  line-height: 1.35;
+}
+
+.dashboard-approvals {
+  border-left: 3px solid var(--zalava-color-warning);
+}
+
+.dashboard-work-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+}
+
+.dashboard-work-grid > .box {
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboard-work-grid .zalava-empty-inline {
+  flex: 1;
+}
+
+@media screen and (min-width: 1025px) {
+  .dashboard-work-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+}
+
+@media screen and (max-width: 640px) {
+  .dashboard-metrics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.6rem;
+  }
+}
+
+.activity-entry {
+  margin-inline: -0.45rem;
+  padding: 0.55rem 0.45rem;
+  border-radius: var(--zalava-radius-sm);
+  gap: 0.75rem;
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--zalava-motion-fast);
+}
+
+@media screen and (max-width: 1024px) {
+  .activity-entry > .tag {
+    align-self: flex-start;
+  }
+}
+
+a.activity-entry:hover {
+  color: inherit;
+  background: var(--zalava-color-surface-subtle);
+}
+
+a.activity-entry:hover h3 {
+  color: var(--zalava-color-primary-text);
+}
+
+/* Modules & Module detail */
+.module-restart-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  padding: 0.75rem 0.95rem;
+  border-radius: var(--zalava-radius-sm);
+  background: var(--zalava-color-warning-soft);
+  border: 1px solid color-mix(in srgb, var(--zalava-color-warning) 30%, transparent);
+  border-left: 3px solid var(--zalava-color-warning);
+  color: var(--zalava-color-text);
+}
+
+.module-restart-copy {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.module-restart-copy p {
+  margin-bottom: 0.15rem;
+}
+
+.module-restart-copy p:last-child {
+  margin-bottom: 0;
+}
+
+.module-restart-action {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.module-restart-action .button {
+  background-color: var(--zalava-color-surface);
+  border-color: var(--zalava-color-warning);
+  color: var(--zalava-color-warning);
+}
+
+.module-restart-action .button:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--zalava-color-warning) 14%, var(--zalava-color-surface));
+  border-color: var(--zalava-color-warning);
+  color: var(--zalava-color-warning);
+}
+
+.module-catalog-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.85rem;
+}
+
+.module-catalog-bar p {
+  margin: 0;
+}
+
+.module-dev-panel {
+  padding: 0.9rem 1rem;
+  border-radius: var(--zalava-radius-sm);
+  background: var(--zalava-color-surface-subtle);
+  border: 1px solid var(--zalava-color-border);
+}
+
+.module-dev-upload {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.module-dev-local {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.module-dev-upload .field,
+.module-dev-local .field {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.module-dev-upload .input,
+.module-dev-local .input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.module-dev-wide {
+  grid-column: 1 / -1;
+}
+
+.module-dev-submit {
+  display: flex;
+  align-items: flex-end;
+}
+
+@media screen and (max-width: 768px) {
+  .module-dev-upload,
+  .module-dev-local {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .module-dev-submit .button {
+    width: 100%;
+  }
+}
+
+.module-detail-id {
+  font-family: var(--zalava-font-mono);
+}
+
+.module-config-form {
+  max-width: 44rem;
+}
+
+[data-declared-permissions] {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.module-provider,
+.module-managed-service {
+  padding: 0.85rem 1rem;
+  border-radius: var(--zalava-radius-sm);
+  background: var(--zalava-color-surface-subtle);
+  border: 1px solid var(--zalava-color-border);
+}
+
+/* Tasks & Job detail */
+.jobs-groups {
+  gap: 0.875rem;
+}
+
+.job-meta-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.job-evidence {
+  gap: 0.875rem;
+  margin-top: 1rem;
+}
+
+.job-evidence .job-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+@media screen and (min-width: 769px) {
+  .job-evidence .job-entry {
+    align-items: center;
+  }
+}
+
+@media screen and (max-width: 768px) {
+  .job-evidence .job-entry > .button {
+    align-self: flex-start;
+  }
+}
+
+.breadcrumb a {
+  color: var(--zalava-color-primary-text);
+  font-size: var(--zalava-text-sm);
+}
+
+.breadcrumb li.is-active a {
+  color: var(--zalava-color-text-muted);
+}
+
+.breadcrumb li + li::before {
+  color: var(--zalava-color-text-muted);
+}
+
+.tabs.is-boxed.job-detail-tabs ul {
+  border-bottom-color: var(--zalava-color-border);
+}
+
+.tabs.is-boxed.job-detail-tabs a {
+  color: var(--zalava-color-text-muted);
+  font-size: var(--zalava-text-sm);
+  font-weight: 500;
+  border-radius: var(--zalava-radius-sm) var(--zalava-radius-sm) 0 0;
+  border-bottom-color: var(--zalava-color-border);
+}
+
+.tabs.is-boxed.job-detail-tabs a:hover {
+  background-color: var(--zalava-color-surface-subtle);
+  border-bottom-color: var(--zalava-color-border);
+  color: var(--zalava-color-text);
+}
+
+.tabs.is-boxed.job-detail-tabs li.is-active a {
+  background-color: var(--zalava-color-surface);
+  border-color: var(--zalava-color-border);
+  border-bottom-color: transparent;
+  color: var(--zalava-color-primary-text);
+  font-weight: 650;
+}
+
+.notification.is-info,
+.notification.is-info.is-light {
+  background-color: var(--zalava-color-primary-soft);
+  color: var(--zalava-color-text);
+  border-color: color-mix(in srgb, var(--zalava-color-primary) 28%, transparent);
+}
+
+.button.is-success {
+  background-color: var(--zalava-color-success);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.button.is-success:hover:not(:disabled) {
+  filter: brightness(0.95);
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .button.is-success,
+:root[data-theme="dark"] .button.is-success:hover:not(:disabled) {
+  color: #052e16;
+}
+
+/* Settings, Accounts & Permissions */
+.provider-selection,
+.settings-provider-form {
+  max-width: 40rem;
+}
+
+@media screen and (max-width: 768px) {
+  .settings-sections .settings-subsection {
+    padding-inline-start: 0.75rem;
+  }
+}
+
+.settings-card details summary {
+  cursor: pointer;
+  font-size: var(--zalava-text-sm);
+  font-weight: 600;
+  color: var(--zalava-color-primary-text);
+}
+
+.accounts-layout {
+  gap: 1rem;
+}
+
+.accounts-page-header {
+  max-width: 48rem;
+}
+
+.account-create-form {
+  gap: 0.75rem 1rem;
+}
+
+.account-create-submit {
+  grid-column: 1 / -1;
+}
+
+.account-actions {
+  margin: 0.75rem 0;
+}
+
+.account-password-reset summary {
+  font-size: var(--zalava-text-sm);
+  font-weight: 600;
+  color: var(--zalava-color-primary-text);
+}
+
+.permission-subject-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+}
+
+.permission-subject-bar .field {
+  flex: 1 1 16rem;
+  max-width: 24rem;
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.permission-module {
+  margin: 0 0 1rem;
+  background: var(--zalava-color-surface);
+  border: 1px solid var(--zalava-color-border);
+  border-radius: var(--zalava-radius-md);
+  padding: var(--zalava-card-pad);
+  box-shadow: var(--zalava-shadow-sm);
+}
+
+.permission-column-headings {
+  font-size: var(--zalava-text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--zalava-color-text-muted);
+  padding: 0.35rem 0 0.5rem;
+}
+
+[data-permission-filter-container] {
+  max-width: 34rem;
+}
+
+@media screen and (min-width: 901px) {
+  .permission-matrix-row .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+.permission-save {
+  position: sticky;
+  bottom: 0.5rem;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  border: 1px solid var(--zalava-color-border);
+  border-radius: var(--zalava-radius-md);
+  box-shadow: var(--zalava-shadow-md);
+}
+
+/* Harmonized Warm Calm Auth / Sign-in */
+.zalava-auth {
+  background:
+    radial-gradient(circle at top right, color-mix(in srgb, var(--zalava-color-primary) 9%, transparent), transparent 34rem),
+    var(--zalava-color-canvas);
+}
+
+.auth-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 24.5rem);
+  gap: clamp(1.5rem, 5vw, 5rem);
+  max-width: 64rem;
+}
+
+.auth-brand {
+  font-size: 1.15rem;
+  color: var(--zalava-color-text);
+}
+
+.auth-eyebrow {
+  margin-top: 2rem;
+}
+
+.auth-introduction h1 {
+  font-size: clamp(1.75rem, 3vw, 2.5rem);
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: var(--zalava-color-text);
+}
+
+.auth-introduction > p:last-child {
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+.auth-card {
+  padding: clamp(1.25rem, 2.5vw, 2rem);
+}
+
+.auth-card h2 {
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--zalava-color-text);
+}
+
+.auth-card form {
+  gap: 0.55rem;
+  margin-top: 1.15rem;
+}
+
+.auth-card label {
+  font-size: var(--zalava-text-sm);
+  color: var(--zalava-color-text);
+}
+
+.auth-card button:hover:not(:disabled) {
+  background: var(--zalava-color-primary-strong);
+  color: var(--zalava-color-on-primary);
+}
+
+.auth-card button.auth-secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--zalava-color-primary) 16%, var(--zalava-color-primary-soft));
+  border-color: var(--zalava-color-primary);
+  color: var(--zalava-color-primary-text);
+}
+
+@media (max-width: 768px) {
+  .auth-layout {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 30rem;
+  }
+
+  .auth-eyebrow {
+    margin-top: 1rem;
+  }
 }

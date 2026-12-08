@@ -3,6 +3,7 @@ package org.zalava.web.ui;
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.deque.html.axecore.playwright.AxeBuilder;
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.Locator;
@@ -631,6 +632,204 @@ class BrowserUiStandardsAcceptanceTest {
               .setPath(diagnostics.resolve("authenticated-error-" + width + ".png"))
               .setFullPage(true));
     }
+  }
+
+  @Test
+  void highTrafficScreensUseCompactWarmCalmLayoutsWithoutOverflow() throws Exception {
+    Path captureDir = Files.createDirectories(Path.of("build/browser-acceptance/ui-refresh-03"));
+    // Desktop (1440x900) Light
+    page.setViewportSize(1440, 900);
+    page.navigate(base() + "/dashboard");
+    assertThat(page.locator(".dashboard-metrics .dashboard-metric")).hasCount(3);
+    var workCards = page.locator(".dashboard-work-grid > .dashboard-activity");
+    assertThat(workCards).hasCount(2);
+    var leftWork = workCards.nth(0).boundingBox();
+    var rightWork = workCards.nth(1).boundingBox();
+    assertThat(rightWork.y).isEqualTo(leftWork.y);
+    assertThat(rightWork.x).isGreaterThan(leftWork.x + leftWork.width);
+    assertThat(new AxeBuilder(page).analyze().getViolations()).isEmpty();
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("dashboard-light-1440.png"))
+            .setFullPage(true));
+
+    page.navigate(base() + "/modules");
+    assertThat(page.locator("main").boundingBox().x)
+        .isGreaterThanOrEqualTo(page.locator(".zalava-navbar").boundingBox().width);
+    page.locator("[data-module-developer-options] summary").click();
+    var uploadPanel = page.locator(".module-dev-panel").nth(0).boundingBox();
+    var jarInput = page.locator("#module-jar").boundingBox();
+    var uploadBtn = page.locator("[data-action=upload-module]").boundingBox();
+    assertThat(jarInput.x + jarInput.width).isLessThan(uploadBtn.x);
+    assertThat(uploadBtn.x + uploadBtn.width)
+        .isLessThanOrEqualTo(uploadPanel.x + uploadPanel.width);
+    var localPanel = page.locator(".module-dev-panel").nth(1).boundingBox();
+    var dirInput = page.locator("#local-project-directory").boundingBox();
+    var modIdInput = page.locator("#local-module-id").boundingBox();
+    var versionInput = page.locator("#local-module-version").boundingBox();
+    var reqInput = page.locator("#local-development-request").boundingBox();
+    var prepareBtn = page.locator("[data-action=prepare-local-module]").boundingBox();
+    assertThat(dirInput.x + dirInput.width).isLessThanOrEqualTo(localPanel.x + localPanel.width);
+    assertThat(modIdInput.x + modIdInput.width).isLessThan(versionInput.x);
+    assertThat(versionInput.x + versionInput.width).isLessThan(reqInput.x);
+    assertThat(reqInput.x + reqInput.width).isLessThan(prepareBtn.x);
+    assertThat(prepareBtn.width).isGreaterThanOrEqualTo(72);
+    assertThat(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        .isEqualTo(true);
+    assertThat(new AxeBuilder(page).analyze().getViolations()).isEmpty();
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("modules-light-1440.png"))
+            .setFullPage(true));
+
+    page.navigate(base() + "/jobs");
+    assertThat(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        .isEqualTo(true);
+    assertThat(new AxeBuilder(page).analyze().getViolations()).isEmpty();
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("jobs-light-1440.png"))
+            .setFullPage(true));
+
+    page.navigate(base() + "/settings?section=provider");
+    assertThat(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        .isEqualTo(true);
+    assertThat(new AxeBuilder(page).analyze().getViolations()).isEmpty();
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("settings-provider-light-1440.png"))
+            .setFullPage(true));
+
+    page.navigate(base() + "/zalava/accounts/permissions");
+    assertThat(page.locator("main").boundingBox().x)
+        .isGreaterThanOrEqualTo(page.locator(".zalava-navbar").boundingBox().width);
+    assertThat(
+            ((Number)
+                    page.locator(".permission-save")
+                        .evaluate("el => parseInt(getComputedStyle(el).zIndex, 10)"))
+                .intValue())
+        .isGreaterThanOrEqualTo(15);
+    assertThat(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        .isEqualTo(true);
+    assertThat(new AxeBuilder(page).analyze().getViolations()).isEmpty();
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("permissions-light-1440.png"))
+            .setFullPage(true));
+
+    page.navigate(base() + "/zalava/accounts");
+    assertThat(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        .isEqualTo(true);
+    assertThat(new AxeBuilder(page).analyze().getViolations()).isEmpty();
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("accounts-light-1440.png"))
+            .setFullPage(true));
+
+    // Switch to Dark mode and verify Desktop, Tablet (768x1024), and Phone (390x844)
+    page.navigate(base() + "/settings?section=permissions");
+    page.locator("[data-theme-choice='dark']").click();
+    assertThat(page.locator("html")).hasAttribute("data-theme", "dark");
+
+    page.navigate(base() + "/dashboard");
+    assertThat(new AxeBuilder(page).analyze().getViolations()).isEmpty();
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("dashboard-dark-1440.png"))
+            .setFullPage(true));
+
+    page.navigate(base() + "/zalava/accounts/permissions");
+    assertThat(new AxeBuilder(page).analyze().getViolations()).isEmpty();
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("permissions-dark-1440.png"))
+            .setFullPage(true));
+
+    page.navigate(base() + "/modules");
+    page.locator("[data-module-developer-options] summary").click();
+    assertThat(new AxeBuilder(page).analyze().getViolations()).isEmpty();
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("modules-dark-1440.png"))
+            .setFullPage(true));
+
+    page.navigate(base() + "/zalava/accounts");
+    page.locator(".account-password-reset summary").first().click();
+    var firstAccountCard = page.locator(".account-card").first().boundingBox();
+    var resetInput =
+        page.locator(".account-password-reset input[type=password]").first().boundingBox();
+    assertThat(resetInput.x + resetInput.width)
+        .isLessThanOrEqualTo(firstAccountCard.x + firstAccountCard.width);
+    assertThat(new AxeBuilder(page).analyze().getViolations()).isEmpty();
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("accounts-dark-1440.png"))
+            .setFullPage(true));
+
+    // Tablet (768x1024)
+    page.setViewportSize(768, 1024);
+    page.navigate(base() + "/dashboard");
+    var tabletMetrics = page.locator(".dashboard-metrics .dashboard-metric");
+    assertThat(tabletMetrics.nth(1).boundingBox().y)
+        .isEqualTo(tabletMetrics.nth(0).boundingBox().y);
+    assertThat(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        .isEqualTo(true);
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("dashboard-dark-768.png"))
+            .setFullPage(true));
+
+    // Phone (390x844)
+    page.setViewportSize(390, 844);
+    for (String route :
+        List.of(
+            "/dashboard",
+            "/modules",
+            "/jobs",
+            "/zalava/accounts",
+            "/zalava/accounts/permissions")) {
+      page.navigate(base() + route);
+      assertThat(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+          .as("No horizontal overflow on %s at 390px", route)
+          .isEqualTo(true);
+    }
+    page.navigate(base() + "/dashboard");
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("dashboard-dark-390.png"))
+            .setFullPage(true));
+    page.navigate(base() + "/modules");
+    page.locator("[data-module-developer-options] summary").click();
+    var narrowLocalPanel = page.locator(".module-dev-panel").nth(1).boundingBox();
+    var narrowDirInput = page.locator("#local-project-directory").boundingBox();
+    assertThat(narrowDirInput.x + narrowDirInput.width)
+        .isLessThanOrEqualTo(narrowLocalPanel.x + narrowLocalPanel.width);
+    assertThat(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        .isEqualTo(true);
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("modules-dark-390.png"))
+            .setFullPage(true));
+    page.navigate(base() + "/zalava/accounts/permissions");
+    assertThat(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        .isEqualTo(true);
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("permissions-dark-390.png"))
+            .setFullPage(true));
+
+    // Login screen in Dark and Light (1440 and 390)
+    page.navigate(base() + "/login");
+    assertThat(new AxeBuilder(page).analyze().getViolations()).isEmpty();
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("login-dark-390.png"))
+            .setFullPage(true));
+    page.setViewportSize(1440, 900);
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("login-dark-1440.png"))
+            .setFullPage(true));
   }
 
   private String base() {

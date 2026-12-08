@@ -55,14 +55,13 @@
 </select></div></div><button class="button is-light" type="submit">Choose provider</button></form>
 <hr><h3 class="title is-5">${providerSettings.provider().label()} configuration</h3>
 <p class="has-text-grey mb-4">${providerSettings.provider().help()}</p>
-<form method="post" action="/settings/provider"><input type="hidden" name="${csrf.getParameterName()}" value="${csrf.getToken()}"><input type="hidden" name="provider" value="${providerSettings.provider().id()}">
+<form method="post" action="/settings/provider" class="settings-provider-form"><input type="hidden" name="${csrf.getParameterName()}" value="${csrf.getToken()}"><input type="hidden" name="provider" value="${providerSettings.provider().id()}">
 @for(var field : providerSettings.fields())
 <div class="field"><label class="label" for="provider-${field.name()}">${field.label()} <span class="field-requirement">${field.required() ? "(required)" : "(optional)"}</span></label>
 <div class="control"><input class="input" id="provider-${field.name()}" name="${field.name()}" type="${field.secret() ? "password" : "text"}" value="${field.secret() ? "" : providerValues.getOrDefault(field.name(), field.value())}" aria-invalid="${providerFieldErrors.containsKey(field.name()) ? "true" : null}" aria-describedby="provider-help-${field.name()}${providerFieldErrors.containsKey(field.name()) ? " provider-error-" + field.name() : ""}" required="${field.required() && !field.savedSecret()}" autocomplete="${field.secret() ? "new-password" : "off"}" maxlength="8192"></div>
 @if(field.secret() && field.savedSecret())<label class="checkbox mt-2"><input type="checkbox" name="clear-${field.name()}" value="true"> Remove saved credential (provide a replacement if required)</label>@endif
-<p class="help" id="provider-help-${field.name()}">${field.secret() ? "Leave blank to keep a saved credential. Enter a replacement only to change it." : field.required() ? "Required for this provider." : "Optional for this provider."}</p>
+<p class="help" id="provider-help-${field.name()}">${field.secret() ? (field.savedSecret() ? "A credential is saved. Leave blank to keep it, or enter a replacement." : "Stored privately; never shown after saving.") : field.required() ? "Required for this provider." : "Optional for this provider."}</p>
 @if(providerFieldErrors.containsKey(field.name()))<p class="field-error" id="provider-error-${field.name()}">${providerFieldErrors.get(field.name())}</p>@endif
-@if(field.secret())<p class="help">${field.savedSecret() ? "A credential is saved. Leave blank to keep it, or enter a replacement." : "Stored privately; never shown after saving."}</p>@endif
 </div>
 @endfor
 <button class="button is-primary mt-3" type="submit">Save provider</button></form>

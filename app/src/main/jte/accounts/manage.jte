@@ -32,7 +32,7 @@
 <div class="field"><label class="label" for="create-password">Temporary password</label><input class="input" id="create-password" data-password-original type="password" name="temporaryPassword" required minlength="12" maxlength="256" autocomplete="new-password"><p class="help">At least 12 characters. Share it privately; the member replaces it at sign-in.</p></div>
 <div class="field"><label class="label" for="confirm-create-password">Confirm temporary password</label><input class="input" id="confirm-create-password" data-password-confirmation type="password" name="passwordConfirmation" autocomplete="new-password" required minlength="12" maxlength="256"></div>
 <div class="field"><label class="label" for="create-role">Role</label><div class="select is-fullwidth"><select id="create-role" name="role"><option value="MEMBER" selected="${createRole == AccountRole.MEMBER}">Member</option><option value="ADMIN" selected="${createRole == AccountRole.ADMIN}">Administrator</option></select></div></div>
-<div><button class="button is-primary" type="submit">Create account</button></div></form></section>
+<div class="account-create-submit"><button class="button is-primary" type="submit">Create account</button></div></form></section>
 <section aria-labelledby="managed-accounts-heading"><h2 class="title is-4" id="managed-accounts-heading">Managed accounts</h2><div class="account-list">
 @for(var account : accounts)
 <article class="box account-card" data-account-id="${account.id()}">
