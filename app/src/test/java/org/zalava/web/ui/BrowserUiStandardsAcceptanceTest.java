@@ -359,7 +359,8 @@ class BrowserUiStandardsAcceptanceTest {
     assertThat(
             page.getByText("Conversation name saved.", new Page.GetByTextOptions().setExact(true)))
         .isVisible();
-    assertThat(page.locator(".conversations select")).containsText("UI confirmation test");
+    assertThat(page.locator(".conversation-current-title")).containsText("UI confirmation test");
+    assertThat(page.locator(".conversation-item.is-active")).containsText("UI confirmation test");
   }
 
   @Test

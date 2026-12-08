@@ -102,7 +102,9 @@ class BrowserInlineApprovalAcceptanceTest {
       page.setViewportSize(1440, 900);
       signIn(page, login, "InlinePass-456");
 
-      String conv1 = page.locator("select[aria-label='Select conversation']").inputValue();
+      page.waitForFunction(
+          "() => (document.querySelector('.conversation-current')?.dataset.activeConversation || '') !== ''");
+      String conv1 = page.locator(".conversation-current").getAttribute("data-active-conversation");
       String actorConv1 = new ActorConversationId(actor, new ConversationReference(conv1)).value();
 
       // 1. Create two concurrent pending approvals + one expired approval in conv1

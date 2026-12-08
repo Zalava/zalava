@@ -1275,15 +1275,10 @@ class ReleasedModuleDistributableAcceptanceTest {
                     matchingJsonPath(
                         "$.messages[?(@.role == 'user')].content",
                         containing("amber-larch-1013"))));
-        String pdfConversation =
-            page.getByRole(
-                    AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"))
-                .inputValue();
+        String pdfConversation = activeConversationId(page);
         page.reload();
         page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
-        page.getByRole(
-                AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"))
-            .selectOption(pdfConversation);
+        selectConversationFromSidebar(page, pdfConversation);
         page.locator(".message.user .attachment-chip").getByText("acceptance.pdf").waitFor();
         assertThat(page.locator(".message.user p").allTextContents())
             .containsExactly("What code does my PDF contain?");
@@ -1766,18 +1761,14 @@ class ReleasedModuleDistributableAcceptanceTest {
       PlaywrightAssertions.assertThat(page.locator(".message.assistant").last())
           .containsText(
               "the provider returned success; external effects were not independently verified.");
-      String retainedConversation =
-          page.getByRole(
-                  AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"))
-              .inputValue();
+      String retainedConversation = activeConversationId(page);
       stop();
       start(postgres, workspace, "dev");
       page.context().clearCookies();
       signIn(page, LOGIN, PASSWORD, false);
       page.navigate(baseUrl + "/chat");
       page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
-      page.getByRole(AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"))
-          .selectOption(retainedConversation);
+      selectConversationFromSidebar(page, retainedConversation);
       var restored = page.locator(".message.assistant").last();
       PlaywrightAssertions.assertThat(restored)
           .containsText(
@@ -1817,6 +1808,20 @@ class ReleasedModuleDistributableAcceptanceTest {
               .toString());
       throw failure;
     }
+  }
+
+  private String activeConversationId(Page page) {
+    page.waitForFunction(
+        "() => (document.querySelector('.conversation-current')?.dataset.activeConversation || '') !== ''");
+    return page.locator(".conversation-current").getAttribute("data-active-conversation");
+  }
+
+  private void selectConversationFromSidebar(Page page, String id) {
+    var toggle = page.locator(".conversation-sidebar-toggle");
+    if (!"true".equals(toggle.getAttribute("aria-expanded"))) {
+      toggle.click();
+    }
+    page.locator(".conversation-item[data-conversation-id='" + id + "']").click();
   }
 
   private void proveStandingHomeActionHistory(
@@ -1877,10 +1882,7 @@ class ReleasedModuleDistributableAcceptanceTest {
     page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
         .click();
     page.getByText("The light action needs approval.").waitFor();
-    String conversation =
-        page.getByRole(
-                AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"))
-            .inputValue();
+    String conversation = activeConversationId(page);
     openDetails(page.locator(".message.assistant").last());
     var firstTool = page.locator("#chat-inspector .answer-tool").first();
     String requestId =
@@ -1903,8 +1905,7 @@ class ReleasedModuleDistributableAcceptanceTest {
     assertThat(ha.actionRequests()).hasSize(2);
     page.navigate(baseUrl + "/chat");
     page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
-    page.getByRole(AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"))
-        .selectOption(conversation);
+    selectConversationFromSidebar(page, conversation);
     page.locator("#message").fill(repeatMarker);
     page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
         .click();
@@ -1954,8 +1955,7 @@ class ReleasedModuleDistributableAcceptanceTest {
     signIn(page, LOGIN, PASSWORD, false);
     page.navigate(baseUrl + "/chat");
     page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
-    page.getByRole(AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"))
-        .selectOption(conversation);
+    selectConversationFromSidebar(page, conversation);
     var restored =
         page.locator(".message.assistant")
             .filter(

@@ -16,6 +16,8 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { hasActionUpdate, providerReturnedSuccess } from "./action-outcomes.js";
 import { partitionApprovals } from "./approval-cards.js";
+import { readSidebarPreference, writeSidebarPreference } from "./conversation-sidebar.js";
+import { ConversationSidebar } from "./ConversationSidebar.jsx";
 import { InlineApprovalCard } from "./InlineApprovalCard.jsx";
 import { loadInspectorPreference, saveInspectorPreference } from "./message-inspector.js";
 import { MessageInspector } from "./MessageInspector.jsx";
@@ -687,6 +689,52 @@ function Chat() {
   const selectedSummary = conversationSummaries.find((entry) => entry.id === conversationId);
   const [conversationName, setConversationName] = useState("");
   useEffect(() => setConversationName(selectedSummary?.title ?? "New conversation"), [conversationId, selectedSummary?.title]);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(min-width: 1025px)").matches
+      ? readSidebarPreference(window.localStorage, true)
+      : false,
+  );
+  const sidebarToggleRef = useRef(null);
+  const toggleSidebar = () => {
+    setSidebarOpen((current) => {
+      const next = !current;
+      if (window.matchMedia("(min-width: 1025px)").matches) {
+        writeSidebarPreference(window.localStorage, next);
+        if (next && window.matchMedia("(max-width: 1279px)").matches && inspectorOpen) {
+          setInspectorOpen(false, false);
+        }
+      }
+      return next;
+    });
+  };
+  const closeSidebar = () => {
+    setSidebarOpen(false);
+    if (window.matchMedia("(min-width: 1025px)").matches) {
+      writeSidebarPreference(window.localStorage, false);
+    } else {
+      sidebarToggleRef.current?.focus();
+    }
+  };
+  const handleSelectConversation = (id) => {
+    selectConversation(id);
+    if (window.matchMedia("(max-width: 1024px)").matches) {
+      setSidebarOpen(false);
+      sidebarToggleRef.current?.focus();
+    }
+  };
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1025px)");
+    const onViewportChange = (event) => {
+      setSidebarOpen(event.matches ? readSidebarPreference(window.localStorage, true) : false);
+    };
+    mq.addEventListener?.("change", onViewportChange);
+    return () => mq.removeEventListener?.("change", onViewportChange);
+  }, []);
+  useEffect(() => {
+    if (inspectorOpen && window.matchMedia("(min-width: 1025px) and (max-width: 1279px)").matches) {
+      setSidebarOpen(false);
+    }
+  }, [inspectorOpen]);
   const aui = useAui();
   const historyIndex = useRef(-1);
   const preservedDraft = useRef("");
@@ -787,35 +835,45 @@ function Chat() {
         <p>Chat is disabled until a model provider is configured. The connection alone does not mean a model is ready.</p>
         {providerSetupAllowed ? <a className="zalava-button" href="/settings?section=provider">Set up a provider</a> : <p>Ask your workspace administrator to configure a provider.</p>}
       </section>}
-      {providerConfigured && !conversationId && status === "Connected" && <p role="status">Loading your conversations…</p>}
+      {providerConfigured && !conversationId && status === "Connected" && <p className="chat-action-status" role="status">Loading your conversations…</p>}
       <div className="conversation-toolbar">
-      <nav className="conversations" aria-label="Conversations">
-        <select className="zalava-field" value={conversationId ?? ""} onChange={(event) => selectConversation(event.target.value)} aria-label="Select conversation" disabled={!providerConfigured || !conversationId || pending || continuing || Boolean(conversationAction) || status !== "Connected"}>
-          {!conversationId && <option value="">Start a conversation</option>}
-          {conversationIds.map((id) => {
-            const summary = conversationSummaries.find((entry) => entry.id === id);
-            return <option key={id} value={id}>{summary?.title ?? "Saved conversation"} · {conversationDate(summary?.updatedAt ?? summary?.createdAt)}</option>;
-          })}
-        </select>
-        <button className="zalava-button" type="button" aria-label="New conversation" onClick={createConversation} disabled={!providerConfigured || !conversationId || status !== "Connected" || pending || continuing || Boolean(conversationAction)}>New chat</button>
-      </nav>
-      {conversationId && <details className="conversation-options">
-        <summary aria-label="Conversation options">Options</summary>
-        <form onSubmit={(event) => { event.preventDefault(); if (conversationName.trim()) renameConversation(conversationName.trim()); }}>
-          <label htmlFor="conversation-name">Conversation name</label>
-          <input id="conversation-name" className="zalava-field" value={conversationName} maxLength={120} onChange={(event) => setConversationName(event.target.value)} disabled={pending || Boolean(conversationAction) || status !== "Connected"} />
-          <button className="zalava-button zalava-button--secondary" type="submit" disabled={!conversationName.trim() || pending || Boolean(conversationAction) || status !== "Connected"}>Save name</button>
-        </form>
-      </details>}
-      <button className="zalava-button zalava-button--secondary inspector-toggle" type="button" aria-label="Workspace details" aria-expanded={inspectorOpen} aria-controls="chat-inspector" onClick={(event) => {
-        if (!inspectorOpen) {
-          inspectorTriggerRef.current = event.currentTarget;
-          if (!selectedMessageId && inspectorTab === "Details") setInspectorTab("Run");
-          setInspectorOpen(true);
-        } else {
-          closeInspector();
-        }
-      }}>{inspectorOpen ? "Hide workspace" : "Workspace"}</button>
+        <div className="conversation-toolbar-left">
+          <button
+            ref={sidebarToggleRef}
+            className={`zalava-button zalava-button--secondary conversation-sidebar-toggle ${sidebarOpen ? "is-active" : ""}`}
+            type="button"
+            aria-expanded={sidebarOpen}
+            aria-controls="chat-conversations"
+            onClick={toggleSidebar}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18" /></svg>
+            <span>Conversations</span>
+          </button>
+          <div className="conversation-current" data-active-conversation={conversationId ?? ""}>
+            <span className="conversation-current-title">{selectedSummary?.title ?? (conversationId ? "Saved conversation" : providerConfigured && status === "Connected" ? "Loading conversation…" : "Start a conversation")}</span>
+            {selectedSummary && <span className="conversation-current-date">{conversationDate(selectedSummary.updatedAt ?? selectedSummary.createdAt)}</span>}
+          </div>
+        </div>
+        <div className="conversation-toolbar-actions">
+          <button className={`zalava-button ${messages.length === 0 ? "zalava-button--secondary" : ""}`} type="button" aria-label="New conversation" onClick={createConversation} disabled={!providerConfigured || !conversationId || status !== "Connected" || pending || continuing || Boolean(conversationAction)}>New chat</button>
+          {conversationId && <details className="conversation-options">
+            <summary aria-label="Conversation options">Options</summary>
+            <form onSubmit={(event) => { event.preventDefault(); if (conversationName.trim()) renameConversation(conversationName.trim()); }}>
+              <label htmlFor="conversation-name">Conversation name</label>
+              <input id="conversation-name" className="zalava-field" value={conversationName} maxLength={120} onChange={(event) => setConversationName(event.target.value)} disabled={pending || Boolean(conversationAction) || status !== "Connected"} />
+              <button className="zalava-button zalava-button--secondary" type="submit" disabled={!conversationName.trim() || pending || Boolean(conversationAction) || status !== "Connected"}>Save name</button>
+            </form>
+          </details>}
+          <button className="zalava-button zalava-button--secondary inspector-toggle" type="button" aria-label="Workspace details" aria-expanded={inspectorOpen} aria-controls="chat-inspector" onClick={(event) => {
+            if (!inspectorOpen) {
+              inspectorTriggerRef.current = event.currentTarget;
+              if (!selectedMessageId && inspectorTab === "Details") setInspectorTab("Run");
+              setInspectorOpen(true);
+            } else {
+              closeInspector();
+            }
+          }}>{inspectorOpen ? "Hide workspace" : "Workspace"}</button>
+        </div>
       </div>
       {memoryReviews.length > 0 && <p className="memory-review-shortcut"><button className="zalava-button zalava-button--secondary" type="button" onClick={() => { setInspectorOpen(true, false); setInspectorTab("Context"); }}>Review {memoryReviews.length} memory proposal{memoryReviews.length === 1 ? "" : "s"}</button></p>}
       {approvals.length > 0 && <div className="permission-shortcut" role="status" data-testid="pending-approvals-banner">
@@ -827,7 +885,19 @@ function Chat() {
         {approvalPartitions.otherConversations.length > 0 && <button className="zalava-button zalava-button--secondary" type="button" onClick={() => selectConversation(approvalPartitions.otherConversations[0].conversationId)}>Open conversation ({approvalPartitions.otherConversations.length})</button>}
         {approvalPartitions.unassociated.length > 0 && <button className="zalava-button zalava-button--secondary" type="button" onClick={() => { setInspectorOpen(true, false); setInspectorTab("Tools"); }}>Review permissions</button>}
       </div>}
-      <div className={`chat-workspace ${inspectorOpen ? "inspector-open" : ""}`}>
+      <div className={`chat-workspace ${sidebarOpen ? "sidebar-open" : ""} ${inspectorOpen ? "inspector-open" : ""}`}>
+      <ConversationSidebar
+        open={sidebarOpen}
+        conversationIds={conversationIds}
+        conversationSummaries={conversationSummaries}
+        activeConversationId={conversationId}
+        approvals={approvals}
+        disabled={!providerConfigured || !conversationId || pending || continuing || Boolean(conversationAction) || status !== "Connected"}
+        loading={providerConfigured && !conversationId && status === "Connected"}
+        formatDate={conversationDate}
+        onSelect={handleSelectConversation}
+        onClose={closeSidebar}
+      />
       <div className="chat-primary">
       {origin !== "web" && <section className="channel-history" aria-label="Channel conversation">
         <h2>{origin} history</h2>
@@ -843,7 +913,7 @@ function Chat() {
         <button className="zalava-button" type="button" onClick={reconnect} disabled={status === "Connecting"}>Reconnect</button>
       </section>}
       <section ref={messagesRef} onScroll={(event) => { const el = event.currentTarget; if(el.scrollTop < lastScrollTop.current - 2) followLatest.current=false; if(el.scrollHeight-el.scrollTop-el.clientHeight<80) followLatest.current=true; lastScrollTop.current=el.scrollTop; }} onToggleCapture={() => { followLatest.current=false; }} className="messages" aria-live="polite" aria-label="Conversation messages" aria-busy={pending}>
-        {messages.length === 0 && <div className="chat-empty"><h2>What would you like to work on?</h2><p>{providerConfigured ? "Ask a question, explore your knowledge or start a task. Work and permissions will appear in workspace details." : "Set up a model to start your first conversation. Your workspace is ready for you to explore."}</p></div>}
+        {messages.length === 0 && !(providerConfigured && !conversationId && status === "Connected") && <div className="chat-empty"><h2>What would you like to work on?</h2><p>{providerConfigured ? "Ask a question, explore your knowledge or start a task. Work and permissions will appear in workspace details." : "Set up a model to start your first conversation. Your workspace is ready for you to explore."}</p></div>}
         <div className="message-list"><ThreadPrimitive.Messages>{() => <ConversationAnswer />}</ThreadPrimitive.Messages>
         {approvalPartitions.inlineUnattached.length > 0 && <div className="inline-approval-group inline-approval-group--thread">{approvalPartitions.inlineUnattached.map((approval) => <InlineApprovalCard key={approval.requestId} approval={approval} connected={status === "Connected"} onDecide={decideApproval} />)}</div>}
         {permissionFeedback && ![...approvalPartitions.inlineUnattached, ...Array.from(approvalPartitions.byRunId.values()).flat()].some((item) => item.outcomeMessage === permissionFeedback) && <p className="inline-approval-feedback" role="status">{permissionFeedback}</p>}
