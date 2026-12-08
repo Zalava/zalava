@@ -128,7 +128,77 @@ class BrowserUiStandardsAcceptanceTest {
     assertThat(
             page.evaluate(
                 "getComputedStyle(document.documentElement).getPropertyValue('--zalava-color-primary').trim()"))
-        .isEqualTo("#1959a6");
+        .isEqualTo("#0f766e");
+  }
+
+  @Test
+  void themeSwitcherPersistsDarkAndLightModesWithReadableContrast() throws Exception {
+    Path captureDir = Files.createDirectories(Path.of("build/browser-acceptance/ui-refresh"));
+    page.setViewportSize(1440, 900);
+    page.navigate(base() + "/dashboard");
+    page.screenshot(
+        new Page.ScreenshotOptions().setPath(captureDir.resolve("dashboard-light-1440.png")));
+    page.navigate(base() + "/chat");
+    page.locator("#message").waitFor();
+    page.screenshot(
+        new Page.ScreenshotOptions().setPath(captureDir.resolve("chat-light-1440.png")));
+    page.navigate(base() + "/modules");
+    page.screenshot(
+        new Page.ScreenshotOptions().setPath(captureDir.resolve("modules-light-1440.png")));
+    page.navigate(base() + "/settings?section=permissions");
+    page.screenshot(
+        new Page.ScreenshotOptions().setPath(captureDir.resolve("settings-light-1440.png")));
+    page.locator("[data-theme-choice='dark']").click();
+    assertThat(page.locator("html")).hasAttribute("data-theme", "dark");
+    page.screenshot(
+        new Page.ScreenshotOptions().setPath(captureDir.resolve("settings-dark-1440.png")));
+    page.navigate(base() + "/dashboard");
+    assertThat(page.locator("html")).hasAttribute("data-theme", "dark");
+    page.screenshot(
+        new Page.ScreenshotOptions().setPath(captureDir.resolve("dashboard-dark-1440.png")));
+    double darkContrast =
+        ((Number)
+                page.locator(".dashboard-metric .title")
+                    .first()
+                    .evaluate(
+                        """
+        el => {
+          const luminance = color => {
+            const rgb = color.match(/[\\d.]+/g).slice(0, 3).map(Number).map(v => v / 255)
+              .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+            return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+          };
+          const fg = getComputedStyle(el).color;
+          const bg = getComputedStyle(el.closest('.box')).backgroundColor;
+          const a = luminance(fg), b = luminance(bg);
+          return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+        }
+        """))
+            .doubleValue();
+    assertThat(darkContrast).isGreaterThanOrEqualTo(4.5);
+    page.locator("[data-nav-collapse]").click();
+    page.waitForFunction(
+        "Math.round(document.querySelector('.zalava-navbar').getBoundingClientRect().width) === 56");
+    page.screenshot(
+        new Page.ScreenshotOptions().setPath(captureDir.resolve("dashboard-dark-rail-1440.png")));
+    page.locator("[data-nav-collapse]").click();
+    page.navigate(base() + "/chat");
+    page.locator("#message").waitFor();
+    page.screenshot(new Page.ScreenshotOptions().setPath(captureDir.resolve("chat-dark-1440.png")));
+    page.setViewportSize(768, 1024);
+    page.navigate(base() + "/dashboard");
+    page.screenshot(
+        new Page.ScreenshotOptions().setPath(captureDir.resolve("dashboard-dark-768.png")));
+    page.setViewportSize(390, 844);
+    page.navigate(base() + "/dashboard");
+    page.screenshot(
+        new Page.ScreenshotOptions().setPath(captureDir.resolve("dashboard-dark-390.png")));
+    page.locator(".navbar-burger").click();
+    page.locator(".zalava-navigation-close").waitFor();
+    page.locator("[data-theme-toggle]").click();
+    assertThat(page.locator("html")).hasAttribute("data-theme", "light");
+    page.screenshot(
+        new Page.ScreenshotOptions().setPath(captureDir.resolve("drawer-light-390.png")));
   }
 
   @Test

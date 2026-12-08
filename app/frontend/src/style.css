@@ -471,3 +471,223 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .zalava-surface-row-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; }
 .zalava-surface-row-actions .zalava-button { min-height:2.2rem; padding:.3rem .65rem; font-size:.84rem; }
 .zalava-surface-badge--muted { background:var(--zalava-color-surface); color:var(--zalava-color-text-muted); }
+
+/* ==========================================================================
+ * Option A — Warm Calm Assistant: pointer-aware Chat & A2UI surface polish.
+ * ========================================================================== */
+.zalava-chat {
+  padding: 0.875rem 1.25rem;
+  gap: 0.625rem;
+}
+
+.zalava-chat h1 {
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.zalava-status,
+.zalava-badge {
+  min-height: 1.5rem;
+  padding: 0 0.6rem;
+  font-size: var(--zalava-text-xs, 0.75rem);
+  font-weight: 600;
+}
+
+.zalava-field,
+.conversations select {
+  min-height: var(--zalava-ctrl-h, 2rem);
+  height: var(--zalava-ctrl-h, 2rem);
+  padding: 0.25rem 0.65rem;
+  font-size: var(--zalava-text-sm, 0.8125rem);
+  border-color: var(--zalava-color-border-control, var(--zalava-color-border));
+  border-radius: var(--zalava-radius-sm);
+}
+
+.zalava-button,
+.composer button,
+.attachment-chip button,
+.inline-approval-actions .zalava-button,
+.chat-inspector [role="tablist"] .zalava-button,
+.message-inspector-nav .zalava-button,
+.message-inspector-jump,
+.zalava-surface-row-actions .zalava-button,
+.zalava-surface-retry,
+.zalava-surface-expand {
+  min-height: var(--zalava-ctrl-h, 2rem);
+  padding: 0.25rem var(--zalava-ctrl-px, 0.75rem);
+  border-radius: var(--zalava-radius-sm);
+  font-size: var(--zalava-text-sm, 0.8125rem);
+  font-weight: 600;
+  color: var(--zalava-color-on-primary);
+  background: var(--zalava-color-primary);
+}
+
+.zalava-button:hover:not(:disabled),
+.composer button:hover:not(:disabled) {
+  background: var(--zalava-color-primary-strong);
+  color: var(--zalava-color-on-primary);
+}
+
+.zalava-button--secondary,
+.composer .composer-attach,
+.attachment-chip button,
+.composer .composer-options-toggle {
+  color: var(--zalava-color-primary-text);
+  background: var(--zalava-color-primary-soft);
+  box-shadow: none;
+}
+
+.zalava-button--secondary:hover:not(:disabled),
+.composer .composer-attach:hover:not(:disabled),
+.attachment-chip button:hover:not(:disabled),
+.composer .composer-options-toggle:hover:not(:disabled) {
+  color: var(--zalava-color-primary-text);
+  background: var(--zalava-color-primary-soft);
+  border-color: var(--zalava-color-primary);
+}
+
+.zalava-button--danger {
+  color: var(--zalava-color-danger);
+  background: var(--zalava-color-danger-soft);
+  box-shadow: none;
+}
+
+.composer .composer-options-toggle {
+  width: var(--zalava-ctrl-h, 2rem);
+  min-width: var(--zalava-ctrl-h, 2rem);
+  min-height: var(--zalava-ctrl-h, 2rem);
+  padding: 0.25rem;
+}
+
+.composer-options-menu .zalava-button {
+  min-height: var(--zalava-ctrl-h, 2rem);
+  color: var(--zalava-color-text);
+  background: transparent;
+  box-shadow: none;
+}
+
+.composer-options-menu .zalava-button:hover {
+  background: var(--zalava-color-primary-soft);
+  color: var(--zalava-color-primary-text);
+}
+
+.conversation-options summary,
+.uploaded-file-options summary {
+  min-height: var(--zalava-ctrl-h, 2rem);
+  padding: 0.25rem 0.65rem;
+  font-size: var(--zalava-text-sm, 0.8125rem);
+  border-color: var(--zalava-color-border-control, var(--zalava-color-border));
+  border-radius: var(--zalava-radius-sm);
+}
+
+.composer {
+  padding: 0.45rem 0.55rem;
+  border-radius: var(--zalava-radius-md);
+  background: var(--zalava-color-surface);
+  border-color: var(--zalava-color-border);
+}
+
+.composer textarea {
+  min-height: var(--zalava-ctrl-h, 2rem);
+  padding: 0.4rem 0.65rem;
+  font-size: var(--zalava-text-body, 0.875rem);
+  border-color: var(--zalava-color-border-control, var(--zalava-color-border));
+  border-radius: var(--zalava-radius-sm);
+}
+
+.message {
+  font-size: var(--zalava-text-body, 0.875rem);
+  line-height: 1.55;
+  padding: 0.55rem 0.8rem;
+  border-radius: var(--zalava-radius-md);
+}
+
+.message.user {
+  border-color: transparent;
+  background: var(--zalava-color-primary-soft);
+  color: var(--zalava-color-text);
+  box-shadow: none;
+}
+
+.chat-inspector {
+  background: var(--zalava-color-surface);
+  border-color: var(--zalava-color-border);
+  border-radius: var(--zalava-radius-md);
+  padding: 0.85rem;
+}
+
+.chat-inspector [role="tablist"] .zalava-button[aria-selected="true"],
+.chat-inspector [aria-selected="true"]:hover:not(:disabled) {
+  color: var(--zalava-color-on-primary);
+  background: var(--zalava-color-primary);
+  border-color: var(--zalava-color-primary);
+}
+
+.inline-approval-card,
+.zalava-surface-card {
+  border-radius: var(--zalava-radius-md);
+  border-color: var(--zalava-color-border);
+  background: var(--zalava-color-surface);
+  padding: 0.85rem 1rem;
+}
+
+.inline-approval-card--pending,
+.inline-approval-card {
+  border-left-width: 3px;
+}
+
+.inline-approval-badge,
+.zalava-surface-badge,
+.message-inspector-badge {
+  font-size: var(--zalava-text-xs, 0.75rem);
+  font-weight: 600;
+}
+
+.answer-timing,
+.message-inspector-grid dd,
+.zalava-surface-subtitle code {
+  font-family: var(--zalava-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-details-toggle {
+  min-height: 1.65rem;
+  padding: 0.15rem 0.55rem;
+  font-size: var(--zalava-text-xs, 0.75rem);
+}
+
+.answer-details-toggle:hover,
+.answer-details-toggle.is-active {
+  color: var(--zalava-color-primary-text);
+}
+
+.zalava-surface-fallback,
+.zalava-surface-fallback-top,
+.zalava-surface-clear-filter {
+  color: var(--zalava-color-primary-text);
+  min-height: var(--zalava-ctrl-h, 2rem);
+}
+
+.memory-review-notice {
+  border-color: var(--zalava-color-border-strong);
+  background: var(--zalava-color-primary-soft);
+  color: var(--zalava-color-text);
+}
+
+.provider-notice {
+  border-color: color-mix(in srgb, var(--zalava-color-warning) 35%, transparent);
+  background: var(--zalava-color-warning-soft);
+  color: var(--zalava-color-text);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--zalava-color-primary-text);
+  outline-offset: 2px;
+  box-shadow: var(--zalava-focus-ring);
+}

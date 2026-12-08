@@ -5,7 +5,7 @@
 <!doctype html>
 <html lang="en" data-theme="light">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Zalava sign in</title><link rel="stylesheet" href="/zalava-tokens.css">
+<title>Zalava sign in</title>@template.ui.themeBoot()<link rel="stylesheet" href="/zalava-tokens.css">
 <link rel="stylesheet" href="/zalava-ui.css">
 <script src="/zalava-ui.js" defer></script></head>
 <body class="zalava-auth"><main class="auth-layout">

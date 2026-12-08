@@ -10,7 +10,7 @@
 @param List<ModuleGroup> groups
 @param boolean accountEnabled
 @param NavigationModel navigation
-<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Permissions for ${person.name()} · Zalava</title><link rel="stylesheet" href="/css/vendor/bulma-1.0.4.min.css"><link rel="stylesheet" href="/zalava-tokens.css"><link rel="stylesheet" href="/zalava-ui.css"><script src="/zalava-ui.js" defer></script></head><body>
+<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Permissions for ${person.name()} · Zalava</title><link rel="stylesheet" href="/css/vendor/bulma-1.0.4.min.css">@template.ui.themeBoot()<link rel="stylesheet" href="/zalava-tokens.css"><link rel="stylesheet" href="/zalava-ui.css"><script src="/zalava-ui.js" defer></script></head><body>
 @template.ui.navigation(items = navigation.items(), activePage = "settings", csrfName = navigation.csrfParameter(), csrfValue = navigation.csrfToken(), accountName = navigation.accountName())
 <main class="section"><div class="container settings-layout">@template.ui.settingsSections(current = "accounts")<div class="settings-content accounts-layout">
 <a href="/zalava/accounts">← Accounts</a><h1 class="title is-3 mt-3">Permissions for ${person.name()}</h1><p>Current access, including permissions inherited from the role.</p>

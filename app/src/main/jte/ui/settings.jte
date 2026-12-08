@@ -23,7 +23,7 @@
 @param NavigationModel navigation
 <!doctype html><html lang="en" data-theme="light"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Zalava Settings</title>
-<link rel="stylesheet" href="/css/vendor/bulma-1.0.4.min.css"><link rel="stylesheet" href="/zalava-tokens.css">
+<link rel="stylesheet" href="/css/vendor/bulma-1.0.4.min.css">@template.ui.themeBoot()<link rel="stylesheet" href="/zalava-tokens.css">
 <link rel="stylesheet" href="/zalava-ui.css">
 <script src="/zalava-ui.js" defer></script>
 </head><body>
@@ -92,6 +92,6 @@
 @endif
 </section>
 @else
-<section class="box settings-card"><h2 class="title is-4">Permissions & interface</h2><div class="settings-default"><div><p class="has-text-weight-semibold">Side-effecting tool calls</p><p class="has-text-grey">Require your approval before execution.</p></div><span class="tag is-success is-light">Protected</span></div><div class="settings-default"><div><p class="has-text-weight-semibold">Interface theme</p><p class="has-text-grey">Pinned for consistent product readability.</p></div><span class="tag is-light">Light</span></div><a class="button is-light mt-4" href="/zalava/control">Open advanced settings</a></section>
+<section class="box settings-card"><h2 class="title is-4">Permissions & interface</h2><div class="settings-default"><div><p class="has-text-weight-semibold">Side-effecting tool calls</p><p class="has-text-grey">Require your approval before execution.</p></div><span class="tag is-success is-light">Protected</span></div><div class="settings-default"><div><p class="has-text-weight-semibold">Interface theme</p><p class="has-text-grey">Follow your system appearance or lock Light or Dark mode across Zalava.</p></div><div class="zalava-theme-switcher" role="group" aria-label="Interface theme"><button type="button" class="zalava-theme-option" data-theme-choice="system" aria-pressed="true">System</button><button type="button" class="zalava-theme-option" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" class="zalava-theme-option" data-theme-choice="dark" aria-pressed="false">Dark</button></div></div><div class="settings-default"><div><p class="has-text-weight-semibold">Interface density</p><p class="has-text-grey">Compact controls on desktop pointers; larger touch-friendly targets on touchscreens and narrow viewports.</p></div><span class="tag is-light">Pointer-aware</span></div><a class="button is-light mt-4" href="/zalava/control">Open advanced settings</a></section>
 @endif
 </div></div></div></main></body></html>
