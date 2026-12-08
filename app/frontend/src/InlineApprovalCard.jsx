@@ -50,6 +50,44 @@ export function ApprovalArguments({ value }) {
   );
 }
 
+function parseArgs(value) {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function humanApprovalTitle(approval, fallbackActionText, args) {
+  const rawAction = String(approval.actionLabel || "").toLowerCase();
+  if (rawAction.includes("permissions_tool_access") && args?.toolName && args?.moduleId) {
+    const verb =
+      String(args.decision || "").toUpperCase() === "ALLOW"
+        ? "Allow"
+        : String(args.decision || "").toUpperCase() === "DENY"
+          ? "Deny"
+          : "Reset";
+    const scope = args.target === "MEMBER_DEFAULT" ? "all members (default)" : args.target || "members";
+    return `${verb} ${scope} access to tool "${args.toolName}" in ${args.moduleId}`;
+  }
+  if (rawAction.includes("permissions_page_access") && args?.pageId && args?.moduleId) {
+    const verb = String(args.decision || "").toUpperCase() === "ALLOW" ? "Allow" : "Update";
+    return `${verb} member access to page "${args.pageId}" in ${args.moduleId}`;
+  }
+  if (rawAction.includes("modules_lifecycle") && args?.action && args?.moduleId) {
+    return `${friendlyLabel(String(args.action))} module "${args.moduleId}"`;
+  }
+  if (rawAction.includes("modules_configure") && args?.moduleId) {
+    return `Update configuration for module "${args.moduleId}"`;
+  }
+  if (rawAction.includes("modules_install") && args?.moduleId) {
+    return `Install module "${args.moduleId}"${args.version ? ` (${args.version})` : ""}`;
+  }
+  return fallbackActionText;
+}
+
 /**
  * Host-owned trusted inline approval card. Rendered outside model Markdown so model output can
  * never construct or imitate actionable approval controls.
@@ -58,7 +96,11 @@ export function InlineApprovalCard({ approval, connected, onDecide }) {
   const state = approvalState(approval);
   const pending = isPendingApproval(approval);
   const statusText = approvalStatusLabel(state);
-  const actionText = approval.actionLabel ? friendlyLabel(approval.actionLabel) : friendlyLabel(approval.summary);
+  const fallbackActionText = approval.actionLabel
+    ? friendlyLabel(approval.actionLabel)
+    : friendlyLabel(approval.summary);
+  const parsedArgs = parseArgs(approval.arguments);
+  const actionText = humanApprovalTitle(approval, fallbackActionText, parsedArgs);
   const targetText = approval.targetLabel || "";
   const impactText = approval.impactLabel || "";
   const feedbackText = approval.outcomeMessage || "";
@@ -78,13 +120,13 @@ export function InlineApprovalCard({ approval, connected, onDecide }) {
         <span className={`inline-approval-badge inline-approval-badge--${state}`}>{statusText}</span>
       </header>
       <p className="inline-approval-title">
-        {pending ? <>Review this action: <strong>{actionText}</strong>.</> : <strong>{actionText}</strong>}
+        <strong>{actionText}</strong>
       </p>
       {(targetText || impactText) && (
         <dl className="inline-approval-meta">
           {targetText && (
             <div>
-              <dt>Target</dt>
+              <dt>Service</dt>
               <dd>{targetText}</dd>
             </div>
           )}

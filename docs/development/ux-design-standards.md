@@ -32,11 +32,15 @@ Use WCAG 2.2 AA as the accessibility target. Consult Material Design 3 for adapt
 - Keep browser tests aligned with actual rendered behavior, including asynchronous transitions and permission states. Prefer shared components and token updates when addressing recurring UX defects.
 
 ## Required verification for UI changes
-1. Inspect the implemented screens in an isolated browser at representative phone (~390px), tablet (~768px) and desktop (~1440px) widths, adjusting for actual supported layouts. Capture and visually review screenshots, including overflow, hierarchy, contrast, navigation and interactive controls.
+1. Inspect the implemented screens in an isolated browser at representative phone (~390px), tablet (~768px) and desktop (~1440px) widths, in **both Light and Dark themes** (`data-theme="light"` and `data-theme="dark"`), adjusting for actual supported layouts. Capture and visually review screenshots, checking:
+   - **Theme contrast:** WCAG 2.2 AA contrast (`>= 4.5:1` normal text, `>= 3:1` UI components) on every button variant (especially destructive/danger `.button.is-danger`, `.button.is-danger.is-light`, `.zalava-button--danger`, secondary buttons, badges, and muted text) in both Light and Dark modes.
+   - **Button & tab hierarchy:** Primary, secondary, and danger controls—and active (`[aria-selected="true"]`) vs inactive tabs—must render with visibly distinct styles and must not collapse into identical fills via CSS specificity overrides.
+   - **Control alignment & containment:** Native `<select>` wrappers (`.select`), inputs, and buttons must match their inner control height (within `1px`) with clean borders and no clipping, overhang, or bleed.
+   - **Card & table readability:** Inline approval/management cards must use plain-language summaries, compact metadata without duplicated labels, and visibly interactive disclosures; code identifiers in answer tables should remain readable without awkward mid-token wrapping.
 2. Exercise keyboard-only navigation, focus visibility/order, dialogs, forms, and affected assistive-technology semantics. Check WCAG 2.2 AA requirements relevant to the change.
 3. Exercise normal, hover/focus/pressed, disabled, loading/pending, empty, error, success and recovery states as applicable; verify click feedback and prevent unintended duplicate actions.
-4. Run relevant Playwright/browser acceptance checks and focused regressions. Automated tests supplement, but do not replace, visual inspection.
-5. Record screens, viewports, interactions, results and any blockers in the PR and the **private** execution/acceptance plan. Do not commit screenshots, traces, local data or private plans to the public repository.
+4. Run relevant Playwright/browser acceptance checks and focused regressions (including automated Light/Dark contrast, variant-distinction, and form-alignment audits). Automated tests supplement, but do not replace, visual inspection.
+5. Record screens, viewports, themes, interactions, results and any blockers in the PR and the **private** execution/acceptance plan. Do not commit screenshots, traces, local data or private plans to the public repository.
 
 For documentation-only changes, review the standards and links for consistency; browser verification is required when UI behavior or appearance is actually modified.
 

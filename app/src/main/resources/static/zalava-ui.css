@@ -1560,19 +1560,48 @@ a.activity-entry:hover {
   color: var(--zalava-color-warning);
 }
 
+.button.is-warning.is-light:hover:not(:disabled),
+:root[data-theme="dark"] .button.is-warning.is-light:hover:not(:disabled) {
+  background-color: var(--zalava-color-warning-soft);
+  border-color: var(--zalava-color-warning);
+  color: var(--zalava-color-warning);
+}
+
 .button.is-danger {
   background-color: var(--zalava-color-danger);
   border-color: transparent;
   color: #ffffff;
 }
 
-:root[data-theme="dark"] .button.is-danger {
+.button.is-danger:not(.is-light):hover:not(:disabled) {
+  background-color: var(--zalava-color-danger);
+  border-color: transparent;
+  color: #ffffff;
+  filter: brightness(0.92);
+}
+
+:root[data-theme="dark"] .button.is-danger:not(.is-light) {
   color: #2b0909;
 }
 
-.button.is-danger.is-light {
+:root[data-theme="dark"] .button.is-danger:not(.is-light):hover:not(:disabled) {
+  background-color: var(--zalava-color-danger);
+  border-color: transparent;
+  color: #2b0909;
+  filter: brightness(0.92);
+}
+
+.button.is-danger.is-light,
+:root[data-theme="dark"] .button.is-danger.is-light {
   background-color: var(--zalava-color-danger-soft);
-  border-color: color-mix(in srgb, var(--zalava-color-danger) 30%, transparent);
+  border-color: color-mix(in srgb, var(--zalava-color-danger) 35%, transparent);
+  color: var(--zalava-color-danger);
+}
+
+.button.is-danger.is-light:hover:not(:disabled),
+:root[data-theme="dark"] .button.is-danger.is-light:hover:not(:disabled) {
+  background-color: var(--zalava-color-danger-soft);
+  border-color: var(--zalava-color-danger);
   color: var(--zalava-color-danger);
 }
 
@@ -1629,8 +1658,10 @@ details::details-content {
   padding-block: 0.25rem;
 }
 
-.select {
+.select,
+.select:not(.is-multiple) {
   height: var(--zalava-ctrl-h);
+  overflow: hidden;
 }
 
 .select:not(.is-multiple):not(.is-loading)::after {
@@ -2662,12 +2693,16 @@ a.activity-entry:hover h3 {
 }
 
 .button.is-success:hover:not(:disabled) {
+  background-color: var(--zalava-color-success);
+  border-color: transparent;
   filter: brightness(0.95);
   color: #ffffff;
 }
 
 :root[data-theme="dark"] .button.is-success,
 :root[data-theme="dark"] .button.is-success:hover:not(:disabled) {
+  background-color: var(--zalava-color-success);
+  border-color: transparent;
   color: #052e16;
 }
 

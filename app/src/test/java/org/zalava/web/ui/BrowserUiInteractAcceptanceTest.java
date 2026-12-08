@@ -138,7 +138,7 @@ class BrowserUiInteractAcceptanceTest {
         page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Review permissions"))
             .click();
         page.getByText("Permission needed").waitFor();
-        assertThat(page.locator("body").innerText()).contains("Review this action: Write.");
+        assertThat(page.locator("body").innerText()).contains("Write");
         page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Deny")).click();
         page.getByText("No pending permissions.").waitFor();
         page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName("Run")).click();

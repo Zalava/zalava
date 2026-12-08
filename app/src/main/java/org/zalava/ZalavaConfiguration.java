@@ -82,6 +82,8 @@ import org.zalava.assistant.conversation.adapter.out.springai.ZalavaSessionRepos
 import org.zalava.assistant.conversation.application.port.in.ActorConversations;
 import org.zalava.assistant.conversation.application.port.in.ConversationRepository;
 import org.zalava.assistant.conversation.application.port.out.ConversationStore;
+import org.zalava.assistant.models.configuration.application.port.in.ModelProviderState;
+import org.zalava.assistant.models.configuration.domain.ChatProviderCatalog;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.capabilities.discovery.adapter.out.springai.ZalavaToolCallbackCatalog;
 import org.zalava.capabilities.discovery.adapter.out.springai.ZalavaToolIndex;
@@ -451,7 +453,8 @@ public class ZalavaConfiguration {
       AgentClock clock,
       AgentRunIdGenerator idGenerator,
       ModelBoundary modelBoundary,
-      org.zalava.platform.observability.application.port.out.OperationalMetrics metrics) {
+      org.zalava.platform.observability.application.port.out.OperationalMetrics metrics,
+      ObjectProvider<ModelProviderState> modelProviderState) {
     return new DefaultAgentExecution(
         model,
         toolSelector,
@@ -460,7 +463,28 @@ public class ZalavaConfiguration {
         clock,
         idGenerator,
         modelBoundary,
-        metrics);
+        metrics,
+        () -> resolveActiveModelInfo(modelProviderState.getIfAvailable()));
+  }
+
+  private static DefaultAgentExecution.ActiveModelInfo resolveActiveModelInfo(
+      ModelProviderState state) {
+    if (state == null) return DefaultAgentExecution.ActiveModelInfo.UNKNOWN;
+    String runtimeProvider = state.property("spring.ai.model.chat", "").trim();
+    if (runtimeProvider.isEmpty()) return DefaultAgentExecution.ActiveModelInfo.UNKNOWN;
+    for (var provider : ChatProviderCatalog.providers()) {
+      if (provider.runtimeId().equalsIgnoreCase(runtimeProvider)) {
+        String modelProp =
+            provider.fields().stream()
+                .filter(field -> "model".equals(field.name()) && !field.secret())
+                .map(field -> state.property(field.property(), "").trim())
+                .filter(value -> !value.isEmpty())
+                .findFirst()
+                .orElse(null);
+        return new DefaultAgentExecution.ActiveModelInfo(provider.label(), modelProp);
+      }
+    }
+    return new DefaultAgentExecution.ActiveModelInfo(runtimeProvider, null);
   }
 
   @Bean
@@ -616,7 +640,7 @@ public class ZalavaConfiguration {
             management_modules_configure, management_modules_lifecycle,
             management_permissions_tool_access, management_permissions_page_access)
             are available, calling them only creates a pending approval in the trusted
-            Approvals panel; never claim the change is already applied, include the
+            inline approval card in Chat; never claim the change is already applied, include the
             returned approvalRequestId, and state restart requirements accurately.
             Use management_permissions_suggest for advisory-only least-privilege
             permission and next-step recommendations; checklists are explanatory only

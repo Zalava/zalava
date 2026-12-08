@@ -115,7 +115,8 @@ class ManagementSurfaceControllerTest {
                 assertThat(result.getResponse().getContentAsString())
                     .contains("data-surface-kind=\"role-permissions\""));
 
-    // 4. Module list A2UI 1.0 surface includes fixture module
+    // 4. Module list A2UI 1.0 surface includes fixture module and reports NOT_REQUIRED for
+    // non-configurable modules
     String listBody =
         mvc.perform(get("/api/surfaces/modules").with(user(adminLogin).roles("ADMIN")))
             .andExpect(status().isOk())
@@ -126,6 +127,24 @@ class ManagementSurfaceControllerTest {
             .getResponse()
             .getContentAsString();
     assertThat(listBody).contains(FIXTURE_MODULE_ID);
+    JsonNode listModules =
+        JSON.readTree(listBody)
+            .path("messages")
+            .get(1)
+            .path("updateComponents")
+            .path("components")
+            .get(0)
+            .path("modules");
+    JsonNode fixtureNode = null;
+    for (JsonNode mod : listModules) {
+      if (FIXTURE_MODULE_ID.equals(mod.path("moduleId").asString())) {
+        fixtureNode = mod;
+        break;
+      }
+    }
+    assertThat(fixtureNode).isNotNull();
+    assertThat(fixtureNode.path("configurable").asBoolean()).isFalse();
+    assertThat(fixtureNode.path("configurationStatus").asString()).isEqualTo("NOT_REQUIRED");
 
     // 5. Role permissions surface loads and updates member default tool access with single-use
     // token

@@ -275,7 +275,9 @@ public final class ManagementSurfaceService {
           "description",
           module.descriptor().description() == null ? "" : module.descriptor().description());
       row.put("runtimeState", runtimeState);
-      row.put("configurationStatus", configurationStore.status(moduleId).name());
+      row.put(
+          "configurationStatus",
+          configurable ? configurationStore.status(moduleId).name() : "NOT_REQUIRED");
       row.put("configurable", configurable);
       row.put("configureUrl", "/modules/" + moduleId + "/configure-surface");
       row.put("classicUrl", "/modules/" + moduleId);

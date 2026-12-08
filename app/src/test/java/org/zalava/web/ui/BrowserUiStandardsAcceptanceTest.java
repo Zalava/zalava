@@ -832,6 +832,194 @@ class BrowserUiStandardsAcceptanceTest {
             .setFullPage(true));
   }
 
+  @Test
+  void uiQualityAuditVerifiesDarkDangerContrastButtonVariantsAndSelectAlignment() throws Exception {
+    Path captureDir =
+        Files.createDirectories(Path.of("build/browser-acceptance/ui-acceptance-fixes-01"));
+    String contrastFn =
+        """
+        el => {
+          const parseRgba = value => {
+            const nums = value.match(/[\\d.]+/g);
+            if (!nums) return [0, 0, 0, 0];
+            return [Number(nums[0]), Number(nums[1]), Number(nums[2]), nums.length > 3 ? Number(nums[3]) : 1];
+          };
+          const blend = (fg, bg) => {
+            const a = fg[3];
+            return [
+              fg[0] * a + bg[0] * (1 - a),
+              fg[1] * a + bg[1] * (1 - a),
+              fg[2] * a + bg[2] * (1 - a),
+              1
+            ];
+          };
+          const effectiveBg = node => {
+            let cur = node;
+            const layers = [];
+            while (cur && cur.nodeType === 1) {
+              const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+              if (bg[3] > 0) layers.unshift(bg);
+              cur = cur.parentElement;
+            }
+            return layers.reduce((acc, layer) => blend(layer, acc), [255, 255, 255, 1]);
+          };
+          const luminance = rgb => {
+            const c = rgb.slice(0, 3).map(v => v / 255)
+              .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+            return c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+          };
+          const fg = parseRgba(getComputedStyle(el).color);
+          const bg = effectiveBg(el);
+          const l1 = luminance(blend(fg, bg));
+          const l2 = luminance(bg);
+          return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        }
+        """;
+
+    // Upload a tiny text file on /knowledge so Delete (.button.is-danger.is-light) is rendered
+    page.setViewportSize(1440, 900);
+    page.navigate(base() + "/knowledge");
+    page.locator("input[type='file']")
+        .setInputFiles(
+            new FilePayload(
+                "contrast-audit.txt",
+                "text/plain",
+                "Knowledge contrast audit fixture.".getBytes(StandardCharsets.UTF_8)));
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Upload").setExact(true))
+        .click();
+    Locator deleteButton = page.locator(".button.is-danger.is-light").first();
+    deleteButton.waitFor();
+
+    for (String theme : List.of("light", "dark")) {
+      page.setViewportSize(1440, 900);
+      page.navigate(base() + "/settings?section=permissions");
+      page.locator("[data-theme-choice='" + theme + "']").click();
+      assertThat(page.locator("html")).hasAttribute("data-theme", theme);
+
+      // 1. /knowledge: Delete button rest & hover contrast >= 4.5:1 + solid danger confirm rest &
+      // hover contrast + .select wrapper alignment + axe
+      page.navigate(base() + "/knowledge");
+      assertThat(page.locator("html")).hasAttribute("data-theme", theme);
+      deleteButton.waitFor();
+      double deleteContrast = ((Number) deleteButton.evaluate(contrastFn)).doubleValue();
+      assertThat(deleteContrast)
+          .as("Knowledge Delete button rest contrast in %s mode", theme)
+          .isGreaterThanOrEqualTo(4.5);
+      deleteButton.hover();
+      assertThat(((Number) deleteButton.evaluate(contrastFn)).doubleValue())
+          .as("Knowledge Delete button hover contrast in %s mode", theme)
+          .isGreaterThanOrEqualTo(4.5);
+      deleteButton.click();
+      Locator confirmDeleteButton = page.locator(".button.is-danger:not(.is-light)").first();
+      confirmDeleteButton.waitFor();
+      assertThat(((Number) confirmDeleteButton.evaluate(contrastFn)).doubleValue())
+          .as("Knowledge Confirm Delete solid danger rest contrast in %s mode", theme)
+          .isGreaterThanOrEqualTo(4.5);
+      confirmDeleteButton.hover();
+      assertThat(((Number) confirmDeleteButton.evaluate(contrastFn)).doubleValue())
+          .as("Knowledge Confirm Delete solid danger hover contrast in %s mode", theme)
+          .isGreaterThanOrEqualTo(4.5);
+      page.screenshot(
+          new Page.ScreenshotOptions()
+              .setPath(captureDir.resolve("knowledge-confirm-" + theme + "-1440.png"))
+              .setFullPage(true));
+      deleteButton.click();
+      Boolean selectAligned =
+          (Boolean)
+              page.evaluate(
+                  """
+                  () => {
+                    const wrappers = Array.from(document.querySelectorAll('.select:not(.is-multiple)'));
+                    if (wrappers.length === 0) return true;
+                    return wrappers.every(wrapper => {
+                      const sel = wrapper.querySelector('select');
+                      if (!sel) return true;
+                      const wh = wrapper.getBoundingClientRect().height;
+                      const sh = sel.getBoundingClientRect().height;
+                      return Math.abs(wh - sh) <= 1.5 && getComputedStyle(wrapper).overflow === 'hidden';
+                    });
+                  }
+                  """);
+      assertThat(selectAligned)
+          .as(".select wrapper height alignment & overflow in %s mode", theme)
+          .isTrue();
+      assertThat(new AxeBuilder(page).analyze().getViolations())
+          .as("Axe violations on /knowledge in %s mode", theme)
+          .isEmpty();
+      page.screenshot(
+          new Page.ScreenshotOptions()
+              .setPath(captureDir.resolve("knowledge-" + theme + "-1440.png"))
+              .setFullPage(true));
+
+      // 2. /chat: Execution Inspector active vs inactive tab visual distinction + contrast
+      page.navigate(base() + "/chat");
+      Locator inspectorToggle = page.locator(".inspector-toggle");
+      inspectorToggle.waitFor();
+      if ("false".equals(inspectorToggle.getAttribute("aria-expanded"))) {
+        inspectorToggle.click();
+      }
+      Locator activeTab =
+          page.locator(".chat-inspector [role='tablist'] .zalava-button[aria-selected='true']")
+              .first();
+      Locator inactiveTab =
+          page.locator(".chat-inspector [role='tablist'] .zalava-button[aria-selected='false']")
+              .first();
+      activeTab.waitFor();
+      inactiveTab.waitFor();
+      String activeBg = (String) activeTab.evaluate("el => getComputedStyle(el).backgroundColor");
+      String inactiveBg =
+          (String) inactiveTab.evaluate("el => getComputedStyle(el).backgroundColor");
+      assertThat(activeBg)
+          .as("Inspector active vs inactive tab background distinction in %s mode", theme)
+          .isNotEqualTo(inactiveBg);
+      assertThat(((Number) activeTab.evaluate(contrastFn)).doubleValue())
+          .as("Inspector active tab contrast in %s mode", theme)
+          .isGreaterThanOrEqualTo(4.5);
+      assertThat(((Number) inactiveTab.evaluate(contrastFn)).doubleValue())
+          .as("Inspector inactive tab contrast in %s mode", theme)
+          .isGreaterThanOrEqualTo(4.5);
+      page.screenshot(
+          new Page.ScreenshotOptions()
+              .setPath(captureDir.resolve("chat-inspector-" + theme + "-1440.png")));
+
+      // 3. /modules/surface & /zalava/accounts/permissions/surface screenshots + axe
+      page.navigate(base() + "/modules/surface");
+      page.locator("[data-trusted-surface='true'][data-surface-kind='module-list']").waitFor();
+      page.screenshot(
+          new Page.ScreenshotOptions()
+              .setPath(captureDir.resolve("modules-surface-" + theme + "-1440.png"))
+              .setFullPage(true));
+
+      page.navigate(base() + "/zalava/accounts/permissions/surface");
+      page.locator("[data-trusted-surface='true'][data-surface-kind='role-permissions']").waitFor();
+      page.screenshot(
+          new Page.ScreenshotOptions()
+              .setPath(captureDir.resolve("permissions-surface-" + theme + "-1440.png"))
+              .setFullPage(true));
+    }
+
+    // Tablet (768x1024) & phone (390x844) overflow checks on /knowledge
+    page.setViewportSize(768, 1024);
+    page.navigate(base() + "/knowledge");
+    assertThat(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        .as("No horizontal overflow on /knowledge at 768px")
+        .isEqualTo(true);
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("knowledge-dark-768.png"))
+            .setFullPage(true));
+
+    page.setViewportSize(390, 844);
+    page.navigate(base() + "/knowledge");
+    assertThat(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        .as("No horizontal overflow on /knowledge at 390px")
+        .isEqualTo(true);
+    page.screenshot(
+        new Page.ScreenshotOptions()
+            .setPath(captureDir.resolve("knowledge-dark-390.png"))
+            .setFullPage(true));
+  }
+
   private String base() {
     return "http://127.0.0.1:" + port;
   }
