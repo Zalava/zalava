@@ -44,11 +44,33 @@
   const menu = document.getElementById('zalava-product-navigation');
   if (burger && menu) {
     let previousFocus;
-    const close = () => { menu.classList.remove('is-active'); burger.classList.remove('is-active'); burger.setAttribute('aria-expanded', 'false'); previousFocus?.focus(); };
+    const backdrop = document.createElement('div');
+    backdrop.className = 'zalava-nav-backdrop';
+    backdrop.setAttribute('aria-hidden', 'true');
+    menu.parentNode.insertBefore(backdrop, menu);
+    const setMainInert = (inert) => {
+      document.querySelectorAll('body > main, body > #root, body > .advanced-destinations').forEach(el => {
+        el.inert = inert;
+      });
+    };
+    const close = () => {
+      menu.classList.remove('is-active');
+      burger.classList.remove('is-active');
+      backdrop.classList.remove('is-active');
+      burger.setAttribute('aria-expanded', 'false');
+      setMainInert(false);
+      previousFocus?.focus();
+    };
     burger.addEventListener('click', () => {
       if (menu.classList.contains('is-active')) return close();
-      previousFocus = document.activeElement; menu.classList.add('is-active'); burger.classList.add('is-active'); burger.setAttribute('aria-expanded', 'true');
+      previousFocus = document.activeElement;
+      menu.classList.add('is-active');
+      burger.classList.add('is-active');
+      backdrop.classList.add('is-active');
+      burger.setAttribute('aria-expanded', 'true');
+      setMainInert(true);
     });
+    backdrop.addEventListener('click', close);
     menu.querySelector('.zalava-navigation-close')?.addEventListener('click', close);
     menu.querySelectorAll('a').forEach(link => link.addEventListener('click', close));
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && menu.classList.contains('is-active')) close(); });
@@ -122,4 +144,89 @@ document.querySelectorAll('time[data-local-time]').forEach(element => {
   form.addEventListener('change', () => { status.textContent = changed() ? 'Unsaved changes' : ''; });
   form.addEventListener('submit', () => { submitting = true; status.textContent = 'Saving…'; });
   window.addEventListener('beforeunload', event => { if (!submitting && changed()) event.preventDefault(); });
+})();
+
+/* Light / Dark / System theme switcher and collapsible desktop navigation rail. */
+(() => {
+  const THEME_KEY = 'zalava.theme';
+  const RAIL_KEY = 'zalava.nav.collapsed';
+  const media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  const currentPreference = () => {
+    try { return localStorage.getItem(THEME_KEY) || 'system'; } catch { return 'system'; }
+  };
+
+  const resolveTheme = (pref) => {
+    if (pref === 'dark' || pref === 'light') return pref;
+    return media && media.matches ? 'dark' : 'light';
+  };
+
+  const syncThemeUi = (pref, resolved) => {
+    document.documentElement.dataset.theme = resolved;
+    document.documentElement.dataset.themePref = pref;
+    document.querySelectorAll('[data-theme-choice]').forEach(btn => {
+      const active = btn.dataset.themeChoice === pref;
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.classList.toggle('is-active', active);
+    });
+    document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
+      const actionLabel = resolved === 'dark' ? 'Light mode' : 'Dark mode';
+      btn.removeAttribute('aria-label');
+      btn.title = actionLabel;
+      btn.dataset.railTip = actionLabel;
+      const label = btn.querySelector('[data-theme-toggle-label]');
+      if (label) label.textContent = actionLabel;
+    });
+  };
+
+  const applyTheme = (pref) => {
+    try { localStorage.setItem(THEME_KEY, pref); } catch { /* Storage is optional. */ }
+    document.documentElement.classList.add('zalava-theme-switching');
+    syncThemeUi(pref, resolveTheme(pref));
+    void document.documentElement.offsetHeight;
+    document.documentElement.classList.remove('zalava-theme-switching');
+  };
+
+  syncThemeUi(currentPreference(), resolveTheme(currentPreference()));
+
+  document.addEventListener('click', event => {
+    const choice = event.target.closest('[data-theme-choice]');
+    if (choice) { applyTheme(choice.dataset.themeChoice); return; }
+    const toggle = event.target.closest('[data-theme-toggle]');
+    if (toggle) {
+      const resolved = resolveTheme(currentPreference());
+      applyTheme(resolved === 'dark' ? 'light' : 'dark');
+    }
+  });
+
+  if (media && media.addEventListener) {
+    media.addEventListener('change', () => {
+      if (currentPreference() === 'system') syncThemeUi('system', resolveTheme('system'));
+    });
+  }
+
+  const syncRailUi = (collapsed) => {
+    if (collapsed) {
+      document.documentElement.dataset.navCollapsed = 'true';
+    } else {
+      delete document.documentElement.dataset.navCollapsed;
+    }
+    document.querySelectorAll('[data-nav-collapse]').forEach(btn => {
+      btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      btn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+      btn.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    });
+  };
+
+  let collapsed = false;
+  try { collapsed = localStorage.getItem(RAIL_KEY) === 'true'; } catch { collapsed = false; }
+  syncRailUi(collapsed);
+
+  document.addEventListener('click', event => {
+    const btn = event.target.closest('[data-nav-collapse]');
+    if (!btn) return;
+    collapsed = document.documentElement.dataset.navCollapsed !== 'true';
+    try { localStorage.setItem(RAIL_KEY, collapsed ? 'true' : 'false'); } catch { /* Storage is optional. */ }
+    syncRailUi(collapsed);
+  });
 })();

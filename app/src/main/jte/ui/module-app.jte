@@ -16,7 +16,7 @@
     <meta name="zalava-csrf-token" content="${csrf.getToken()}">
   @endif
     <link rel="stylesheet" href="/css/vendor/bulma-1.0.4.min.css">
-    <link rel="stylesheet" href="/zalava-tokens.css">
+    @template.ui.themeBoot()<link rel="stylesheet" href="/zalava-tokens.css">
 <link rel="stylesheet" href="/zalava-ui.css">
 <script src="/zalava-ui.js" defer></script>
 </head>

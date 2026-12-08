@@ -1,57 +1,100 @@
-/* Shared semantic tokens for the server shell and chat. */
+/* Shared semantic tokens for Zalava: Option A (Warm Calm Assistant).
+ * Supports Light & Dark themes (WCAG 2.2 AA contrast) and pointer-aware density. */
 :root {
   color-scheme: light;
-  --zalava-color-canvas: #f5f7fb;
+  --zalava-color-canvas: #f7f5f0;
+  --zalava-color-sidebar: #efece5;
   --zalava-color-surface: #ffffff;
   --zalava-color-surface-raised: #ffffff;
-  --zalava-color-text: #172033;
-  --zalava-color-text-muted: #59647a;
-  --zalava-color-border: #dbe1ec;
-  --zalava-color-primary: #1959a6;
-  --zalava-color-primary-strong: #124786;
-  --zalava-color-primary-soft: #e8f0ff;
+  --zalava-color-surface-subtle: #fbf9f6;
+  --zalava-color-text: #1c1917;
+  --zalava-color-text-muted: #57534e;
+  --zalava-color-border: #e4dfd5;
+  --zalava-color-border-strong: #d2cbbf;
+  --zalava-color-border-control: #8a837a;
+  --zalava-color-primary: #0f766e;
+  --zalava-color-primary-strong: #0b5d57;
+  --zalava-color-primary-soft: #e6f4f1;
+  --zalava-color-primary-text: #0f766e;
   --zalava-color-on-primary: #ffffff;
-  --zalava-color-success: #18794e;
-  --zalava-color-success-soft: #dcf6e8;
-  --zalava-color-warning: #9a6100;
-  --zalava-color-warning-soft: #fff1d6;
-  --zalava-color-danger: #b42318;
-  --zalava-color-danger-soft: #ffebe9;
-  --zalava-font-sans: ui-sans-serif, system-ui, sans-serif;
-  --zalava-space-1: .25rem;
-  --zalava-space-2: .5rem;
-  --zalava-space-3: .75rem;
+  --zalava-color-success: #166534;
+  --zalava-color-success-soft: #e6f6ec;
+  --zalava-color-warning: #9a5b04;
+  --zalava-color-warning-soft: #fef3dc;
+  --zalava-color-danger: #b91c1c;
+  --zalava-color-danger-soft: #fdecec;
+
+  /* Typography */
+  --zalava-font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+  --zalava-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --zalava-text-xs: 0.75rem;
+  --zalava-text-sm: 0.8125rem;
+  --zalava-text-body: 0.875rem;
+  --zalava-text-md: 0.9375rem;
+  --zalava-text-lg: 1.125rem;
+  --zalava-text-xl: 1.3125rem;
+
+  /* Spacing & pointer-aware density (desktop pointer: fine defaults) */
+  --zalava-space-1: 0.25rem;
+  --zalava-space-2: 0.5rem;
+  --zalava-space-3: 0.75rem;
   --zalava-space-4: 1rem;
+  --zalava-space-5: 1.25rem;
   --zalava-space-6: 1.5rem;
-  --zalava-radius-sm: .5rem;
-  --zalava-radius-md: .75rem;
-  --zalava-radius-lg: 1rem;
-  --zalava-shadow-sm: 0 1px 3px rgb(23 32 51 / 8%);
-  --zalava-shadow-md: 0 12px 30px rgb(23 32 51 / 10%);
-  --zalava-focus-ring: 0 0 0 3px rgb(25 89 166 / 35%);
+  --zalava-ctrl-h: 2rem;
+  --zalava-ctrl-h-sm: 1.75rem;
+  --zalava-ctrl-px: 0.75rem;
+  --zalava-nav-h: 2.125rem;
+  --zalava-card-pad: 1rem;
+  --zalava-sidebar-w: 13.5rem;
+  --zalava-sidebar-rail-w: 3.5rem;
+
+  /* Shape, elevation & motion */
+  --zalava-radius-sm: 0.5rem;
+  --zalava-radius-md: 0.6875rem;
+  --zalava-radius-lg: 0.875rem;
+  --zalava-shadow-sm: 0 1px 2px rgb(28 25 23 / 5%);
+  --zalava-shadow-md: 0 8px 22px rgb(28 25 23 / 8%);
+  --zalava-focus-ring: 0 0 0 3px rgb(15 118 110 / 32%);
   --zalava-motion-fast: 120ms ease;
-  --zalava-layer-raised: 1;
+  --zalava-layer-raised: 20;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --zalava-color-canvas: #111827;
-  --zalava-color-surface: #182235;
-  --zalava-color-surface-raised: #202c42;
-  --zalava-color-text: #edf2ff;
-  --zalava-color-text-muted: #b5c0d6;
-  --zalava-color-border: #35435d;
-  --zalava-color-primary: #8ab8ff;
-  --zalava-color-primary-strong: #b8d3ff;
-  --zalava-color-primary-soft: #1c3968;
-  --zalava-color-on-primary: #0b1930;
-  --zalava-color-success: #6ee7a8;
-  --zalava-color-success-soft: #153e30;
-  --zalava-color-warning: #ffd37a;
-  --zalava-color-warning-soft: #4b3510;
-  --zalava-color-danger: #ffaaa3;
-  --zalava-color-danger-soft: #54251f;
-  --zalava-shadow-sm: 0 1px 3px rgb(0 0 0 / 30%);
-  --zalava-shadow-md: 0 12px 30px rgb(0 0 0 / 35%);
-  --zalava-focus-ring: 0 0 0 3px rgb(138 184 255 / 45%);
+  --zalava-color-canvas: #141311;
+  --zalava-color-sidebar: #1b1916;
+  --zalava-color-surface: #211f1c;
+  --zalava-color-surface-raised: #26231f;
+  --zalava-color-surface-subtle: #191714;
+  --zalava-color-text: #f5f2ec;
+  --zalava-color-text-muted: #a8a29e;
+  --zalava-color-border: #312d28;
+  --zalava-color-border-strong: #443e37;
+  --zalava-color-border-control: #78716c;
+  --zalava-color-primary: #14b8a6;
+  --zalava-color-primary-strong: #2dd4bf;
+  --zalava-color-primary-soft: #133532;
+  --zalava-color-primary-text: #5eead4;
+  --zalava-color-on-primary: #042f2e;
+  --zalava-color-success: #6ee7b7;
+  --zalava-color-success-soft: #133126;
+  --zalava-color-warning: #fcd34d;
+  --zalava-color-warning-soft: #3b2b10;
+  --zalava-color-danger: #fca5a5;
+  --zalava-color-danger-soft: #3d1a1a;
+  --zalava-shadow-sm: 0 1px 2px rgb(0 0 0 / 28%);
+  --zalava-shadow-md: 0 8px 24px rgb(0 0 0 / 40%);
+  --zalava-focus-ring: 0 0 0 3px rgb(94 234 212 / 40%);
+}
+
+/* Comfortable touch targets on coarse pointers and narrow phone viewports. */
+@media (pointer: coarse), (max-width: 640px) {
+  :root {
+    --zalava-ctrl-h: 2.75rem;
+    --zalava-ctrl-h-sm: 2.5rem;
+    --zalava-ctrl-px: 0.875rem;
+    --zalava-nav-h: 2.75rem;
+    --zalava-card-pad: 0.875rem;
+  }
 }

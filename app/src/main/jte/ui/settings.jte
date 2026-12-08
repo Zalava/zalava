@@ -23,7 +23,7 @@
 @param NavigationModel navigation
 <!doctype html><html lang="en" data-theme="light"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Zalava Settings</title>
-<link rel="stylesheet" href="/css/vendor/bulma-1.0.4.min.css"><link rel="stylesheet" href="/zalava-tokens.css">
+<link rel="stylesheet" href="/css/vendor/bulma-1.0.4.min.css">@template.ui.themeBoot()<link rel="stylesheet" href="/zalava-tokens.css">
 <link rel="stylesheet" href="/zalava-ui.css">
 <script src="/zalava-ui.js" defer></script>
 </head><body>
@@ -55,14 +55,13 @@
 </select></div></div><button class="button is-light" type="submit">Choose provider</button></form>
 <hr><h3 class="title is-5">${providerSettings.provider().label()} configuration</h3>
 <p class="has-text-grey mb-4">${providerSettings.provider().help()}</p>
-<form method="post" action="/settings/provider"><input type="hidden" name="${csrf.getParameterName()}" value="${csrf.getToken()}"><input type="hidden" name="provider" value="${providerSettings.provider().id()}">
+<form method="post" action="/settings/provider" class="settings-provider-form"><input type="hidden" name="${csrf.getParameterName()}" value="${csrf.getToken()}"><input type="hidden" name="provider" value="${providerSettings.provider().id()}">
 @for(var field : providerSettings.fields())
 <div class="field"><label class="label" for="provider-${field.name()}">${field.label()} <span class="field-requirement">${field.required() ? "(required)" : "(optional)"}</span></label>
 <div class="control"><input class="input" id="provider-${field.name()}" name="${field.name()}" type="${field.secret() ? "password" : "text"}" value="${field.secret() ? "" : providerValues.getOrDefault(field.name(), field.value())}" aria-invalid="${providerFieldErrors.containsKey(field.name()) ? "true" : null}" aria-describedby="provider-help-${field.name()}${providerFieldErrors.containsKey(field.name()) ? " provider-error-" + field.name() : ""}" required="${field.required() && !field.savedSecret()}" autocomplete="${field.secret() ? "new-password" : "off"}" maxlength="8192"></div>
 @if(field.secret() && field.savedSecret())<label class="checkbox mt-2"><input type="checkbox" name="clear-${field.name()}" value="true"> Remove saved credential (provide a replacement if required)</label>@endif
-<p class="help" id="provider-help-${field.name()}">${field.secret() ? "Leave blank to keep a saved credential. Enter a replacement only to change it." : field.required() ? "Required for this provider." : "Optional for this provider."}</p>
+<p class="help" id="provider-help-${field.name()}">${field.secret() ? (field.savedSecret() ? "A credential is saved. Leave blank to keep it, or enter a replacement." : "Stored privately; never shown after saving.") : field.required() ? "Required for this provider." : "Optional for this provider."}</p>
 @if(providerFieldErrors.containsKey(field.name()))<p class="field-error" id="provider-error-${field.name()}">${providerFieldErrors.get(field.name())}</p>@endif
-@if(field.secret())<p class="help">${field.savedSecret() ? "A credential is saved. Leave blank to keep it, or enter a replacement." : "Stored privately; never shown after saving."}</p>@endif
 </div>
 @endfor
 <button class="button is-primary mt-3" type="submit">Save provider</button></form>
@@ -92,6 +91,6 @@
 @endif
 </section>
 @else
-<section class="box settings-card"><h2 class="title is-4">Permissions & interface</h2><div class="settings-default"><div><p class="has-text-weight-semibold">Side-effecting tool calls</p><p class="has-text-grey">Require your approval before execution.</p></div><span class="tag is-success is-light">Protected</span></div><div class="settings-default"><div><p class="has-text-weight-semibold">Interface theme</p><p class="has-text-grey">Pinned for consistent product readability.</p></div><span class="tag is-light">Light</span></div><a class="button is-light mt-4" href="/zalava/control">Open advanced settings</a></section>
+<section class="box settings-card"><h2 class="title is-4">Permissions & interface</h2><div class="settings-default"><div><p class="has-text-weight-semibold">Side-effecting tool calls</p><p class="has-text-grey">Require your approval before execution.</p></div><span class="tag is-success is-light">Protected</span></div><div class="settings-default"><div><p class="has-text-weight-semibold">Interface theme</p><p class="has-text-grey">Follow your system appearance or lock Light or Dark mode across Zalava.</p></div><div class="zalava-theme-switcher" role="group" aria-label="Interface theme"><button type="button" class="zalava-theme-option" data-theme-choice="system" aria-pressed="true">System</button><button type="button" class="zalava-theme-option" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" class="zalava-theme-option" data-theme-choice="dark" aria-pressed="false">Dark</button></div></div><div class="settings-default"><div><p class="has-text-weight-semibold">Interface density</p><p class="has-text-grey">Compact controls on desktop pointers; larger touch-friendly targets on touchscreens and narrow viewports.</p></div><span class="tag is-light">Pointer-aware</span></div><a class="button is-light mt-4" href="/zalava/control">Open advanced settings</a></section>
 @endif
 </div></div></div></main></body></html>

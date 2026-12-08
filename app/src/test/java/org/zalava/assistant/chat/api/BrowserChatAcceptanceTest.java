@@ -123,7 +123,7 @@ class BrowserChatAcceptanceTest {
                     null,
                     List.of(),
                     Map.of()));
-        String conversation = page.locator("select[aria-label='Select conversation']").inputValue();
+        String conversation = activeConversationId(page);
         var request =
             approvalRequests.create(
                 provider,
@@ -369,19 +369,17 @@ class BrowserChatAcceptanceTest {
         page.locator(".messages .answer-content").getByText("12:34:56Z").waitFor();
         assertThat(page.locator("body").innerText()).contains("what time is it now");
 
-        String originalConversation =
-            page.locator("select[aria-label='Select conversation']").inputValue();
+        String originalConversation = activeConversationId(page);
         page.locator("#message").fill("first shell prompt");
         page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send")).click();
         page.locator(".messages").getByText("first shell prompt").waitFor();
         page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("New conversation"))
             .click();
         page.waitForFunction(
-            "document.querySelector(\"select[aria-label='Select conversation']\").options.length === 2");
-        String newConversation =
-            page.locator("select[aria-label='Select conversation']").inputValue();
+            "() => document.querySelectorAll('.conversation-item[data-conversation-id]').length === 2");
+        String newConversation = activeConversationId(page);
         assertThat(newConversation).isNotEqualTo(originalConversation);
-        page.locator("select[aria-label='Select conversation']").selectOption(originalConversation);
+        selectConversationFromSidebar(page, originalConversation);
         page.locator(".messages").getByText("first shell prompt").waitFor();
 
         page.locator("#message").fill("unfinished draft");
@@ -409,7 +407,7 @@ class BrowserChatAcceptanceTest {
         assertThat(page.locator(".messages").getAttribute("aria-busy")).isEqualTo("false");
 
         page.setViewportSize(375, 667);
-        assertThat(page.locator("select[aria-label='Select conversation']").isVisible()).isTrue();
+        assertThat(page.locator(".conversation-sidebar-toggle").isVisible()).isTrue();
         assertThat(page.locator("#message").isVisible()).isTrue();
         assertThat(
                 page.getByRole(
@@ -433,7 +431,7 @@ class BrowserChatAcceptanceTest {
         conversations.saveAll(actor, source, sourceMessages);
         page.reload();
         page.getByText("Connected").waitFor();
-        page.locator("select[aria-label='Select conversation']").selectOption(source.value());
+        selectConversationFromSidebar(page, source.value());
         page.getByRole(AriaRole.HEADING, new Page.GetByRoleOptions().setName("telegram history"))
             .waitFor();
         PlaywrightAssertions.assertThat(page.locator("#message")).hasCount(0);
@@ -443,7 +441,7 @@ class BrowserChatAcceptanceTest {
             .isEqualTo("Continue conversation");
         page.keyboard().press("Enter");
         page.locator("#message").waitFor();
-        String targetId = page.locator("select[aria-label='Select conversation']").inputValue();
+        String targetId = activeConversationId(page);
         assertThat(targetId).isNotEqualTo(source.value());
         page.locator(".messages").getByText("Channel source answer").waitFor();
         page.locator("#message").fill("what time is it now");
@@ -451,7 +449,7 @@ class BrowserChatAcceptanceTest {
         page.locator(".messages .answer-content").getByText("12:34:56Z").waitFor();
         page.reload();
         page.getByText("Connected").waitFor();
-        page.locator("select[aria-label='Select conversation']").selectOption(targetId);
+        selectConversationFromSidebar(page, targetId);
         page.locator(".messages .answer-content").getByText("12:34:56Z").waitFor();
         assertThat(conversations.findByReference(actor, source)).isEqualTo(sourceMessages);
         var targetMessages =
@@ -482,7 +480,7 @@ class BrowserChatAcceptanceTest {
         links.revoke(actor, link.id());
         page.reload();
         page.getByText("Connected").waitFor();
-        page.locator("select[aria-label='Select conversation']").selectOption(source.value());
+        selectConversationFromSidebar(page, source.value());
         page.getByText("Continuation is unavailable for this channel identity or destination.")
             .waitFor();
         assertThat(
@@ -635,13 +633,12 @@ class BrowserChatAcceptanceTest {
       throws Exception {
     try (BrowserContext context = browser.newContext()) {
       Page page = context.newPage();
+      page.setViewportSize(1440, 900);
       signInDisposableMember(page);
-      var selector =
-          page.getByRole(
-              AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Select conversation"));
+      var current = page.locator(".conversation-current");
       page.waitForFunction(
-          "() => document.querySelector('select[aria-label=\"Select conversation\"]')?.value !== ''");
-      assertThat(selector.locator("option:checked").innerText()).contains("New conversation");
+          "() => (document.querySelector('.conversation-current')?.dataset.activeConversation || '') !== ''");
+      assertThat(current.innerText()).contains("New conversation");
       page.locator("#message").fill("Plan the school trip for Tuesday.");
       page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
           .click();
@@ -649,9 +646,9 @@ class BrowserChatAcceptanceTest {
               "Hello from the component test model.", new Page.GetByTextOptions().setExact(true))
           .waitFor();
       page.waitForFunction(
-          "() => document.querySelector('select[aria-label=\"Select conversation\"] option:checked').textContent.includes('school trip')");
-      assertThat(selector.locator("option:checked").innerText()).containsPattern("[0-9]{4}");
-      String firstId = selector.inputValue();
+          "() => document.querySelector('.conversation-current')?.textContent.includes('school trip')");
+      assertThat(current.innerText()).containsPattern("[0-9]{4}");
+      String firstId = activeConversationId(page);
       page.locator(".conversation-options summary").click();
       page.getByLabel("Conversation name", new Page.GetByLabelOptions().setExact(true))
           .fill("School trip planning");
@@ -659,7 +656,7 @@ class BrowserChatAcceptanceTest {
               AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save name").setExact(true))
           .click();
       page.waitForFunction(
-          "() => document.querySelector('select[aria-label=\"Select conversation\"] option:checked').textContent.includes('School trip planning')");
+          "() => document.querySelector('.conversation-current')?.textContent.includes('School trip planning')");
       for (int width : new int[] {390, 768, 1440}) {
         page.setViewportSize(width, 900);
         settleChatNavigation(page);
@@ -670,6 +667,9 @@ class BrowserChatAcceptanceTest {
                     .boundingBox()
                     .width)
             .isGreaterThan(100);
+        var popover = page.locator(".conversation-options[open] form").boundingBox();
+        assertThat(popover.x).isGreaterThanOrEqualTo(0);
+        assertThat(popover.x + popover.width).isLessThanOrEqualTo(width + 1.0);
         page.screenshot(
             new Page.ScreenshotOptions()
                 .setPath(
@@ -681,7 +681,7 @@ class BrowserChatAcceptanceTest {
               new Page.GetByRoleOptions().setName("New conversation").setExact(true))
           .click();
       page.waitForFunction(
-          "oldId => document.querySelector('select[aria-label=\"Select conversation\"]').value !== oldId",
+          "oldId => document.querySelector('.conversation-current')?.dataset.activeConversation !== oldId",
           firstId);
       page.locator("#message").fill("A different later conversation.");
       page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
@@ -689,7 +689,7 @@ class BrowserChatAcceptanceTest {
       page.getByText(
               "Hello from the component test model.", new Page.GetByTextOptions().setExact(true))
           .waitFor();
-      selector.selectOption(firstId);
+      selectConversationFromSidebar(page, firstId);
       page.getByText(
               "Plan the school trip for Tuesday.", new Page.GetByTextOptions().setExact(true))
           .waitFor();
@@ -698,10 +698,41 @@ class BrowserChatAcceptanceTest {
       page.getByText(
               "Plan the school trip for Tuesday.", new Page.GetByTextOptions().setExact(true))
           .waitFor();
-      assertThat(selector.inputValue()).isEqualTo(firstId);
-      assertThat(selector.locator("option:checked").innerText())
-          .contains("School trip planning")
-          .doesNotContain(firstId);
+      assertThat(activeConversationId(page)).isEqualTo(firstId);
+      assertThat(current.innerText()).contains("School trip planning").doesNotContain(firstId);
+      // Verify desktop sidebar collapse persistence and mobile slide-over drawer + Escape return.
+      page.screenshot(
+          new Page.ScreenshotOptions()
+              .setPath(Path.of("build/browser-acceptance/chat-sidebar-light-1440.png")));
+      var sidebarToggle = page.locator(".conversation-sidebar-toggle");
+      sidebarToggle.click();
+      PlaywrightAssertions.assertThat(sidebarToggle).hasAttribute("aria-expanded", "false");
+      page.reload();
+      page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
+      PlaywrightAssertions.assertThat(sidebarToggle).hasAttribute("aria-expanded", "false");
+      sidebarToggle.click();
+      PlaywrightAssertions.assertThat(sidebarToggle).hasAttribute("aria-expanded", "true");
+      // Verify roving-tabindex listbox ArrowDown navigation on desktop sidebar.
+      var activeOption = page.locator(".conversation-item.is-active");
+      activeOption.focus();
+      page.keyboard().press("ArrowUp");
+      PlaywrightAssertions.assertThat(page.locator(".conversation-item:not(.is-active)").first())
+          .isFocused();
+      page.locator("[data-theme-toggle]").click();
+      page.screenshot(
+          new Page.ScreenshotOptions()
+              .setPath(Path.of("build/browser-acceptance/chat-sidebar-dark-1440.png")));
+      page.setViewportSize(390, 844);
+      settleChatNavigation(page);
+      sidebarToggle.click();
+      PlaywrightAssertions.assertThat(page.locator("#chat-conversations")).isVisible();
+      page.waitForFunction(
+          "() => Math.abs(document.querySelector('#chat-conversations').getBoundingClientRect().left) < 0.5");
+      page.screenshot(
+          new Page.ScreenshotOptions()
+              .setPath(Path.of("build/browser-acceptance/chat-sidebar-dark-390.png")));
+      page.keyboard().press("Escape");
+      PlaywrightAssertions.assertThat(sidebarToggle).isFocused();
     }
   }
 
@@ -710,10 +741,12 @@ class BrowserChatAcceptanceTest {
       Browser browser) {
     try (BrowserContext context = browser.newContext()) {
       Page page = context.newPage();
+      page.setViewportSize(1440, 900);
       Actor actor = signInDisposableMember(page);
-      var selector = page.locator("select[aria-label='Select conversation']");
-      PlaywrightAssertions.assertThat(selector).hasValue(Pattern.compile(".+"));
-      String remembered = selector.inputValue();
+      var current = page.locator(".conversation-current");
+      PlaywrightAssertions.assertThat(current)
+          .hasAttribute("data-active-conversation", Pattern.compile(".+"));
+      String remembered = activeConversationId(page);
       var identity =
           new ExternalChannelIdentity("telegram", "delayed-snapshot-" + UUID.randomUUID());
       links.link(actor, identity, ChannelOperationScope.of("chat:send"));
@@ -752,7 +785,8 @@ class BrowserChatAcceptanceTest {
       page.reload();
       page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
       page.waitForFunction("window.heldConversationSnapshots.length > 0");
-      PlaywrightAssertions.assertThat(selector).isDisabled();
+      var firstItem = page.locator(".conversation-item").first();
+      PlaywrightAssertions.assertThat(firstItem).isDisabled();
       var create =
           page.getByRole(
               AriaRole.BUTTON,
@@ -772,16 +806,18 @@ class BrowserChatAcceptanceTest {
                 .setPath(Path.of("build/browser-acceptance/chat-initial-loading-" + width + ".png"))
                 .setFullPage(true));
       }
+      page.setViewportSize(1440, 900);
       page.evaluate("window.releaseConversationSnapshots()");
-      PlaywrightAssertions.assertThat(selector).hasValue(remembered);
-      PlaywrightAssertions.assertThat(selector).isEnabled();
+      PlaywrightAssertions.assertThat(current).hasAttribute("data-active-conversation", remembered);
+      PlaywrightAssertions.assertThat(firstItem).isEnabled();
       PlaywrightAssertions.assertThat(create).isEnabled();
-      selector.selectOption(source.value());
+      selectConversationFromSidebar(page, source.value());
       PlaywrightAssertions.assertThat(
               page.getByRole(
                   AriaRole.HEADING, new Page.GetByRoleOptions().setName("telegram history")))
           .isVisible();
-      PlaywrightAssertions.assertThat(selector).hasValue(source.value());
+      PlaywrightAssertions.assertThat(current)
+          .hasAttribute("data-active-conversation", source.value());
       PlaywrightAssertions.assertThat(page.locator("#message")).hasCount(0);
       PlaywrightAssertions.assertThat(
               page.getByText("Delayed channel answer", new Page.GetByTextOptions().setExact(true)))
@@ -812,11 +848,27 @@ class BrowserChatAcceptanceTest {
     }
   }
 
+  private String activeConversationId(Page page) {
+    page.waitForFunction(
+        "() => (document.querySelector('.conversation-current')?.dataset.activeConversation || '') !== ''");
+    return page.locator(".conversation-current").getAttribute("data-active-conversation");
+  }
+
+  private void selectConversationFromSidebar(Page page, String id) {
+    var toggle = page.locator(".conversation-sidebar-toggle");
+    if (!"true".equals(toggle.getAttribute("aria-expanded"))) {
+      toggle.click();
+    }
+    page.locator(".conversation-item[data-conversation-id='" + id + "']").click();
+  }
+
   private void settleChatNavigation(Page page) {
     page.waitForFunction(
         """
         () => {
           const menu = document.querySelector('.navbar-menu');
+          const animations = document.getAnimations().every(a => a.playState !== 'running');
+          if (!animations) return false;
           if (!menu || window.innerWidth > 1024) return true;
           const bounds = menu.getBoundingClientRect();
           return menu.classList.contains('is-active') ? Math.abs(bounds.left) < .5 : bounds.right <= .5;

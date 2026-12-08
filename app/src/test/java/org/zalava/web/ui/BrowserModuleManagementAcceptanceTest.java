@@ -171,9 +171,9 @@ class BrowserModuleManagementAcceptanceTest {
                 .screenshot(new Locator.ScreenshotOptions().setPath(baseline));
         var expected =
             Map.of(
-                390, "cec2d7ad8bab3cda1a898f8c1542a4dff5c3ae2c4895d2867fed1f5db5922b3d",
-                768, "f7e77921bbf516a7e66e77f5c6cdac3f3c4bd62a9a05711880549231fcc45e9f",
-                1440, "dd37d2426f2c2233a20e4421ee292eeb26cca962503319572f247c26fe7db635");
+                390, "283877ba3ca11d5b0d32b6aedb9b7827a205fac71057c0409b5dd5059bfeb86b",
+                768, "7973ca19281eeae791a49340f304845246df783f57fbf4b534e10f2cfd779e4c",
+                1440, "dfdc8781cd8f88387ca9d7866155e79d31924aecf1147aaea34632876bdee235");
         if (System.getenv("ZALAVA_CI_PLAYWRIGHT_VERSION") != null) {
           assertThat(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(image)))
               .as("Search form screenshot at %s px; actual: %s", width, baseline)

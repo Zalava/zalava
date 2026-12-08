@@ -217,7 +217,7 @@ class BrowserNavigationAcceptanceTest {
       var content = page.locator("main").boundingBox();
       assertThat(sidebar.x).isZero();
       assertThat(sidebar.y).isZero();
-      assertThat(sidebar.width).isEqualTo(240);
+      assertThat(sidebar.width).isEqualTo(216);
       assertThat(sidebar.height).isEqualTo(768);
       assertThat(content.x).isEqualTo(sidebar.width);
       assertThat(content.width).isEqualTo(1366 - sidebar.width);
@@ -240,8 +240,18 @@ class BrowserNavigationAcceptanceTest {
       page.route("https://**", route -> route.abort());
       page.reload();
       page.locator(".zalava-navbar").waitFor();
-      assertThat(page.locator(".zalava-navbar").boundingBox().width).isEqualTo(240);
-      assertThat(page.locator("main").boundingBox().x).isEqualTo(240);
+      assertThat(page.locator(".zalava-navbar").boundingBox().width).isEqualTo(216);
+      assertThat(page.locator("main").boundingBox().x).isEqualTo(216);
+      page.locator("[data-nav-collapse]").click();
+      page.waitForFunction("document.documentElement.dataset.navCollapsed === 'true'");
+      page.waitForFunction(
+          "Math.round(document.querySelector('.zalava-navbar').getBoundingClientRect().width) === 56");
+      assertThat(page.locator(".zalava-navbar").boundingBox().width)
+          .isCloseTo(56.0, Offset.offset(1.0));
+      assertThat(page.locator("main").boundingBox().x).isCloseTo(56.0, Offset.offset(1.0));
+      page.locator("[data-nav-collapse]").click();
+      page.waitForFunction(
+          "Math.round(document.querySelector('.zalava-navbar').getBoundingClientRect().width) === 216");
     }
   }
 

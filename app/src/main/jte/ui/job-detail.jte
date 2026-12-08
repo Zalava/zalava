@@ -16,7 +16,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${model.name()} - Zalava Task</title>
     <link rel="stylesheet" href="/css/vendor/bulma-1.0.4.min.css">
-    <link rel="stylesheet" href="/zalava-tokens.css">
+    @template.ui.themeBoot()<link rel="stylesheet" href="/zalava-tokens.css">
 <link rel="stylesheet" href="/zalava-ui.css">
 <script src="/zalava-ui.js" defer></script>
 </head>

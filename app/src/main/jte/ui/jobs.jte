@@ -14,7 +14,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
  <title>Zalava Tasks</title>
     <link rel="stylesheet" href="/css/vendor/bulma-1.0.4.min.css">
-    <link rel="stylesheet" href="/zalava-tokens.css">
+    @template.ui.themeBoot()<link rel="stylesheet" href="/zalava-tokens.css">
 <link rel="stylesheet" href="/zalava-ui.css">
 <script src="/zalava-ui.js" defer></script>
 </head>
@@ -32,16 +32,18 @@
         </header>
 
         @if(model.totalJobs() == 0)
-            <section class="box jobs-empty has-text-centered py-6">
-                <h2 class="title is-4 mb-2">No tasks have been created yet.</h2>
-                <p class="has-text-grey">Start in Chat to create work for Zalava.</p>
-                <a class="button is-primary is-light mt-4" href="/chat">Open Chat</a>
+            <section class="box jobs-empty">
+                <div class="zalava-empty-inline">
+                    <h2 class="title is-5 mb-1">No tasks have been created yet.</h2>
+                    <p class="has-text-grey is-size-7">Start in Chat to create work for Zalava.</p>
+                    <a class="button is-primary is-light mt-3" href="/chat">Open Chat</a>
+                </div>
             </section>
         @else
             <div class="jobs-groups">
                 @for(JobGroup group : model.groups())
                     <section class="box jobs-group" data-group="${group.key()}" data-count="${group.jobs().size()}">
-                        <div class="level is-mobile mb-4">
+                        <div class="level is-mobile mb-3">
                             <div class="level-left">
                                 <h2 class="title is-4 mb-0">${group.title()}</h2>
                             </div>
@@ -61,9 +63,9 @@
                                                 <h3 class="has-text-weight-semibold mb-1"><a class="job-link" href="${job.url()}">${job.name()}</a></h3>
                                                 <span class="tag ${group.statusClass()}">${group.title()}</span>
                                             </div>
-                                            <p class="has-text-grey is-size-7 mb-2">Created ${job.createdAt()}</p>
+                                            <p class="has-text-grey is-size-7 job-meta-time">Created ${job.createdAt()}</p>
                                             @if(job.description() != null && !job.description().isBlank())
-                                                <p class="job-description">${job.description()}</p>
+                                                <p class="job-description mt-1">${job.description()}</p>
                                             @endif
                                         </div>
                                     </article>
