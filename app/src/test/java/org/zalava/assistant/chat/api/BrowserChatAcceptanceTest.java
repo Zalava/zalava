@@ -453,9 +453,9 @@ class BrowserChatAcceptanceTest {
                     AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Workspace details"));
             if (!"true".equals(disclosure.getAttribute("aria-expanded"))) disclosure.click();
           }
-          page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName("Tools")).click();
-          page.getByText("No pending permissions.").waitFor();
-          page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName("Tools"))
+          page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName("Run")).click();
+          page.getByText("Recent work for your account").waitFor();
+          page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName("Run"))
               .press("ArrowRight");
           assertThat(page.evaluate("document.activeElement.textContent")).isEqualTo("Context");
 

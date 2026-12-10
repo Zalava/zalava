@@ -23,6 +23,15 @@ function formatNumber(value) {
   return Math.round(value).toLocaleString("en-US");
 }
 
+function formatBudgetPair(used, budget) {
+  const formattedUsed = formatNumber(used);
+  const formattedBudget = formatNumber(budget);
+  if (formattedUsed === "Unavailable" && formattedBudget === "Unavailable") {
+    return "Unavailable";
+  }
+  return `${formattedUsed} / ${formattedBudget} chars`;
+}
+
 /**
  * Selected-message execution inspector rendered inside the collapsible right-hand Workspace panel.
  * Displays actor-filtered run overview, character/token metrics (truthfully marked Unavailable
@@ -225,20 +234,26 @@ export function MessageInspector({
 
           <section className="message-inspector-section" aria-label="Context used">
             <h3>Context used</h3>
-            <p className="message-inspector-summary">
-              {formatNumber(run.contextCharactersUsed)} / {formatNumber(run.contextCharacterBudget)} characters ·{" "}
-              {formatNumber(run.selectedToolCount)} tools available
-            </p>
-            {run.contextSources?.length > 0 && (
-              <ul className="message-inspector-sources">
-                {run.contextSources.map((source, index) => (
-                  <li key={index}>
-                    {source.sourceType.replaceAll("_", " ")}: {formatNumber(source.charactersUsed)} /{" "}
-                    {formatNumber(source.charactersAvailable)} characters
-                  </li>
-                ))}
-              </ul>
-            )}
+            <dl className="message-inspector-grid">
+              <div>
+                <dt>Budget used</dt>
+                <dd>{formatBudgetPair(run.contextCharactersUsed, run.contextCharacterBudget)}</dd>
+              </div>
+              <div>
+                <dt>Available tools</dt>
+                <dd>{formatNumber(run.selectedToolCount)}</dd>
+              </div>
+              {run.contextSources?.map((source, index) => {
+                const label = String(source.sourceType || "").replaceAll("_", " ").toLowerCase();
+                const title = label ? label.charAt(0).toUpperCase() + label.slice(1) : "Source";
+                return (
+                  <div key={index}>
+                    <dt>{title}</dt>
+                    <dd>{formatBudgetPair(source.charactersUsed, source.charactersAvailable)}</dd>
+                  </div>
+                );
+              })}
+            </dl>
           </section>
         </>
       )}
