@@ -7,23 +7,19 @@ import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.assertions.PlaywrightAssertions;
-import com.microsoft.playwright.junit.UsePlaywright;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.ColorScheme;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
+import org.zalava.support.BrowserZalavaAcceptanceTest;
+import org.zalava.support.DelegatingTestChatModel;
 
 /**
  * Real-browser acceptance tests for UI-CHAT-INSPECT-01: selected-message execution inspector,
@@ -31,34 +27,16 @@ import org.zalava.identity.accounts.domain.AccountRole;
  * truthful Unavailable display for uninstrumented metrics, cross-conversation reset, keyboard
  * Escape/focus restoration, and responsive/theme screenshot capture.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
-@UsePlaywright
-@Import({
-  ChatControllerComponentTest.ChatModelTestConfiguration.class,
-  BrowserChatAccountConfiguration.class
-})
+@BrowserZalavaAcceptanceTest
 class BrowserMessageInspectorAcceptanceTest {
-
-  private static final Path WORKSPACE = workspace();
-  private static final String BOOTSTRAP_LOGIN = "inspector-boot-" + UUID.randomUUID();
 
   @LocalServerPort private int port;
   @Autowired private AccountLifecycle accounts;
+  @Autowired private DelegatingTestChatModel testChatModel;
 
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("zalava.accounts.bootstrap-login", () -> BOOTSTRAP_LOGIN);
-    registry.add("zalava.accounts.bootstrap-password", () -> "InspectBootPass-123");
-    registry.add("agent.channels.telegram.token", () -> "false");
-    registry.add("agent.channels.telegram.username", () -> "false");
-    registry.add("spring.ai.model.chat", () -> "openai");
-    registry.add("spring.ai.openai.api-key", () -> "local-scripted-model");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
+  @BeforeEach
+  void configureChatModel() {
+    testChatModel.use(new ChatControllerComponentTest.CapturingChatModel());
   }
 
   @Test
@@ -189,16 +167,5 @@ class BrowserMessageInspectorAcceptanceTest {
           return menu.classList.contains('is-active') ? Math.abs(bounds.left) < .5 : bounds.right <= .5;
         }
         """);
-  }
-
-  private static Path workspace() {
-    try {
-      Path root = Files.createTempDirectory("zalava-message-inspector-browser-");
-      Files.writeString(root.resolve("AGENT.md"), "Message inspector acceptance test workspace.");
-      Files.writeString(root.resolve("INFO.md"), "Disposable test environment.");
-      return root;
-    } catch (IOException ex) {
-      throw new ExceptionInInitializerError(ex);
-    }
   }
 }

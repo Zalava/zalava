@@ -12,49 +12,55 @@ import com.microsoft.playwright.options.AriaRole;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.core.annotation.Order;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
-import org.zalava.support.ZalavaComponentTestConfiguration;
+import org.zalava.modules.runtime.ManagedZalavaRuntime;
+import org.zalava.modules.runtime.ZalavaRuntime;
+import org.zalava.support.BrowserZalavaAcceptanceTest;
+import org.zalava.support.ZalavaComponentTestInitializer;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
-@Import({
-  ZalavaComponentTestConfiguration.class,
-  ModuleLifecycleComponentTest.FixtureConfiguration.class,
-  BrowserModuleLifecycleAcceptanceTest.AccountConfiguration.class
-})
+@BrowserZalavaAcceptanceTest
+@Import(ModuleLifecycleComponentTest.FixtureConfiguration.class)
 class BrowserModuleLifecycleAcceptanceTest {
-  private static final Path WORKSPACE = workspace();
   private static final String LOGIN = "module-lifecycle-" + UUID.randomUUID();
   private static final String PASSWORD = "ModuleLifecyclePassword-123";
 
   @LocalServerPort int port;
+  @Autowired AccountLifecycle accounts;
+  @Autowired ZalavaRuntime runtime;
 
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("zalava.module-configuration.root", WORKSPACE::toString);
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("zalava.accounts.bootstrap-login", () -> LOGIN);
-    registry.add("zalava.accounts.bootstrap-password", () -> PASSWORD);
-    registry.add("agent.channels.telegram.token", () -> "false");
-    registry.add("agent.channels.telegram.username", () -> "false");
-    registry.add("spring.ai.model.chat", () -> "unknown");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
+  @BeforeEach
+  void prepare() throws IOException {
+    resetFixture();
+    accounts
+        .findByLoginName(LOGIN)
+        .orElseGet(() -> accounts.create(LOGIN, PASSWORD, AccountRole.ADMIN));
+  }
+
+  @AfterEach
+  void cleanup() throws IOException {
+    resetFixture();
+  }
+
+  private void resetFixture() throws IOException {
+    ((ManagedZalavaRuntime) runtime).stop("lifecycle-fixture");
+    Path configDir =
+        ZalavaComponentTestInitializer.moduleConfigurationRootPath()
+            .resolve("module-configuration")
+            .resolve("lifecycle-fixture");
+    if (Files.exists(configDir)) {
+      try (var paths = Files.walk(configDir)) {
+        paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+      }
+    }
   }
 
   @Test
@@ -142,25 +148,5 @@ class BrowserModuleLifecycleAcceptanceTest {
 
   private String baseUrl() {
     return "http://127.0.0.1:" + port;
-  }
-
-  private static Path workspace() {
-    try {
-      return Files.createTempDirectory("zalava-module-lifecycle-browser-");
-    } catch (IOException exception) {
-      throw new ExceptionInInitializerError(exception);
-    }
-  }
-
-  @TestConfiguration(proxyBeanMethods = false)
-  static class AccountConfiguration {
-    @Bean
-    @Order(-100)
-    ApplicationRunner lifecycleBrowserAccount(AccountLifecycle accounts) {
-      return arguments ->
-          accounts
-              .findByLoginName(LOGIN)
-              .orElseGet(() -> accounts.create(LOGIN, PASSWORD, AccountRole.ADMIN));
-    }
   }
 }

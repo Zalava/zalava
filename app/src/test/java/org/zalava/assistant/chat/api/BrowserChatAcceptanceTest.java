@@ -10,7 +10,6 @@ import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Tracing;
 import com.microsoft.playwright.assertions.PlaywrightAssertions;
-import com.microsoft.playwright.junit.UsePlaywright;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.SameSiteAttribute;
 import com.microsoft.playwright.options.WaitForSelectorState;
@@ -22,15 +21,12 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Pattern;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.api.InvocationContext;
 import org.zalava.api.ProviderDescriptor;
 import org.zalava.api.ZalavaProvider;
@@ -48,6 +44,8 @@ import org.zalava.identity.accounts.domain.Actor;
 import org.zalava.identity.channels.application.port.in.ChannelIdentityLinks;
 import org.zalava.identity.channels.domain.ChannelOperationScope;
 import org.zalava.identity.channels.domain.ExternalChannelIdentity;
+import org.zalava.support.BrowserZalavaAcceptanceTest;
+import org.zalava.support.DelegatingTestChatModel;
 import tools.jackson.databind.node.JsonNodeFactory;
 
 /**
@@ -55,16 +53,10 @@ import tools.jackson.databind.node.JsonNodeFactory;
  * model: the HTTP server, JTE assets, WebSocket transport and conversation persistence all run
  * exactly as they do in Zalava.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
-@UsePlaywright
-@Import({
-  ChatControllerComponentTest.ChatModelTestConfiguration.class,
-  BrowserChatAccountConfiguration.class
-})
+@BrowserZalavaAcceptanceTest
+@Import(TimeModuleFixtureConfiguration.class)
 class BrowserChatAcceptanceTest {
 
-  private static final Path WORKSPACE = workspace();
   static final String LOGIN = "browser-test-" + UUID.randomUUID();
 
   @LocalServerPort private int port;
@@ -80,19 +72,14 @@ class BrowserChatAcceptanceTest {
   @Qualifier("actorConversations")
   private ActorConversations conversations;
 
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("zalava.accounts.bootstrap-login", () -> LOGIN);
-    registry.add("zalava.accounts.bootstrap-password", () -> "BrowserTestPassword-123");
-    registry.add("agent.channels.telegram.token", () -> "false");
-    registry.add("agent.channels.telegram.username", () -> "false");
-    registry.add("spring.ai.model.chat", () -> "openai");
-    registry.add("spring.ai.openai.api-key", () -> "local-scripted-model");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
+  @Autowired private DelegatingTestChatModel testChatModel;
+
+  @BeforeEach
+  void prepare() {
+    testChatModel.use(new ChatControllerComponentTest.CapturingChatModel());
+    accounts
+        .findByLoginName(LOGIN)
+        .orElseGet(() -> accounts.create(LOGIN, "BrowserTestPassword-123", AccountRole.ADMIN));
   }
 
   @Test
@@ -887,16 +874,5 @@ class BrowserChatAcceptanceTest {
     page.waitForURL("**/chat");
     page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
     return new Actor(account.id());
-  }
-
-  private static Path workspace() {
-    try {
-      Path root = Files.createTempDirectory("zalava-browser-acceptance-");
-      Files.writeString(root.resolve("AGENT.md"), "Browser acceptance test workspace.");
-      Files.writeString(root.resolve("INFO.md"), "Disposable test environment.");
-      return root;
-    } catch (IOException exception) {
-      throw new ExceptionInInitializerError(exception);
-    }
   }
 }

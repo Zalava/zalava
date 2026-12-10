@@ -13,17 +13,15 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.security.test.context.support.WithMockUser;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.zalava.api.InvocationContext;
 import org.zalava.api.ProviderCapabilities;
@@ -35,7 +33,8 @@ import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.Account;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
-import org.zalava.support.AuthenticatedMockMvcTestConfiguration;
+import org.zalava.support.AuthenticatedZalavaComponentTest;
+import org.zalava.support.ZalavaComponentTestInitializer;
 import org.zalava.tasks.application.port.out.ActorTaskStore;
 import org.zalava.tasks.application.port.out.TaskStore;
 import org.zalava.tasks.domain.ActorTaskExecutionReference;
@@ -43,14 +42,12 @@ import org.zalava.tasks.domain.ActorTaskReference;
 import org.zalava.tasks.domain.Task;
 import tools.jackson.databind.node.JsonNodeFactory;
 
-@SpringBootTest
-@AutoConfigureMockMvc
-@org.springframework.context.annotation.Import(AuthenticatedMockMvcTestConfiguration.class)
+@AuthenticatedZalavaComponentTest
+@ResourceLock("mutable-component-workspace")
 @WithMockUser(username = "dashboard-admin", roles = "ADMIN")
 class DashboardControllerComponentTest {
 
-  private static final Path WORKSPACE = createWorkspace();
-  private static final AtomicInteger LOGINS = new AtomicInteger();
+  private static final Path WORKSPACE = ZalavaComponentTestInitializer.workspacePath();
 
   @Autowired private MockMvc mockMvc;
   @Autowired private AccountLifecycle accounts;
@@ -66,39 +63,38 @@ class DashboardControllerComponentTest {
             .orElseGet(
                 () ->
                     accounts.create(
-                        "dashboard-admin",
-                        "TestBootstrapPassword-123",
-                        org.zalava.identity.accounts.domain.AccountRole.ADMIN));
+                        "dashboard-admin", "TestBootstrapPassword-123", AccountRole.ADMIN));
     if (administrator.passwordChangeRequired()) {
       accounts.changePassword(
           administrator.id(), "TestBootstrapPassword-123", "AdministratorPassword-123");
     }
   }
 
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("zalava.accounts.bootstrap-login", () -> "dashboard-admin");
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    org.zalava.support.PostgreSqlTestDatabase.register(registry);
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("spring.ai.model.chat", () -> "unknown");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
-  }
-
   @Test
   void rendersLegacyDashboardWithCountsAndCurrentWork() throws Exception {
-    legacyTasks.save(task("Running legacy job", Instant.now(), Task.Status.in_progress));
-    legacyTasks.save(task("Awaiting legacy job", Instant.now(), Task.Status.awaiting_human_input));
-    legacyTasks.save(task("Completed legacy job", Instant.now(), Task.Status.completed));
+    try {
+      legacyTasks.save(task("Running legacy job", Instant.now(), Task.Status.in_progress));
+      legacyTasks.save(
+          task("Awaiting legacy job", Instant.now(), Task.Status.awaiting_human_input));
+      legacyTasks.save(task("Completed legacy job", Instant.now(), Task.Status.completed));
 
-    mockMvc
-        .perform(get("/dashboard"))
-        .andExpect(status().isOk())
-        .andExpect(content().string(containsString("<title>Zalava Dashboard</title>")))
-        .andExpect(content().string(containsString("data-metric=\"running-jobs\">0<")))
-        .andExpect(content().string(not(containsString("Running legacy job"))));
+      mockMvc
+          .perform(get("/dashboard"))
+          .andExpect(status().isOk())
+          .andExpect(content().string(containsString("<title>Zalava Dashboard</title>")))
+          .andExpect(content().string(containsString("data-metric=\"running-jobs\">0<")))
+          .andExpect(content().string(not(containsString("Running legacy job"))));
+    } finally {
+      Path tasksDir = WORKSPACE.resolve("tasks");
+      if (Files.exists(tasksDir)) {
+        try (var paths = Files.walk(tasksDir)) {
+          paths
+              .sorted(Comparator.reverseOrder())
+              .filter(path -> !path.equals(tasksDir))
+              .forEach(DashboardControllerComponentTest::deleteQuietly);
+        }
+      }
+    }
   }
 
   @Test
@@ -147,10 +143,17 @@ class DashboardControllerComponentTest {
   }
 
   private Account member() {
-    String login = "dashboard-member-" + LOGINS.incrementAndGet();
+    String login = "dashboard-member-" + UUID.randomUUID();
     Account account = accounts.create(login, "TemporaryPassword-123", AccountRole.MEMBER);
     accounts.changePassword(account.id(), "TemporaryPassword-123", "PermanentPassword-123");
     return accounts.findByLoginName(login).orElseThrow();
+  }
+
+  private static void deleteQuietly(Path path) {
+    try {
+      Files.deleteIfExists(path);
+    } catch (IOException ignored) {
+    }
   }
 
   private static Task task(String name, Instant createdAt, Task.Status status) {
@@ -178,27 +181,5 @@ class DashboardControllerComponentTest {
                 new ZalavaToolDescriptor(
                     "write", "Writes scoped data", true, List.of("member-safe"))));
     return provider;
-  }
-
-  private static Path createWorkspace() {
-    try {
-      Path workspace = Files.createTempDirectory("dashboard-component-test-");
-      Files.writeString(workspace.resolve("AGENT.md"), "Test agent prompt.");
-      Files.writeString(workspace.resolve("INFO.md"), "Test environment info.");
-      Path skill = Files.createDirectories(workspace.resolve("skills/test-skill"));
-      Files.writeString(
-          skill.resolve("SKILL.md"),
-          """
-                    ---
-                    name: test-skill
-                    description: Minimal component test skill.
-                    ---
-
-                    # Test Skill
-                    """);
-      return workspace;
-    } catch (IOException ex) {
-      throw new ExceptionInInitializerError(ex);
-    }
   }
 }

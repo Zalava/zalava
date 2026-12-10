@@ -23,7 +23,6 @@ import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.security.web.FilterChainProxy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.zalava.identity.accounts.application.ActorExecutionContext;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
@@ -35,7 +34,6 @@ import org.zalava.web.control.application.AdministratorControlAuthorization;
 
 @SecureZalavaComponentTest
 @ResourceLock("secure-component-runtime")
-@TestPropertySource(properties = "zalava.test.context=account-security")
 class AccountSecurityComponentTest {
   @Autowired MockMvc mockMvc;
   @Autowired FilterChainProxy securityFilterChain;
@@ -70,13 +68,14 @@ class AccountSecurityComponentTest {
   @Test
   void controlRejectsAnonymousAndMemberRequests() throws Exception {
     mockMvc.perform(get("/zalava/control")).andExpect(status().is3xxRedirection());
-    var member = accounts.create("member", "MemberPassword-123", AccountRole.MEMBER);
+    String memberLogin = "member-" + UUID.randomUUID();
+    var member = accounts.create(memberLogin, "MemberPassword-123", AccountRole.MEMBER);
     accounts.changePassword(member.id(), "MemberPassword-123", "ChangedMemberPassword-123");
     mockMvc
-        .perform(get("/zalava/control").with(user("member").roles("MEMBER")))
+        .perform(get("/zalava/control").with(user(memberLogin).roles("MEMBER")))
         .andExpect(status().isForbidden());
     mockMvc
-        .perform(get("/zalava/control/metrics").with(user("member").roles("MEMBER")))
+        .perform(get("/zalava/control/metrics").with(user(memberLogin).roles("MEMBER")))
         .andExpect(status().isForbidden());
   }
 
@@ -102,7 +101,9 @@ class AccountSecurityComponentTest {
 
   @Test
   void moduleLifecyclePortsRequireAnAdministratorAndAuditTheTrustedActor() {
-    var member = accounts.create("module-member", "MemberPassword-123", AccountRole.MEMBER);
+    var member =
+        accounts.create(
+            "module-member-" + UUID.randomUUID(), "MemberPassword-123", AccountRole.MEMBER);
     accounts.changePassword(member.id(), "MemberPassword-123", "ChangedMemberPassword-123");
 
     assertThatThrownBy(
@@ -180,23 +181,26 @@ class AccountSecurityComponentTest {
   @Test
   void administratorManagesAccountsThroughCsrfProtectedHtmlWhileMembersAreDenied()
       throws Exception {
-    var administrator = accounts.create("accounts-admin", "AdminPassword-123", AccountRole.ADMIN);
+    String adminLogin = "accounts-admin-" + UUID.randomUUID();
+    String memberLogin = "accounts-member-" + UUID.randomUUID();
+    String managedLogin = "managed-member-" + UUID.randomUUID();
+    var administrator = accounts.create(adminLogin, "AdminPassword-123", AccountRole.ADMIN);
     accounts.changePassword(administrator.id(), "AdminPassword-123", "ChangedAdminPassword-123");
-    var member = accounts.create("accounts-member", "MemberPassword-123", AccountRole.MEMBER);
+    var member = accounts.create(memberLogin, "MemberPassword-123", AccountRole.MEMBER);
     accounts.changePassword(member.id(), "MemberPassword-123", "ChangedMemberPassword-123");
 
     mockMvc
-        .perform(get("/zalava/accounts").with(user("accounts-member").roles("MEMBER")))
+        .perform(get("/zalava/accounts").with(user(memberLogin).roles("MEMBER")))
         .andExpect(status().isForbidden());
     mockMvc
-        .perform(get("/zalava/accounts").with(user("accounts-admin").roles("ADMIN")))
+        .perform(get("/zalava/accounts").with(user(adminLogin).roles("ADMIN")))
         .andExpect(status().isOk())
         .andExpect(content().string(org.hamcrest.Matchers.containsString("Managed accounts")));
     mockMvc
         .perform(
             post("/zalava/accounts/create")
-                .with(user("accounts-admin").roles("ADMIN"))
-                .param("loginName", "managed-member")
+                .with(user(adminLogin).roles("ADMIN"))
+                .param("loginName", managedLogin)
                 .param("temporaryPassword", "ManagedPassword-123")
                 .param("passwordConfirmation", "ManagedPassword-123")
                 .param("role", "MEMBER"))
@@ -204,61 +208,61 @@ class AccountSecurityComponentTest {
     mockMvc
         .perform(
             post("/zalava/accounts/create")
-                .with(user("accounts-admin").roles("ADMIN"))
+                .with(user(adminLogin).roles("ADMIN"))
                 .with(csrf())
-                .param("loginName", "managed-member")
+                .param("loginName", managedLogin)
                 .param("temporaryPassword", "ManagedPassword-123")
                 .param("passwordConfirmation", "ManagedPassword-123")
                 .param("role", "MEMBER"))
         .andExpect(status().is3xxRedirection());
 
-    var managed = accounts.findByLoginName("managed-member").orElseThrow();
+    var managed = accounts.findByLoginName(managedLogin).orElseThrow();
     assertThat(managed.enabled()).isTrue();
     assertThat(managed.passwordChangeRequired()).isTrue();
 
     mockMvc
         .perform(
             post("/zalava/accounts/password")
-                .with(user("accounts-admin").roles("ADMIN"))
+                .with(user(adminLogin).roles("ADMIN"))
                 .with(csrf())
                 .param("accountId", managed.id().value().toString())
                 .param("temporaryPassword", "ResetPassword-123")
                 .param("passwordConfirmation", "ResetPassword-123"))
         .andExpect(status().is3xxRedirection());
-    assertThat(accounts.findByLoginName("managed-member").orElseThrow().passwordChangeRequired())
+    assertThat(accounts.findByLoginName(managedLogin).orElseThrow().passwordChangeRequired())
         .isTrue();
     mockMvc
-        .perform(get("/dashboard").with(user("managed-member").roles("MEMBER")))
+        .perform(get("/dashboard").with(user(managedLogin).roles("MEMBER")))
         .andExpect(status().is3xxRedirection());
     mockMvc
         .perform(
             post("/account/password")
-                .with(user("managed-member").roles("MEMBER"))
+                .with(user(managedLogin).roles("MEMBER"))
                 .with(csrf())
                 .param("currentPassword", "ResetPassword-123")
                 .param("replacementPassword", "ChangedManagedPassword-123")
                 .param("passwordConfirmation", "ChangedManagedPassword-123"))
         .andExpect(status().is3xxRedirection());
-    assertThat(accounts.findByLoginName("managed-member").orElseThrow().passwordChangeRequired())
+    assertThat(accounts.findByLoginName(managedLogin).orElseThrow().passwordChangeRequired())
         .isFalse();
     mockMvc
         .perform(
             post("/zalava/accounts/role")
-                .with(user("accounts-admin").roles("ADMIN"))
+                .with(user(adminLogin).roles("ADMIN"))
                 .with(csrf())
                 .param("accountId", managed.id().value().toString())
                 .param("role", "ADMIN"))
         .andExpect(status().is3xxRedirection());
-    assertThat(accounts.findByLoginName("managed-member").orElseThrow().role())
+    assertThat(accounts.findByLoginName(managedLogin).orElseThrow().role())
         .isEqualTo(AccountRole.ADMIN);
     mockMvc
         .perform(
             post("/zalava/accounts/enabled")
-                .with(user("accounts-admin").roles("ADMIN"))
+                .with(user(adminLogin).roles("ADMIN"))
                 .with(csrf())
                 .param("accountId", managed.id().value().toString())
                 .param("enabled", "false"))
         .andExpect(status().is3xxRedirection());
-    assertThat(accounts.findByLoginName("managed-member").orElseThrow().enabled()).isFalse();
+    assertThat(accounts.findByLoginName(managedLogin).orElseThrow().enabled()).isFalse();
   }
 }

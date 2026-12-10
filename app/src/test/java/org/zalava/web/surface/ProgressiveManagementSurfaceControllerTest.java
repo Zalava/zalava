@@ -8,22 +8,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
+import org.zalava.support.SecureZalavaComponentTest;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -31,30 +24,13 @@ import tools.jackson.databind.ObjectMapper;
  * Full-context MockMvc tests for A2UI-MGMT-01 progressive management surfaces: user accounts,
  * actor-scoped jobs overview, and runtime operations overview.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-@ActiveProfiles("test")
+@SecureZalavaComponentTest
 class ProgressiveManagementSurfaceControllerTest {
 
-  private static final Path WORKSPACE = workspace();
-  private static final String BOOTSTRAP_ADMIN = "a2ui-mgmt-boot-" + UUID.randomUUID();
   private static final ObjectMapper JSON = new ObjectMapper();
 
   @Autowired private MockMvc mvc;
   @Autowired private AccountLifecycle accounts;
-
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", WORKSPACE::toString);
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("zalava.accounts.bootstrap-login", () -> BOOTSTRAP_ADMIN);
-    registry.add("zalava.accounts.bootstrap-password", () -> "MgmtBootPass-123");
-    registry.add("agent.channels.telegram.token", () -> "false");
-    registry.add("agent.channels.telegram.username", () -> "false");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
-  }
 
   @Test
   void accountsJobsAndOperationsSurfacesEnforceAuthorizationAndPersistAccountChanges()
@@ -378,16 +354,5 @@ class ProgressiveManagementSurfaceControllerTest {
                             "replacementSecrets",
                             Map.of()))))
         .andExpect(status().isConflict());
-  }
-
-  private static Path workspace() {
-    try {
-      Path root = Files.createTempDirectory("zalava-a2ui-mgmt-test-");
-      Files.writeString(root.resolve("AGENT.md"), "A2UI-MGMT-01 test workspace.");
-      Files.writeString(root.resolve("INFO.md"), "Disposable test environment.");
-      return root;
-    } catch (IOException ex) {
-      throw new ExceptionInInitializerError(ex);
-    }
   }
 }

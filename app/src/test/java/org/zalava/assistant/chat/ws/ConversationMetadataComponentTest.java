@@ -13,7 +13,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.zalava.assistant.chat.application.port.in.ActorChatCommands;
@@ -29,8 +28,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @SecureZalavaComponentTest
-@TestPropertySource(
-    properties = {"zalava.test.chat-provider=openai", "zalava.test.context=conversation-metadata"})
 class ConversationMetadataComponentTest {
   @Autowired UiChatWebSocketHandler websocket;
   @Autowired ActorChatCommands commands;

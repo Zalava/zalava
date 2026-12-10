@@ -48,7 +48,7 @@ import org.zalava.knowledge.memory.adapter.in.agent.MemoryPromotionTools;
 import org.zalava.support.SecureZalavaComponentTest;
 
 @SecureZalavaComponentTest
-@TestPropertySource(properties = "zalava.test.database-scope=chat-confirmation")
+@TestPropertySource(properties = "zalava.test.database-scope=member-tool-access")
 @Import(MemberToolAccessFixture.class)
 class ChatConfirmationComponentTest {
   @Autowired MockMvc mvc;

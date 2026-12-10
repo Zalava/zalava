@@ -6,14 +6,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.zalava.support.SecureZalavaComponentTest;
 
-// Use a separate full context: csrf() request postprocessors in other security tests replace
-// the filter's token repository with a test repository that does not issue application cookies.
 @SecureZalavaComponentTest
-@TestPropertySource(properties = "zalava.test.context=account-cookie-security")
 class AccountCookieSecurityComponentTest {
   @Autowired MockMvc mockMvc;
 

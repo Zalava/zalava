@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
@@ -23,49 +24,34 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.api.InvocationContext;
 import org.zalava.capabilities.discovery.adapter.out.springai.ZalavaToolCallbackNames;
 import org.zalava.capabilities.operation.application.port.in.ProviderToolOperations;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.Account;
 import org.zalava.identity.accounts.domain.AccountRole;
+import org.zalava.support.BrowserZalavaAcceptanceTest;
+import org.zalava.support.DelegatingTestChatModel;
 import reactor.core.publisher.Flux;
 import reactor.core.scheduler.Schedulers;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
-@Import({
-  BrowserMemberToolAccessAcceptanceTest.ClockModelConfiguration.class,
-  MemberToolAccessFixture.class
-})
+@BrowserZalavaAcceptanceTest
+@Import(MemberToolAccessFixture.class)
 class BrowserMemberToolAccessAcceptanceTest {
-  static final Path WORKSPACE = workspace();
   static final String PASSWORD = "ToolAccessBrowserPassword-123";
   @LocalServerPort int port;
   @Autowired AccountLifecycle accounts;
   @Autowired ProviderToolOperations operations;
   @Autowired RestartProgressController restart;
+  @Autowired DelegatingTestChatModel testChatModel;
 
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("spring.ai.model.chat", () -> "openai");
-    registry.add("spring.ai.openai.api-key", () -> "scripted-clock-fixture");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
+  @BeforeEach
+  void configureChatModel() {
+    testChatModel.use(clockTestModel());
   }
 
   @Test
@@ -383,55 +369,42 @@ class BrowserMemberToolAccessAcceptanceTest {
     return "http://127.0.0.1:" + port;
   }
 
-  @TestConfiguration(proxyBeanMethods = false)
-  static class ClockModelConfiguration {
-    @Bean
-    @Primary
-    ChatModel clockTestModel() {
-      return new ChatModel() {
-        public ChatOptions getOptions() {
-          return ToolCallingChatOptions.builder().build();
-        }
+  private static ChatModel clockTestModel() {
+    return new ChatModel() {
+      public ChatOptions getOptions() {
+        return ToolCallingChatOptions.builder().build();
+      }
 
-        public ChatResponse call(Prompt prompt) {
-          if (prompt
-              .getInstructions()
-              .getLast()
-              .getText()
-              .contains("Trigger a scripted provider failure"))
-            throw new IllegalStateException("Scripted provider failure");
-          AssistantMessage response;
-          if (prompt.getInstructions().getLast() instanceof ToolResponseMessage) {
-            response = new AssistantMessage("Clock result verified");
-          } else {
-            String name = ZalavaToolCallbackNames.forTool("member-clock", "current_time");
-            var options = (ToolCallingChatOptions) prompt.getOptions();
-            if (options.getToolCallbacks().stream()
-                .anyMatch(callback -> callback.getToolDefinition().name().equals(name)))
-              response =
-                  AssistantMessage.builder()
-                      .toolCalls(
-                          List.of(
-                              new AssistantMessage.ToolCall(
-                                  "clock-call", "function", name, "{\"zone\":\"UTC\"}")))
-                      .build();
-            else response = new AssistantMessage("Tool unavailable");
-          }
-          return new ChatResponse(List.of(new Generation(response)));
+      public ChatResponse call(Prompt prompt) {
+        if (prompt
+            .getInstructions()
+            .getLast()
+            .getText()
+            .contains("Trigger a scripted provider failure"))
+          throw new IllegalStateException("Scripted provider failure");
+        AssistantMessage response;
+        if (prompt.getInstructions().getLast() instanceof ToolResponseMessage) {
+          response = new AssistantMessage("Clock result verified");
+        } else {
+          String name = ZalavaToolCallbackNames.forTool("member-clock", "current_time");
+          var options = (ToolCallingChatOptions) prompt.getOptions();
+          if (options.getToolCallbacks().stream()
+              .anyMatch(callback -> callback.getToolDefinition().name().equals(name)))
+            response =
+                AssistantMessage.builder()
+                    .toolCalls(
+                        List.of(
+                            new AssistantMessage.ToolCall(
+                                "clock-call", "function", name, "{\"zone\":\"UTC\"}")))
+                    .build();
+          else response = new AssistantMessage("Tool unavailable");
         }
+        return new ChatResponse(List.of(new Generation(response)));
+      }
 
-        public Flux<ChatResponse> stream(Prompt prompt) {
-          return Flux.defer(() -> Flux.just(call(prompt))).subscribeOn(Schedulers.boundedElastic());
-        }
-      };
-    }
-  }
-
-  private static Path workspace() {
-    try {
-      return Files.createTempDirectory("zalava-member-tools-browser-");
-    } catch (Exception failure) {
-      throw new IllegalStateException(failure);
-    }
+      public Flux<ChatResponse> stream(Prompt prompt) {
+        return Flux.defer(() -> Flux.just(call(prompt))).subscribeOn(Schedulers.boundedElastic());
+      }
+    };
   }
 }

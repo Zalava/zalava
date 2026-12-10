@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
@@ -18,7 +19,6 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.zalava.assistant.chat.application.port.in.ActorChatCommands;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
@@ -27,18 +27,16 @@ import org.zalava.identity.accounts.domain.Actor;
 import org.zalava.modules.catalog.install.application.port.in.ModuleQueries;
 import org.zalava.modules.catalog.install.application.port.in.ModuleReleaseInstallation;
 import org.zalava.modules.catalog.install.application.port.out.ModuleLocatorReleaseLocator;
+import org.zalava.support.DelegatingTestChatModel;
 import org.zalava.support.SecureZalavaComponentTest;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @SecureZalavaComponentTest
-@TestPropertySource(
-    properties = {"zalava.test.chat-provider=openai", "zalava.test.context=module-suggestions"})
 class ModuleSuggestionComponentTest {
   private static final AtomicReference<String> MODE = new AtomicReference<>("matches");
 
-  @TestBean(name = "deterministicChatModel", methodName = "scriptedModel", enforceOverride = true)
-  ChatModel model;
+  @Autowired DelegatingTestChatModel testChatModel;
 
   @TestBean(name = "moduleLocatorReleaseLocator", methodName = "catalog", enforceOverride = true)
   ModuleLocatorReleaseLocator locator;
@@ -52,6 +50,11 @@ class ModuleSuggestionComponentTest {
 
   @Autowired ModuleQueries modules;
   @Autowired ObjectMapper json;
+
+  @BeforeEach
+  void configureChatModel() {
+    testChatModel.use(scriptedModel());
+  }
 
   @AfterEach
   void resetCatalog() {

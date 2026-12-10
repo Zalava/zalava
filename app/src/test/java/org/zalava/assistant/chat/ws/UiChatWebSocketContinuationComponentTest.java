@@ -3,17 +3,13 @@ package org.zalava.assistant.chat.ws;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.security.Principal;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.zalava.assistant.conversation.application.port.in.ActorConversations;
@@ -23,42 +19,24 @@ import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.*;
 import org.zalava.identity.channels.application.port.in.ChannelIdentityLinks;
 import org.zalava.identity.channels.domain.*;
+import org.zalava.support.SecureZalavaComponentTest;
 
-@SpringBootTest
-@org.springframework.test.context.ActiveProfiles("test")
-@org.springframework.context.annotation.Import(
-    UiChatWebSocketContinuationComponentTest.ModelConfiguration.class)
+@SecureZalavaComponentTest
 class UiChatWebSocketContinuationComponentTest {
-  static final Path WORKSPACE = workspace();
-  static final AtomicInteger LOGINS = new AtomicInteger();
   @Autowired UiChatWebSocketHandler handler;
   @Autowired AccountLifecycle accounts;
   @Autowired ChannelIdentityLinks links;
   @Autowired ConversationContinuation continuation;
 
   @Autowired
-  @org.springframework.beans.factory.annotation.Qualifier("actorConversations")
+  @Qualifier("actorConversations")
   ActorConversations conversations;
-
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    org.zalava.support.PostgreSqlTestDatabase.register(registry);
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("zalava.accounts.bootstrap-login", () -> "continuation-component-admin");
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("agent.channels.telegram.token", () -> "false");
-    registry.add("agent.channels.telegram.username", () -> "false");
-    registry.add("spring.ai.model.chat", () -> "none");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
-  }
 
   @Test
   void requiresExplicitContinuationAndRechecksOwnershipAndRevocation() throws Exception {
     Account owner =
         accounts.create(
-            "continuation-member-" + LOGINS.incrementAndGet(),
+            "continuation-member-" + UUID.randomUUID(),
             "ComponentPassword-123",
             AccountRole.MEMBER);
     Actor actor = new Actor(owner.id());
@@ -88,7 +66,7 @@ class UiChatWebSocketContinuationComponentTest {
     assertThat(conversations.findByReference(actor, source)).isEqualTo(history);
     Account other =
         accounts.create(
-            "continuation-member-" + LOGINS.incrementAndGet(),
+            "continuation-member-" + UUID.randomUUID(),
             "ComponentPassword-123",
             AccountRole.MEMBER);
     var foreign = session(other.loginName());
@@ -126,21 +104,5 @@ class UiChatWebSocketContinuationComponentTest {
     var sent = ArgumentCaptor.forClass(TextMessage.class);
     verify(session, atLeastOnce()).sendMessage(sent.capture());
     return sent.getAllValues().stream().map(TextMessage::getPayload).reduce("", String::concat);
-  }
-
-  @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods = false)
-  static class ModelConfiguration {
-    @org.springframework.context.annotation.Bean
-    org.springframework.ai.chat.model.ChatModel chatModel() {
-      return mock(org.springframework.ai.chat.model.ChatModel.class);
-    }
-  }
-
-  private static Path workspace() {
-    try {
-      return Files.createTempDirectory("zalava-continuation-component-");
-    } catch (java.io.IOException exception) {
-      throw new IllegalStateException(exception);
-    }
   }
 }

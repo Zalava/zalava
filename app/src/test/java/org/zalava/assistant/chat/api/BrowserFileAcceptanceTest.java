@@ -19,7 +19,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -34,7 +37,10 @@ import org.springframework.test.context.bean.override.convention.TestBean;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.modules.runtime.ZalavaRuntime;
+import org.zalava.support.DelegatingTestChatModel;
 import org.zalava.support.DocumentFixtureRuntime;
+import org.zalava.support.ResetTestChatModelExtension;
+import org.zalava.support.ZalavaComponentTestConfiguration;
 
 /**
  * Real-browser acceptance for bounded attachments. It drives the built React bundle over the real
@@ -44,8 +50,9 @@ import org.zalava.support.DocumentFixtureRuntime;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
+@ExtendWith(ResetTestChatModelExtension.class)
 @Import({
-  ChatControllerComponentTest.ChatModelTestConfiguration.class,
+  ZalavaComponentTestConfiguration.class,
   BrowserFileAcceptanceTest.AccountConfiguration.class
 })
 class BrowserFileAcceptanceTest {
@@ -62,6 +69,12 @@ class BrowserFileAcceptanceTest {
   }
 
   @LocalServerPort private int port;
+  @Autowired private DelegatingTestChatModel testChatModel;
+
+  @BeforeEach
+  void configureChatModel() {
+    testChatModel.use(new ChatControllerComponentTest.CapturingChatModel());
+  }
 
   @DynamicPropertySource
   static void properties(DynamicPropertyRegistry registry) {

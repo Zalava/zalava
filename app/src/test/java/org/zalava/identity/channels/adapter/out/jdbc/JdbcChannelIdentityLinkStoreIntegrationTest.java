@@ -5,8 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.TestPropertySource;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
@@ -14,14 +12,9 @@ import org.zalava.identity.channels.application.port.in.ChannelIdentityLinks;
 import org.zalava.identity.channels.application.port.out.ChannelIdentityLinkStore;
 import org.zalava.identity.channels.domain.ChannelOperationScope;
 import org.zalava.identity.channels.domain.ExternalChannelIdentity;
+import org.zalava.support.ZalavaComponentTest;
 
-@SpringBootTest
-@TestPropertySource(
-    properties = {
-      "jobrunr.background-job-server.enabled=false",
-      "jobrunr.dashboard.enabled=false",
-      "zalava.accounts.security-enabled=false"
-    })
+@ZalavaComponentTest
 class JdbcChannelIdentityLinkStoreIntegrationTest {
   @Autowired private AccountLifecycle accounts;
   @Autowired private ChannelIdentityLinks identities;

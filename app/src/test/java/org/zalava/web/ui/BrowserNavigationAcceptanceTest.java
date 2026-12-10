@@ -10,7 +10,6 @@ import com.microsoft.playwright.Page;
 import com.microsoft.playwright.PlaywrightException;
 import com.microsoft.playwright.Response;
 import com.microsoft.playwright.Tracing;
-import com.microsoft.playwright.junit.UsePlaywright;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.FilePayload;
 import com.microsoft.playwright.options.WaitForSelectorState;
@@ -23,18 +22,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.assertj.core.data.Offset;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.core.annotation.Order;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 import org.zalava.api.extensions.content.ContentExtractionFailureCategory;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
@@ -43,23 +35,19 @@ import org.zalava.knowledge.application.KnowledgeSourceLifecycle;
 import org.zalava.knowledge.application.port.out.KnowledgeExtractionRecordStore;
 import org.zalava.knowledge.domain.KnowledgeExtractionRecord;
 import org.zalava.knowledge.domain.KnowledgeSourceId;
-import org.zalava.support.ZalavaComponentTestConfiguration;
+import org.zalava.support.BrowserZalavaAcceptanceTest;
+import org.zalava.support.ZalavaComponentTestInitializer;
 
 /**
  * Real-browser acceptance for the product navigation shell. It proves the same navigation appears
  * on every product page including chat, only links pages the signed-in account can open, and marks
  * the active page.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
-@UsePlaywright
-@Import({
-  ZalavaComponentTestConfiguration.class,
-  BrowserNavigationAcceptanceTest.AccountConfiguration.class
-})
+@BrowserZalavaAcceptanceTest
+@TestPropertySource(properties = "zalava.test.chat-provider=unknown")
 class BrowserNavigationAcceptanceTest {
 
-  private static final Path WORKSPACE = workspace();
+  private static final Path WORKSPACE = ZalavaComponentTestInitializer.workspacePath();
   private static final Path DIAGNOSTICS = diagnostics();
 
   private static final String ADMIN_LOGIN = "browser-nav-admin-" + UUID.randomUUID();
@@ -88,21 +76,19 @@ class BrowserNavigationAcceptanceTest {
 
   @LocalServerPort private int port;
 
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("zalava.accounts.bootstrap-login", () -> ADMIN_LOGIN);
-    registry.add("zalava.accounts.bootstrap-password", () -> ADMIN_PASSWORD);
-    registry.add("agent.channels.telegram.token", () -> "false");
-    registry.add("agent.channels.telegram.username", () -> "false");
-    registry.add("spring.ai.model.chat", () -> "unknown");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
-    registry.add(
-        "spring.allConfig.location",
-        () -> WORKSPACE.resolve("private/application.private.yaml").toString());
+  @BeforeEach
+  void prepareAccounts() {
+    ensureActivated(ADMIN_LOGIN, ADMIN_PASSWORD, AccountRole.ADMIN);
+    ensureActivated(MEMBER_LOGIN, MEMBER_PASSWORD, AccountRole.MEMBER);
+  }
+
+  private void ensureActivated(String login, String password, AccountRole role) {
+    var account =
+        accounts.findByLoginName(login).orElseGet(() -> accounts.create(login, password, role));
+    if (account.passwordChangeRequired()) {
+      accounts.changePassword(account.id(), password, password + "-changed");
+      accounts.changePassword(account.id(), password + "-changed", password);
+    }
   }
 
   @Test
@@ -898,43 +884,11 @@ class BrowserNavigationAcceptanceTest {
     return pages;
   }
 
-  private static Path workspace() {
-    try {
-      Path root = Files.createTempDirectory("zalava-browser-navigation-");
-      Files.writeString(root.resolve("AGENT.md"), "Browser navigation acceptance workspace.");
-      return root;
-    } catch (IOException exception) {
-      throw new ExceptionInInitializerError(exception);
-    }
-  }
-
   private static Path diagnostics() {
     try {
       return Files.createDirectories(Path.of("build", "browser-acceptance"));
     } catch (IOException exception) {
       throw new ExceptionInInitializerError(exception);
-    }
-  }
-
-  @TestConfiguration(proxyBeanMethods = false)
-  static class AccountConfiguration {
-    @Bean
-    @Order(-100)
-    ApplicationRunner browserNavigationAccounts(AccountLifecycle accounts) {
-      return arguments -> {
-        ensureActivated(accounts, ADMIN_LOGIN, ADMIN_PASSWORD, AccountRole.ADMIN);
-        ensureActivated(accounts, MEMBER_LOGIN, MEMBER_PASSWORD, AccountRole.MEMBER);
-      };
-    }
-
-    private static void ensureActivated(
-        AccountLifecycle accounts, String login, String password, AccountRole role) {
-      var account =
-          accounts.findByLoginName(login).orElseGet(() -> accounts.create(login, password, role));
-      if (account.passwordChangeRequired()) {
-        accounts.changePassword(account.id(), password, password + "-changed");
-        accounts.changePassword(account.id(), password + "-changed", password);
-      }
     }
   }
 }

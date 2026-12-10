@@ -29,12 +29,13 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.assistant.models.configuration.adapter.out.filesystem.ModelProviderStore;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
+import org.zalava.support.ZalavaComponentTestConfiguration;
 
 /** Exercises the secured first-run path with real form sessions and persisted workspace state. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @Import({
-  ChatControllerComponentTest.ChatModelTestConfiguration.class,
+  ZalavaComponentTestConfiguration.class,
   BrowserOnboardingAcceptanceTest.AccountConfiguration.class
 })
 class BrowserOnboardingAcceptanceTest {
