@@ -18,7 +18,8 @@ public record WorkspaceAgentPrompt(Supplier<String> source) {
         approval policy. A clarification question or conversational yes is not a substitute
         for a pending host execution approval. Never bypass permission checks or automatically
         replay failed or uncertain actions. When approval is pending, describe the action in
-        plain language and direct the user to Workspace > Tools to review it. Do not put
+        plain language and direct the user to the inline approval card shown below your reply
+        to review it. Do not put
         opaque approval request IDs in the normal answer; technical evidence retains them.
         For device actions, use current discovery results to identify the intended action and
         a single target. Ask the user to clarify when multiple targets match or the requested

@@ -457,6 +457,14 @@ function ZalavaRuntime({ children }) {
     () => runtimeMessages.filter((message) => message.role === "assistant"),
     [runtimeMessages],
   );
+  const lastAssistantIdRef = useRef(null);
+  useEffect(() => {
+    const latestId = assistantMessages.at(-1)?.id ?? null;
+    if (latestId && lastAssistantIdRef.current && latestId !== lastAssistantIdRef.current) {
+      setSelectedMessageId(null);
+    }
+    lastAssistantIdRef.current = latestId;
+  }, [assistantMessages]);
   const effectiveSelectedMessageId =
     selectedMessageId && assistantMessages.some((message) => message.id === selectedMessageId)
       ? selectedMessageId
@@ -682,7 +690,7 @@ function Chat() {
     const newMemory = memoryReviews.some(review => !revealedMemories.current.has(review.proposalId));
     memoryReviews.forEach(review => revealedMemories.current.add(review.proposalId));
     if (newUnassociated || newMemory) {
-      setInspectorTab(newUnassociated ? "Tools" : "Context");
+      setInspectorTab(newUnassociated ? "Run" : "Context");
       setInspectorOpen(true, false);
     }
   }, [approvalPartitions.unassociated, memoryReviews]);
@@ -855,7 +863,7 @@ function Chat() {
           </div>
         </div>
         <div className="conversation-toolbar-actions">
-          <button className={`zalava-button ${messages.length === 0 ? "zalava-button--secondary" : ""}`} type="button" aria-label="New conversation" onClick={createConversation} disabled={!providerConfigured || !conversationId || status !== "Connected" || pending || continuing || Boolean(conversationAction)}>New chat</button>
+          <button className="zalava-button zalava-button--secondary" type="button" aria-label="New conversation" onClick={createConversation} disabled={!providerConfigured || !conversationId || status !== "Connected" || pending || continuing || Boolean(conversationAction)}>New chat</button>
           {conversationId && <details className="conversation-options">
             <summary aria-label="Conversation options">Options</summary>
             <form onSubmit={(event) => { event.preventDefault(); if (conversationName.trim()) renameConversation(conversationName.trim()); }}>
@@ -883,7 +891,7 @@ function Chat() {
           if (target) focusApprovalCard(target.requestId);
         }}>Jump to approval</button>}
         {approvalPartitions.otherConversations.length > 0 && <button className="zalava-button zalava-button--secondary" type="button" onClick={() => selectConversation(approvalPartitions.otherConversations[0].conversationId)}>Open conversation ({approvalPartitions.otherConversations.length})</button>}
-        {approvalPartitions.unassociated.length > 0 && <button className="zalava-button zalava-button--secondary" type="button" onClick={() => { setInspectorOpen(true, false); setInspectorTab("Tools"); }}>Review permissions</button>}
+        {approvalPartitions.unassociated.length > 0 && <button className="zalava-button zalava-button--secondary" type="button" onClick={() => { setInspectorOpen(true, false); setInspectorTab("Run"); }}>Review permissions</button>}
       </div>}
       <div className={`chat-workspace ${sidebarOpen ? "sidebar-open" : ""} ${inspectorOpen ? "inspector-open" : ""}`}>
       <ConversationSidebar
@@ -990,8 +998,8 @@ function Chat() {
       <aside id="chat-inspector" className="chat-inspector" aria-label="Workspace inspector">
         <button className="zalava-button zalava-button--secondary inspector-close" type="button" onClick={closeInspector}>Close details</button>
         <div role="tablist" aria-label="Workspace details">
-          {["Details", "Run", "Tools", "Context"].map((tab) => <button className="zalava-button zalava-button--secondary" type="button" key={tab} id={`inspector-tab-${tab}`} role="tab" tabIndex={inspectorTab === tab ? 0 : -1} aria-selected={inspectorTab === tab} onKeyDown={(event) => {
-            const tabs = ["Details", "Run", "Tools", "Context"];
+          {["Details", "Run", "Context"].map((tab) => <button className="zalava-button zalava-button--secondary" type="button" key={tab} id={`inspector-tab-${tab}`} role="tab" tabIndex={inspectorTab === tab ? 0 : -1} aria-selected={inspectorTab === tab} onKeyDown={(event) => {
+            const tabs = ["Details", "Run", "Context"];
             let next;
             if (event.key === "ArrowRight") next = tabs[(tabs.indexOf(tab) + 1) % tabs.length];
             else if (event.key === "ArrowLeft") next = tabs[(tabs.indexOf(tab) + tabs.length - 1) % tabs.length];
@@ -1017,29 +1025,16 @@ function Chat() {
             />
           )}
           {inspectorTab === "Run" && <>
+            {approvalPartitions.unassociated.length > 0 && <>
+              <h2>Pending permissions</h2>
+              {permissionFeedback && <p role="status">{permissionFeedback}</p>}
+              {approvalPartitions.unassociated.map((approval) => <InlineApprovalCard key={approval.requestId} approval={approval} connected={status === "Connected"} onDecide={decideApproval} />)}
+            </>}
             <h2>Recent work for your account</h2>
             <p>Tasks may belong to other conversations.</p>
             {Object.keys(jobs).length === 0 && <p>No recent tasks.</p>}
             {Object.entries(jobs).map(([jobId, job]) => <section className="execution" key={jobId} aria-label={`Execution ${jobId}`}>
               <strong>Execution {job.status.replace(/[_.]/g, " ")}</strong><p>{job.summary}</p><a href={`/jobs/${jobId}`}>View task evidence</a>
-            </section>)}
-          </>}
-          {inspectorTab === "Tools" && <>
-            <h2>Pending permissions</h2>
-            {permissionFeedback && <p role="status">{permissionFeedback}</p>}
-            {approvals.length === 0 && <p>No pending permissions.</p>}
-            {approvalPartitions.unassociated.map((approval) => <InlineApprovalCard key={approval.requestId} approval={approval} connected={status === "Connected"} onDecide={decideApproval} />)}
-            {approvals.filter((item) => Boolean(item.conversationId)).map((item) => <section className="approval-nav-entry" key={item.requestId}>
-              <p><strong>{friendlyAction(item.actionLabel || item.summary)}</strong> — waiting in {item.conversationId === conversationId ? "this conversation" : "another conversation"}.</p>
-              <button className="zalava-button zalava-button--secondary" type="button" onClick={() => {
-                if (item.conversationId === conversationId) {
-                  setInspectorOpen(false);
-                  requestAnimationFrame(() => focusApprovalCard(item.requestId));
-                } else {
-                  selectConversation(item.conversationId);
-                  setInspectorOpen(false);
-                }
-              }}>{item.conversationId === conversationId ? "Jump to inline card" : "Open conversation"}</button>
             </section>)}
           </>}
           {inspectorTab === "Context" && <>

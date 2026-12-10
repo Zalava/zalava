@@ -17,7 +17,7 @@ class WorkspaceAgentPromptTest {
             "Host permission policy still applies",
             "never invent a call",
             "Do not put",
-            "Workspace > Tools",
+            "inline approval card shown below your reply",
             "Never bypass",
             "Ask the user to clarify when multiple targets match",
             "never guess a target",

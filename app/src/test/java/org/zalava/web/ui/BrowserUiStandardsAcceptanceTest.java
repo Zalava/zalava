@@ -102,15 +102,15 @@ class BrowserUiStandardsAcceptanceTest {
     page.setViewportSize(1440, 900);
     page.navigate(base() + "/chat");
     page.locator(".inspector-toggle").click();
-    var tools = page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName("Tools"));
-    tools.hover();
+    var contextTab = page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName("Context"));
+    contextTab.hover();
     page.waitForFunction(
         """
         () => document.getAnimations().every(animation => animation.playState !== 'running')
         """);
     double contrast =
         ((Number)
-                tools.evaluate(
+                contextTab.evaluate(
                     """
         el => {
           const luminance = color => {
@@ -912,6 +912,13 @@ class BrowserUiStandardsAcceptanceTest {
       deleteButton.click();
       Locator confirmDeleteButton = page.locator(".button.is-danger:not(.is-light)").first();
       confirmDeleteButton.waitFor();
+      Locator retryButton =
+          page.locator(".knowledge-row")
+              .first()
+              .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Retry"));
+      assertThat(Math.abs(deleteButton.boundingBox().y - retryButton.boundingBox().y))
+          .as("Expanded Delete button stays top-aligned with Retry in %s mode", theme)
+          .isLessThanOrEqualTo(4.0);
       assertThat(((Number) confirmDeleteButton.evaluate(contrastFn)).doubleValue())
           .as("Knowledge Confirm Delete solid danger rest contrast in %s mode", theme)
           .isGreaterThanOrEqualTo(4.5);
