@@ -23,8 +23,6 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.zalava.assistant.chat.application.port.in.ActorChatCommands;
@@ -40,20 +38,15 @@ import org.zalava.knowledge.memory.application.port.in.MemoryPromotions;
 import org.zalava.knowledge.memory.domain.MemoryProposal;
 import org.zalava.knowledge.memory.domain.MemoryProposalDraft;
 import org.zalava.knowledge.memory.domain.MemoryScope;
+import org.zalava.support.DelegatingTestChatModel;
 import org.zalava.support.SecureZalavaComponentTest;
 import org.zalava.tasks.domain.ActorTaskReference;
 import reactor.core.publisher.Flux;
 
 @SecureZalavaComponentTest
-@TestPropertySource(
-    properties = {
-      "zalava.test.chat-provider=openai",
-      "zalava.test.context=chat-context-regressions",
-      "agent.model-boundary.secret-values=redaction-canary-1013"
-    })
 class ChatContextComponentTest {
-  @TestBean(name = "deterministicChatModel", methodName = "capturingModel", enforceOverride = true)
-  ChatModel model;
+  @Autowired DelegatingTestChatModel testChatModel;
+  private CapturingModel model;
 
   @Autowired ActorChatCommands commands;
   @Autowired ActorChatQueries queries;
@@ -63,12 +56,9 @@ class ChatContextComponentTest {
   private Account owner;
   private Actor actor;
 
-  static ChatModel capturingModel() {
-    return new CapturingModel();
-  }
-
   @BeforeEach
   void prepareActor() {
+    model = testChatModel.use(new CapturingModel());
     String login = "chat-context-" + UUID.randomUUID();
     owner = accounts.create(login, "ContextPassword-123", AccountRole.MEMBER);
     accounts.changePassword(owner.id(), "ContextPassword-123", "ChangedContextPassword-123");
@@ -180,10 +170,9 @@ class ChatContextComponentTest {
   }
 
   private String promptText() {
-    return ((CapturingModel) model)
-        .last.get().getInstructions().stream()
-            .map(message -> message.getText())
-            .reduce("", (a, b) -> a + "\n" + b);
+    return model.last.get().getInstructions().stream()
+        .map(message -> message.getText())
+        .reduce("", (a, b) -> a + "\n" + b);
   }
 
   static final class CapturingModel implements ChatModel {

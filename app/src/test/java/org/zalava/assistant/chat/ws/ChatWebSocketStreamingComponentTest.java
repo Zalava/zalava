@@ -4,13 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.security.Principal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -23,20 +26,16 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.Account;
 import org.zalava.identity.accounts.domain.AccountRole;
+import org.zalava.support.DelegatingTestChatModel;
+import org.zalava.support.SecureZalavaComponentTest;
 import reactor.core.publisher.Flux;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Full-context component test for the streamed actor chat turn. It drives the real WebSocket
@@ -44,26 +43,18 @@ import reactor.core.publisher.Flux;
  * progressive pipeline: delta OOB swaps, final bubble with job links, typing-indicator handling,
  * chat-memory persistence across turns, and the model-boundary redaction of streamed deltas.
  */
-@SpringBootTest
-@Import(ChatWebSocketStreamingComponentTest.ChunkedStreamingChatModelConfiguration.class)
+@SecureZalavaComponentTest
 class ChatWebSocketStreamingComponentTest {
-  private static final Path WORKSPACE = workspace();
-  private static final AtomicInteger LOGINS = new AtomicInteger();
   private static final String[] CHUNKS = {"chunk one ", "chunk two ", "chunk three"};
 
   @Autowired AccountLifecycle accounts;
   @Autowired ChatWebSocketHandler handler;
-  @Autowired MemberChatModel chatModel;
+  @Autowired DelegatingTestChatModel testChatModel;
+  private MemberChatModel chatModel;
 
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("spring.ai.model.chat", () -> "unknown");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
-    registry.add("agent.model-boundary.secret-values", () -> "top-secret-value-99");
+  @BeforeEach
+  void configureChatModel() {
+    chatModel = testChatModel.use(new MemberChatModel());
   }
 
   @Test
@@ -136,9 +127,9 @@ class ChatWebSocketStreamingComponentTest {
       handler.handleTextMessage(
           session,
           new TextMessage(
-              new tools.jackson.databind.ObjectMapper()
+              new ObjectMapper()
                   .writeValueAsString(
-                      java.util.Map.of(
+                      Map.of(
                           "type", "userMessage",
                           "conversationId", conversationId,
                           "message", message))));
@@ -155,38 +146,23 @@ class ChatWebSocketStreamingComponentTest {
     ArgumentCaptor<TextMessage> messages = ArgumentCaptor.forClass(TextMessage.class);
     verify(session, atLeastOnce()).sendMessage(messages.capture());
     String bootstrap = messages.getAllValues().getFirst().getPayload();
-    var matcher = java.util.regex.Pattern.compile("value=\"([0-9a-f-]{36})\"").matcher(bootstrap);
+    var matcher = Pattern.compile("value=\"([0-9a-f-]{36})\"").matcher(bootstrap);
     assertThat(matcher.find()).as("bootstrap contains a selected conversation option").isTrue();
     return matcher.group(1);
   }
 
   private static WebSocketSession authenticatedSession(Account member) {
     WebSocketSession session = mock(WebSocketSession.class);
-    org.mockito.Mockito.when(session.getPrincipal()).thenReturn(() -> member.loginName());
-    org.mockito.Mockito.when(session.isOpen()).thenReturn(true);
+    when(session.getPrincipal()).thenReturn((Principal) () -> member.loginName());
+    when(session.isOpen()).thenReturn(true);
     return session;
   }
 
   private Account member() {
-    String login = "chat-stream-member-" + LOGINS.incrementAndGet();
+    String login = "chat-stream-member-" + UUID.randomUUID();
     Account account = accounts.create(login, "TemporaryPassword-123", AccountRole.MEMBER);
     accounts.changePassword(account.id(), "TemporaryPassword-123", "PermanentPassword-123");
     return accounts.findByLoginName(login).orElseThrow();
-  }
-
-  /**
-   * A ChatModel whose stream emits the reply as three separate chunks, mimicking token streaming.
-   * Registered as {@code @Primary} so the ChatClient used by the real agent pipeline resolves it
-   * instead of the unconfigured default.
-   */
-  @TestConfiguration(proxyBeanMethods = false)
-  static class ChunkedStreamingChatModelConfiguration {
-
-    @Bean
-    @Primary
-    MemberChatModel memberChatModel() {
-      return new MemberChatModel();
-    }
   }
 
   static class MemberChatModel implements ChatModel {
@@ -224,17 +200,6 @@ class ChatWebSocketStreamingComponentTest {
 
     private static ChatResponse response(String content) {
       return new ChatResponse(List.of(new Generation(new AssistantMessage(content))));
-    }
-  }
-
-  private static Path workspace() {
-    try {
-      Path root = Files.createTempDirectory("chat-ws-streaming-component-");
-      Files.writeString(root.resolve("AGENT.md"), "Test agent prompt.");
-      Files.writeString(root.resolve("INFO.md"), "Test environment info.");
-      return root;
-    } catch (IOException exception) {
-      throw new ExceptionInInitializerError(exception);
     }
   }
 }

@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
@@ -23,33 +24,24 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.modules.catalog.ModuleReleaseIndex;
 import org.zalava.modules.catalog.application.port.out.ModuleReleaseIndexRetrieval;
 import org.zalava.modules.catalog.install.application.port.out.ModuleLocatorReleaseLocator;
-import org.zalava.support.ZalavaComponentTestConfiguration;
+import org.zalava.support.BrowserZalavaAcceptanceTest;
+import org.zalava.support.DelegatingTestChatModel;
 import reactor.core.publisher.Flux;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
-@Import(ZalavaComponentTestConfiguration.class)
+@BrowserZalavaAcceptanceTest
 class BrowserModuleSuggestionAcceptanceTest {
-  private static final Path WORKSPACE = workspace();
   private static final String PASSWORD = "SuggestionBrowserPassword-123";
   @LocalServerPort int port;
   @Autowired AccountLifecycle accounts;
-
-  @TestBean(name = "deterministicChatModel", methodName = "scriptedModel", enforceOverride = true)
-  ChatModel model;
+  @Autowired DelegatingTestChatModel testChatModel;
 
   @TestBean(name = "moduleLocatorReleaseLocator", methodName = "catalog", enforceOverride = true)
   ModuleLocatorReleaseLocator locator;
@@ -57,17 +49,9 @@ class BrowserModuleSuggestionAcceptanceTest {
   @TestBean(name = "moduleReleaseIndexRetrieval", methodName = "releases", enforceOverride = true)
   ModuleReleaseIndexRetrieval releases;
 
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("zalava.accounts.bootstrap-login", () -> "suggestion-browser-bootstrap");
-    registry.add("zalava.accounts.bootstrap-password", () -> PASSWORD);
-    registry.add("spring.ai.model.chat", () -> "openai");
-    registry.add("spring.ai.openai.api-key", () -> "local-scripted-suggestion-model");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
+  @BeforeEach
+  void configureChatModel() {
+    testChatModel.use(scriptedModel());
   }
 
   @Test
@@ -131,16 +115,6 @@ class BrowserModuleSuggestionAcceptanceTest {
 
   private String base() {
     return "http://127.0.0.1:" + port;
-  }
-
-  private static Path workspace() {
-    try {
-      Path root = Files.createTempDirectory("zalava-browser-module-suggestions-");
-      Files.writeString(root.resolve("AGENT.md"), "Suggestion browser workspace.");
-      return root;
-    } catch (IOException failure) {
-      throw new ExceptionInInitializerError(failure);
-    }
   }
 
   static ModuleLocatorReleaseLocator catalog() {

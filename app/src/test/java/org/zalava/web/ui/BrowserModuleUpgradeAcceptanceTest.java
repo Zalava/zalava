@@ -9,53 +9,60 @@ import com.microsoft.playwright.BrowserType;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import com.microsoft.playwright.options.AriaRole;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.core.annotation.Order;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.modules.catalog.FileSystemModuleConfigurationStore;
 import org.zalava.modules.catalog.ModuleConfigurationSnapshot;
 import org.zalava.modules.runtime.ManagedZalavaRuntime;
 import org.zalava.modules.runtime.ZalavaRuntime;
+import org.zalava.support.BrowserZalavaAcceptanceTest;
+import org.zalava.support.ZalavaComponentTestInitializer;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
-@Import({
-  ModuleLifecycleComponentTest.FixtureConfiguration.class,
-  BrowserModuleUpgradeAcceptanceTest.AccountConfiguration.class
-})
+@BrowserZalavaAcceptanceTest
+@Import(ModuleLifecycleComponentTest.FixtureConfiguration.class)
 class BrowserModuleUpgradeAcceptanceTest {
-  private static final Path WORKSPACE = workspace();
   private static final String LOGIN = "upgrade-browser-" + UUID.randomUUID();
   @LocalServerPort int port;
+  @Autowired AccountLifecycle accounts;
   @Autowired FileSystemModuleConfigurationStore configurations;
   @Autowired ZalavaRuntime runtime;
 
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("zalava.module-configuration.root", WORKSPACE::toString);
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("agent.channels.telegram.token", () -> "false");
-    registry.add("agent.channels.telegram.username", () -> "false");
-    registry.add("spring.ai.model.chat", () -> "unknown");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
+  @BeforeEach
+  void prepare() throws IOException {
+    resetFixture();
+    accounts
+        .findByLoginName(LOGIN)
+        .orElseGet(() -> accounts.create(LOGIN, "UpgradeBrowserPassword-123", AccountRole.ADMIN));
+  }
+
+  @AfterEach
+  void cleanup() throws IOException {
+    resetFixture();
+  }
+
+  private void resetFixture() throws IOException {
+    ((ManagedZalavaRuntime) runtime).stop("lifecycle-fixture");
+    Path configDir =
+        ZalavaComponentTestInitializer.moduleConfigurationRootPath()
+            .resolve("module-configuration")
+            .resolve("lifecycle-fixture");
+    if (Files.exists(configDir)) {
+      try (var paths = Files.walk(configDir)) {
+        paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+      }
+    }
   }
 
   @Test
@@ -99,27 +106,6 @@ class BrowserModuleUpgradeAcceptanceTest {
       page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Start module")).click();
       assertThat(page.locator("[data-runtime-state]").getAttribute("data-runtime-state"))
           .isEqualTo("RUNNING");
-    }
-  }
-
-  private static Path workspace() {
-    try {
-      return Files.createTempDirectory("zalava-upgrade-browser-");
-    } catch (Exception error) {
-      throw new IllegalStateException(error);
-    }
-  }
-
-  @TestConfiguration(proxyBeanMethods = false)
-  static class AccountConfiguration {
-    @Bean
-    @Order(-100)
-    ApplicationRunner browserAccount(AccountLifecycle accounts) {
-      return arguments ->
-          accounts
-              .findByLoginName(LOGIN)
-              .orElseGet(
-                  () -> accounts.create(LOGIN, "UpgradeBrowserPassword-123", AccountRole.ADMIN));
     }
   }
 }

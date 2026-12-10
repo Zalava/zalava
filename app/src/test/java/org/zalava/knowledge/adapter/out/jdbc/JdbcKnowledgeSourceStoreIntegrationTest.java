@@ -1,17 +1,14 @@
 package org.zalava.knowledge.adapter.out.jdbc;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Instant;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.api.extensions.content.ContentExtractionFailureCategory;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
@@ -25,33 +22,37 @@ import org.zalava.knowledge.application.port.out.KnowledgeSourceStore;
 import org.zalava.knowledge.domain.DerivationState;
 import org.zalava.knowledge.domain.KnowledgeDerivation;
 import org.zalava.knowledge.domain.KnowledgeExtractionRecord;
+import org.zalava.knowledge.domain.KnowledgeOwnershipDenied;
 import org.zalava.knowledge.domain.KnowledgeSource;
 import org.zalava.knowledge.domain.KnowledgeSourceId;
 import org.zalava.knowledge.domain.KnowledgeVisibility;
 import org.zalava.knowledge.domain.SourceProcessingState;
 import org.zalava.platform.persistence.OptimisticLockConflictException;
 import org.zalava.support.RestartableZalavaApplicationContext;
+import org.zalava.support.ZalavaComponentTest;
+import org.zalava.support.ZalavaComponentTestInitializer;
 
-@SpringBootTest
+@ZalavaComponentTest
 class JdbcKnowledgeSourceStoreIntegrationTest {
   @Test
   void cancellationPersistsThroughTheTransactionBoundaryAndRejectsOtherActors() {
-    var account = accounts.create("cancel-owner", "OwnerPassword-123", AccountRole.MEMBER);
-    var other = accounts.create("cancel-other", "OtherPassword-123", AccountRole.MEMBER);
+    var account =
+        accounts.create(
+            "cancel-owner-" + UUID.randomUUID(), "OwnerPassword-123", AccountRole.MEMBER);
+    var other =
+        accounts.create(
+            "cancel-other-" + UUID.randomUUID(), "OtherPassword-123", AccountRole.MEMBER);
     var owner = new Actor(account.id());
     var source = lifecycle.register(owner, "cancel.txt", "text/plain", new byte[] {1});
     lifecycle.beginReprocessing(owner, source.id(), "processor", "1");
-    org.assertj.core.api.Assertions.assertThatThrownBy(
-            () -> lifecycle.cancelReprocessing(new Actor(other.id()), source.id()))
-        .isInstanceOf(org.zalava.knowledge.domain.KnowledgeOwnershipDenied.class);
+    assertThatThrownBy(() -> lifecycle.cancelReprocessing(new Actor(other.id()), source.id()))
+        .isInstanceOf(KnowledgeOwnershipDenied.class);
     assertThat(sources.findById(source.id()).orElseThrow().processingState())
         .isEqualTo(SourceProcessingState.PROCESSING);
     lifecycle.cancelReprocessing(owner, source.id());
     assertThat(sources.findById(source.id()).orElseThrow().processingState())
         .isEqualTo(SourceProcessingState.CANCELLED);
   }
-
-  private static final Path DATABASE_PATH = createDatabasePath();
 
   @Autowired KnowledgeSourceStore sources;
   @Autowired KnowledgeDerivationStore derivations;
@@ -61,21 +62,14 @@ class JdbcKnowledgeSourceStoreIntegrationTest {
   @Autowired KnowledgeLibrary library;
   @Autowired AccountLifecycle accounts;
 
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    org.zalava.support.PostgreSqlTestDatabase.register(registry);
-    registry.add("agent.workspace", () -> DATABASE_PATH.getParent().toUri().toString());
-    registry.add("zalava.accounts.security-enabled", () -> "false");
-    registry.add("zalava.accounts.bootstrap-login", () -> "knowledge-admin");
-    registry.add("zalava.accounts.bootstrap-password", () -> "KnowledgePassword-123");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
-  }
-
   @Test
   void persistsPrivateSourcesAndOnlyExposesExplicitlySharedSourcesToAnotherMember() {
-    var owner = accounts.create("knowledge-owner", "OwnerPassword-123", AccountRole.MEMBER);
-    var other = accounts.create("knowledge-other", "OtherPassword-123", AccountRole.MEMBER);
+    var owner =
+        accounts.create(
+            "knowledge-owner-" + UUID.randomUUID(), "OwnerPassword-123", AccountRole.MEMBER);
+    var other =
+        accounts.create(
+            "knowledge-other-" + UUID.randomUUID(), "OtherPassword-123", AccountRole.MEMBER);
     KnowledgeSource privateSource = source(new Actor(owner.id()), KnowledgeVisibility.PRIVATE);
     KnowledgeSource sharedSource = source(new Actor(owner.id()), KnowledgeVisibility.GROUP_SHARED);
 
@@ -91,7 +85,9 @@ class JdbcKnowledgeSourceStoreIntegrationTest {
 
   @Test
   void incrementsVersionAndRejectsAStaleSourceUpdate() {
-    var owner = accounts.create("versioned-owner", "OwnerPassword-123", AccountRole.MEMBER);
+    var owner =
+        accounts.create(
+            "versioned-owner-" + UUID.randomUUID(), "OwnerPassword-123", AccountRole.MEMBER);
     KnowledgeSource source = source(new Actor(owner.id()), KnowledgeVisibility.PRIVATE);
     sources.register(source);
 
@@ -99,10 +95,9 @@ class JdbcKnowledgeSourceStoreIntegrationTest {
 
     assertThat(saved.version()).isEqualTo(1);
     assertThat(sources.findById(source.id())).contains(saved);
-    org.assertj.core.api.Assertions.assertThatThrownBy(
-            () -> sources.save(source.unshare(Instant.parse("2026-08-27T20:02:00Z"))))
+    assertThatThrownBy(() -> sources.save(source.unshare(Instant.parse("2026-08-27T20:02:00Z"))))
         .isInstanceOf(OptimisticLockConflictException.class);
-    org.assertj.core.api.Assertions.assertThatThrownBy(() -> sources.delete(source))
+    assertThatThrownBy(() -> sources.delete(source))
         .isInstanceOf(OptimisticLockConflictException.class);
   }
 
@@ -173,9 +168,15 @@ class JdbcKnowledgeSourceStoreIntegrationTest {
 
   @Test
   void findsOnlyActiveDerivationCandidatesThroughThePostgreSqlIndex() {
-    var owner = accounts.create("postgres-search-owner", "OwnerPassword-123", AccountRole.MEMBER);
-    KnowledgeSource activeSource = source(new Actor(owner.id()), KnowledgeVisibility.PRIVATE);
-    KnowledgeSource replacedSource = source(new Actor(owner.id()), KnowledgeVisibility.PRIVATE);
+    var owner =
+        accounts.create(
+            "postgres-search-owner-" + UUID.randomUUID(), "OwnerPassword-123", AccountRole.MEMBER);
+    String token = "renewal-" + UUID.randomUUID().toString().replace("-", "");
+    String filename = "source-" + UUID.randomUUID().toString().substring(0, 8) + ".txt";
+    KnowledgeSource activeSource =
+        source(new Actor(owner.id()), KnowledgeVisibility.PRIVATE, filename);
+    KnowledgeSource replacedSource =
+        source(new Actor(owner.id()), KnowledgeVisibility.PRIVATE, filename);
     sources.register(activeSource);
     sources.register(replacedSource);
     KnowledgeDerivation active =
@@ -190,30 +191,31 @@ class JdbcKnowledgeSourceStoreIntegrationTest {
         derivations.save(active.withState(DerivationState.ACTIVE, Instant.now()));
     KnowledgeDerivation retired =
         derivations.save(replaced.withState(DerivationState.REPLACED, Instant.now()));
-    extractionRecords.record(KnowledgeExtractionRecord.succeeded(promoted, "renewal evidence"));
-    extractionRecords.record(KnowledgeExtractionRecord.succeeded(retired, "renewal evidence"));
+    extractionRecords.record(KnowledgeExtractionRecord.succeeded(promoted, token + " evidence"));
+    extractionRecords.record(KnowledgeExtractionRecord.succeeded(retired, token + " evidence"));
 
     assertThat(
-            search.findCandidates(
-                new KnowledgeSearchStore.SearchCriteria("renewal", null, null, 10)))
+            search.findCandidates(new KnowledgeSearchStore.SearchCriteria(token, null, null, 10)))
         .containsExactly(new KnowledgeSearchStore.Candidate(activeSource.id(), 1));
     assertThat(
             search.findCandidates(
                 new KnowledgeSearchStore.SearchCriteria(
-                    "source.txt", "text/plain", SourceProcessingState.PENDING, 10)))
+                    filename, "text/plain", SourceProcessingState.PENDING, 10)))
         .containsExactly(new KnowledgeSearchStore.Candidate(activeSource.id(), 1));
 
     lifecycle.hardDelete(new Actor(owner.id()), activeSource.id());
 
     assertThat(
-            search.findCandidates(
-                new KnowledgeSearchStore.SearchCriteria("renewal", null, null, 10)))
+            search.findCandidates(new KnowledgeSearchStore.SearchCriteria(token, null, null, 10)))
         .isEmpty();
   }
 
   @Test
   void findsPersistedActiveEvidenceAndRemovesItAfterDeletionFromAFreshApplicationContext() {
-    var owner = accounts.create("postgres-restart-owner", "OwnerPassword-123", AccountRole.MEMBER);
+    var owner =
+        accounts.create(
+            "postgres-restart-owner-" + UUID.randomUUID(), "OwnerPassword-123", AccountRole.MEMBER);
+    String restartToken = "restart-" + UUID.randomUUID().toString().replace("-", "");
     KnowledgeSource source = source(new Actor(owner.id()), KnowledgeVisibility.PRIVATE);
     sources.register(source);
     KnowledgeDerivation candidate =
@@ -222,24 +224,25 @@ class JdbcKnowledgeSourceStoreIntegrationTest {
                 source.id(), 1, "extractor", "1", DerivationState.CANDIDATE, Instant.now(), 0));
     KnowledgeDerivation active =
         derivations.save(candidate.withState(DerivationState.ACTIVE, Instant.now()));
-    extractionRecords.record(KnowledgeExtractionRecord.succeeded(active, "restart evidence"));
+    extractionRecords.record(
+        KnowledgeExtractionRecord.succeeded(active, restartToken + " evidence"));
 
     try (ConfigurableApplicationContext restarted =
-        RestartableZalavaApplicationContext.start(DATABASE_PATH.getParent())) {
+        RestartableZalavaApplicationContext.start(ZalavaComponentTestInitializer.workspacePath())) {
       KnowledgeSearchStore restartedSearch = restarted.getBean(KnowledgeSearchStore.class);
       KnowledgeSourceLifecycle restartedLifecycle =
           restarted.getBean(KnowledgeSourceLifecycle.class);
 
       assertThat(
               restartedSearch.findCandidates(
-                  new KnowledgeSearchStore.SearchCriteria("restart", null, null, 10)))
+                  new KnowledgeSearchStore.SearchCriteria(restartToken, null, null, 10)))
           .containsExactly(new KnowledgeSearchStore.Candidate(source.id(), 1));
 
       restartedLifecycle.hardDelete(new Actor(owner.id()), source.id());
 
       assertThat(
               restartedSearch.findCandidates(
-                  new KnowledgeSearchStore.SearchCriteria("restart", null, null, 10)))
+                  new KnowledgeSearchStore.SearchCriteria(restartToken, null, null, 10)))
           .isEmpty();
     }
   }
@@ -248,16 +251,16 @@ class JdbcKnowledgeSourceStoreIntegrationTest {
   void librarySearchDoesNotLetPrivateNativeCandidatesStarveAnAuthorizedResult() {
     var owner =
         accounts.create(
-            "library-owner-" + java.util.UUID.randomUUID().toString().substring(0, 8),
+            "library-owner-" + UUID.randomUUID().toString().substring(0, 8),
             "OwnerPassword-123",
             AccountRole.MEMBER);
     var other =
         accounts.create(
-            "library-other-" + java.util.UUID.randomUUID().toString().substring(0, 8),
+            "library-other-" + UUID.randomUUID().toString().substring(0, 8),
             "OtherPassword-123",
             AccountRole.MEMBER);
     Actor ownerActor = new Actor(owner.id());
-    String token = "starvetoken" + java.util.UUID.randomUUID().toString().replace("-", "");
+    String token = "starvetoken" + UUID.randomUUID().toString().replace("-", "");
     KnowledgeSourceId authorized = active(ownerActor, token + " authorized household note");
     for (int index = 0; index < 25; index++) {
       active(new Actor(other.id()), token + " PRIVATE_CONTENT " + index);
@@ -275,7 +278,7 @@ class JdbcKnowledgeSourceStoreIntegrationTest {
         new KnowledgeSource(
             KnowledgeSourceId.create(),
             owner,
-            "active-" + java.util.UUID.randomUUID().toString().substring(0, 8) + ".txt",
+            "active-" + UUID.randomUUID().toString().substring(0, 8) + ".txt",
             "text/plain",
             text.length(),
             "a".repeat(64),
@@ -295,15 +298,19 @@ class JdbcKnowledgeSourceStoreIntegrationTest {
     return source.id();
   }
 
-  private static final java.util.concurrent.atomic.AtomicLong ACTIVE_SEQUENCE =
-      new java.util.concurrent.atomic.AtomicLong();
+  private static final AtomicLong ACTIVE_SEQUENCE = new AtomicLong();
 
   private static KnowledgeSource source(Actor owner, KnowledgeVisibility visibility) {
+    return source(owner, visibility, "source.txt");
+  }
+
+  private static KnowledgeSource source(
+      Actor owner, KnowledgeVisibility visibility, String filename) {
     Instant now = Instant.parse("2026-08-27T20:00:00Z");
     return new KnowledgeSource(
         KnowledgeSourceId.create(),
         owner,
-        "source.txt",
+        filename,
         "text/plain",
         7,
         "a".repeat(64),
@@ -312,16 +319,5 @@ class JdbcKnowledgeSourceStoreIntegrationTest {
         now,
         now,
         0);
-  }
-
-  private static Path createDatabasePath() {
-    try {
-      Path directory = Files.createTempDirectory("jdbc-knowledge-store-integration-");
-      Files.writeString(directory.resolve("AGENT.md"), "Integration test agent prompt.");
-      Files.writeString(directory.resolve("INFO.md"), "Integration test environment info.");
-      return directory.resolve("zalava");
-    } catch (IOException exception) {
-      throw new ExceptionInInitializerError(exception);
-    }
   }
 }

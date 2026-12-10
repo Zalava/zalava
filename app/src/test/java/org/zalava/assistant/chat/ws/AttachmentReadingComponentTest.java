@@ -16,9 +16,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -31,23 +29,18 @@ import org.zalava.identity.accounts.domain.Account;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
 import org.zalava.modules.runtime.ZalavaRuntime;
+import org.zalava.support.DelegatingTestChatModel;
 import org.zalava.support.DocumentFixtureRuntime;
 import org.zalava.support.SecureZalavaComponentTest;
 import tools.jackson.databind.ObjectMapper;
 
 @SecureZalavaComponentTest
-@TestPropertySource(
-    properties = {
-      "zalava.test.chat-provider=openai",
-      "zalava.test.context=attachment-reading",
-      "agent.model-boundary.secret-values=attachment-secret-canary"
-    })
 class AttachmentReadingComponentTest {
   private static final String BODY = "The unique attachment fact is lavender-copper-1013.";
   private static final String QUESTION = "What unique fact is in the attachment?";
 
-  @TestBean(name = "deterministicChatModel", methodName = "capturingModel", enforceOverride = true)
-  ChatModel model;
+  @Autowired DelegatingTestChatModel testChatModel;
+  private ChatContextComponentTest.CapturingModel model;
 
   @TestBean(name = "zalavaRuntime", methodName = "artifactRuntime", enforceOverride = true)
   ZalavaRuntime runtime;
@@ -61,16 +54,13 @@ class AttachmentReadingComponentTest {
   private Actor actor;
   private ConversationReference conversation;
 
-  static ChatModel capturingModel() {
-    return new ChatContextComponentTest.CapturingModel();
-  }
-
   static ZalavaRuntime artifactRuntime() throws Exception {
     return new DocumentFixtureRuntime();
   }
 
   @BeforeEach
   void prepare() {
+    model = testChatModel.use(new ChatContextComponentTest.CapturingModel());
     owner =
         accounts.create(
             "attachment-reading-" + UUID.randomUUID(),
@@ -181,7 +171,7 @@ class AttachmentReadingComponentTest {
   }
 
   private ChatContextComponentTest.CapturingModel captured() {
-    return (ChatContextComponentTest.CapturingModel) model;
+    return model;
   }
 
   private String upload(WebSocketSession session) throws Exception {

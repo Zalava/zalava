@@ -11,9 +11,19 @@ public final class ZalavaComponentTestInitializer
     implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 
   private static final Path WORKSPACE = createWorkspace();
+  private static final Path LOG_FILE = WORKSPACE.resolve("zalava-test.log");
+  private static final Path MODULE_CONFIGURATION_ROOT = WORKSPACE.resolve("module-configurations");
 
   public static Path workspacePath() {
     return WORKSPACE;
+  }
+
+  public static Path logFilePath() {
+    return LOG_FILE;
+  }
+
+  public static Path moduleConfigurationRootPath() {
+    return MODULE_CONFIGURATION_ROOT;
   }
 
   @Override
@@ -29,12 +39,15 @@ public final class ZalavaComponentTestInitializer
       ConfigurableApplicationContext context, boolean securityEnabled, boolean providerEnabled) {
     TestPropertyValues.of(
             "agent.workspace=" + WORKSPACE.toUri(),
+            "zalava.module-configuration.root=" + MODULE_CONFIGURATION_ROOT,
+            "logging.file.name=" + LOG_FILE,
             "agent.onboarding.completed=true",
             "agent.channels.telegram.token=false",
             "agent.channels.telegram.username=false",
             "spring.ai.model.chat="
-                + context.getEnvironment().getProperty("zalava.test.chat-provider", "unknown"),
+                + context.getEnvironment().getProperty("zalava.test.chat-provider", "openai"),
             "spring.ai.openai.api-key=component-test-not-a-real-key",
+            "agent.model-boundary.secret-values=attachment-secret-canary,redaction-canary-1013,top-secret-value-99",
             "spring.datasource.url="
                 + (context.getEnvironment().containsProperty("zalava.test.database-scope")
                     ? PostgreSqlTestDatabase.isolatedJdbcUrl()

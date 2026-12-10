@@ -1,6 +1,8 @@
 package org.zalava.web.ui;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -21,17 +23,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
-import org.springframework.core.annotation.Order;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.api.InvocationContext;
 import org.zalava.api.ProviderCapabilities;
 import org.zalava.api.ProviderDescriptor;
@@ -43,6 +36,8 @@ import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.Account;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
+import org.zalava.support.BrowserZalavaAcceptanceTest;
+import org.zalava.support.DelegatingTestChatModel;
 import org.zalava.tasks.application.port.out.ActorTaskStore;
 import org.zalava.tasks.domain.ActorTaskExecutionReference;
 import org.zalava.tasks.domain.ActorTaskReference;
@@ -55,43 +50,27 @@ import tools.jackson.databind.node.JsonNodeFactory;
  * execution state and pending approval details are shown, recovered from Zalava after reconnect,
  * and that an owner decision persists without any client-side policy authority.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
-@Import({
-  BrowserUiInteractAcceptanceTest.AccountConfiguration.class,
-  BrowserUiInteractAcceptanceTest.ModelConfiguration.class
-})
+@BrowserZalavaAcceptanceTest
 class BrowserUiInteractAcceptanceTest {
-  private static final Path WORKSPACE = workspace();
   private static final Path DIAGNOSTICS = diagnostics();
   private static final String OWNER_LOGIN = "browser-interact-owner-" + UUID.randomUUID();
   private static final String PASSWORD = "BrowserInteractPassword-123";
 
   @LocalServerPort private int port;
-  @org.springframework.beans.factory.annotation.Autowired private AccountLifecycle accounts;
-  @org.springframework.beans.factory.annotation.Autowired private ActorTaskStore tasks;
-
-  @org.springframework.beans.factory.annotation.Autowired
-  private ZalavaToolApprovalRequests approvals;
-
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("zalava.accounts.bootstrap-login", () -> OWNER_LOGIN);
-    registry.add("zalava.accounts.bootstrap-password", () -> PASSWORD);
-    registry.add("agent.channels.telegram.token", () -> "false");
-    registry.add("agent.channels.telegram.username", () -> "false");
-    registry.add("spring.ai.model.chat", () -> "openai");
-    registry.add("spring.ai.openai.api-key", () -> "local-scripted-model");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
-  }
+  @Autowired private AccountLifecycle accounts;
+  @Autowired private ActorTaskStore tasks;
+  @Autowired private ZalavaToolApprovalRequests approvals;
+  @Autowired private DelegatingTestChatModel testChatModel;
 
   @BeforeEach
-  void clearApprovals() {
+  void prepare() {
+    testChatModel.use(mock(ChatModel.class));
     approvals.clear();
+    if (accounts.findByLoginName(OWNER_LOGIN).isEmpty()) {
+      Account account = accounts.create(OWNER_LOGIN, PASSWORD, AccountRole.MEMBER);
+      accounts.changePassword(account.id(), PASSWORD, PASSWORD + "-changed");
+      accounts.changePassword(account.id(), PASSWORD + "-changed", PASSWORD);
+    }
   }
 
   @Test
@@ -178,10 +157,7 @@ class BrowserUiInteractAcceptanceTest {
     when(provider.descriptor()).thenReturn(descriptor);
     when(provider.capabilities()).thenReturn(ProviderCapabilities.toolsOnly());
     when(provider.listTools()).thenReturn(List.of(tool));
-    when(provider.callTool(
-            org.mockito.ArgumentMatchers.eq("write"),
-            org.mockito.ArgumentMatchers.any(),
-            org.mockito.ArgumentMatchers.any()))
+    when(provider.callTool(eq("write"), any(), any()))
         .thenReturn(ZalavaOperationResult.success(Map.of("written", true)));
     approvals.create(
         provider,
@@ -212,46 +188,11 @@ class BrowserUiInteractAcceptanceTest {
     return new Task(null, name, Instant.now(), status, description);
   }
 
-  private static Path workspace() {
-    try {
-      Path root = Files.createTempDirectory("zalava-browser-interact-");
-      Files.writeString(root.resolve("AGENT.md"), "Browser interact acceptance workspace.");
-      return root;
-    } catch (IOException exception) {
-      throw new ExceptionInInitializerError(exception);
-    }
-  }
-
   private static Path diagnostics() {
     try {
       return Files.createDirectories(Path.of("build", "browser-acceptance"));
     } catch (IOException exception) {
       throw new ExceptionInInitializerError(exception);
-    }
-  }
-
-  @TestConfiguration(proxyBeanMethods = false)
-  static class AccountConfiguration {
-    @Bean
-    @Order(-100)
-    ApplicationRunner browserInteractAccounts(AccountLifecycle accounts) {
-      return arguments -> {
-        if (accounts.findByLoginName(OWNER_LOGIN).isPresent()) {
-          return;
-        }
-        Account account = accounts.create(OWNER_LOGIN, PASSWORD, AccountRole.MEMBER);
-        accounts.changePassword(account.id(), PASSWORD, PASSWORD + "-changed");
-        accounts.changePassword(account.id(), PASSWORD + "-changed", PASSWORD);
-      };
-    }
-  }
-
-  @TestConfiguration(proxyBeanMethods = false)
-  static class ModelConfiguration {
-    @Bean
-    @Primary
-    ChatModel browserInteractChatModel() {
-      return mock(ChatModel.class);
     }
   }
 }

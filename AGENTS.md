@@ -58,6 +58,18 @@ documented verification task before review. Keep tests deterministic and test
 observable behavior; HTTP behavior uses full-context MockMvc tests and product
 journeys use the repository browser acceptance lane when available.
 
+Reuse shared Spring test contexts (`@ZalavaComponentTest`, `@SecureZalavaComponentTest`,
+`@AuthenticatedZalavaComponentTest`, `@MutableWorkspaceComponentTest`,
+`@SecureMutableWorkspaceComponentTest`, `@BrowserZalavaAcceptanceTest`) instead of adding
+raw `@SpringBootTest` or per-class `@DynamicPropertySource` overrides. Autowire
+`DelegatingTestChatModel` and call `use(...)` in `@BeforeEach` (reset automatically after
+each test) rather than declaring per-class `ChatModel` `@TestConfiguration` or
+`@TestBean(name = "deterministicChatModel")` overrides, seed accounts in `@BeforeEach` via
+`AccountLifecycle` / `ComponentTestAccounts` instead of inner `ApplicationRunner`
+`@TestConfiguration` beans, scope DB rows with unique IDs, and never add dummy
+`@TestPropertySource` cache-busters. Introduce a separate Spring context only when a test
+genuinely requires distinct runtime wiring (`SpringTestContextReuseTest` enforces this).
+
 Keep policy and validation at system boundaries. External modules compile against
 the released Module API, must not bundle it, and preserve declared identifiers
 unless a reviewed compatibility change says otherwise. Do not commit credentials,

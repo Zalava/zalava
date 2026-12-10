@@ -5,55 +5,38 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.WaitForSelectorState;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.core.annotation.Order;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
+import org.zalava.support.BrowserZalavaAcceptanceTest;
 
 /**
  * Real-browser acceptance for the product Memory screen: an administrator proposes a durable
  * memory, approves it, inspects it, edits it, sees the edit persist across a reload, and deletes
  * it, all through the real server-rendered product shell and the real filesystem memory store.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
-@Import(BrowserMemoryAcceptanceTest.AccountConfiguration.class)
+@BrowserZalavaAcceptanceTest
 class BrowserMemoryAcceptanceTest {
-  private static final Path WORKSPACE = workspace();
   private static final String LOGIN = "memory-management-" + UUID.randomUUID();
   private static final String PASSWORD = "MemoryManagementPassword-123";
 
   @LocalServerPort private int port;
+  @Autowired private AccountLifecycle accounts;
 
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("zalava.accounts.bootstrap-login", () -> LOGIN);
-    registry.add("zalava.accounts.bootstrap-password", () -> PASSWORD);
-    registry.add("agent.channels.telegram.token", () -> "false");
-    registry.add("agent.channels.telegram.username", () -> "false");
-    registry.add("spring.ai.model.chat", () -> "unknown");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
+  @BeforeEach
+  void prepareAdmin() {
+    accounts
+        .findByLoginName(LOGIN)
+        .orElseGet(() -> accounts.create(LOGIN, PASSWORD, AccountRole.ADMIN));
   }
 
   @Test
@@ -87,9 +70,7 @@ class BrowserMemoryAcceptanceTest {
       page.locator("[data-memory-entry] [data-action=delete]").first().click();
       page.locator("[data-memory-entry] [data-action=confirm-delete]").first().click();
       page.locator("[data-memory-entry]")
-          .waitFor(
-              new com.microsoft.playwright.Locator.WaitForOptions()
-                  .setState(WaitForSelectorState.DETACHED));
+          .waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.DETACHED));
 
       page.reload();
       assertThat(page.locator("[data-memory-entry]").count()).isZero();
@@ -110,27 +91,5 @@ class BrowserMemoryAcceptanceTest {
 
   private String baseUrl() {
     return "http://127.0.0.1:" + port;
-  }
-
-  private static Path workspace() {
-    try {
-      Path root = Files.createTempDirectory("zalava-browser-memory-");
-      Files.writeString(root.resolve("AGENT.md"), "Browser memory workspace.");
-      return root;
-    } catch (IOException exception) {
-      throw new ExceptionInInitializerError(exception);
-    }
-  }
-
-  @TestConfiguration(proxyBeanMethods = false)
-  static class AccountConfiguration {
-    @Bean
-    @Order(-100)
-    ApplicationRunner browserMemoryAccount(AccountLifecycle accounts) {
-      return arguments ->
-          accounts
-              .findByLoginName(LOGIN)
-              .orElseGet(() -> accounts.create(LOGIN, PASSWORD, AccountRole.ADMIN));
-    }
   }
 }

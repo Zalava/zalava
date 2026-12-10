@@ -18,23 +18,16 @@ import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.core.annotation.Order;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.assistant.agent.application.port.out.AgentRunStore;
 import org.zalava.assistant.agent.domain.AgentRun;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
-import org.zalava.support.ZalavaComponentTestConfiguration;
+import org.zalava.support.BrowserZalavaAcceptanceTest;
+import org.zalava.support.ZalavaComponentTestInitializer;
 import org.zalava.tasks.application.port.out.TaskStore;
 import org.zalava.tasks.domain.Task;
 
@@ -43,17 +36,11 @@ import org.zalava.tasks.domain.Task;
  * freshly recorded run appears after a reload (freshness/reconnect, no stale view) and chat run
  * identities do not create dangling job links.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
-@Import({
-  ZalavaComponentTestConfiguration.class,
-  BrowserMonitoringAcceptanceTest.AccountConfiguration.class
-})
+@BrowserZalavaAcceptanceTest
 class BrowserMonitoringAcceptanceTest {
 
-  private static final Path WORKSPACE = workspace();
   private static final Path DIAGNOSTICS = diagnostics();
-  private static final Path APPLICATION_LOG = WORKSPACE.resolve("zalava-browser.log");
+  private static final Path APPLICATION_LOG = ZalavaComponentTestInitializer.logFilePath();
 
   private static final String ADMIN_LOGIN = "browser-monitoring-admin-" + UUID.randomUUID();
   private static final String ADMIN_PASSWORD = "BrowserMonitoringPassword-123";
@@ -64,19 +51,16 @@ class BrowserMonitoringAcceptanceTest {
   @Autowired private AgentRunStore runStore;
   @Autowired private TaskStore taskStore;
 
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("logging.file.name", APPLICATION_LOG::toString);
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("zalava.accounts.bootstrap-login", () -> ADMIN_LOGIN);
-    registry.add("zalava.accounts.bootstrap-password", () -> ADMIN_PASSWORD);
-    registry.add("agent.channels.telegram.token", () -> "false");
-    registry.add("agent.channels.telegram.username", () -> "false");
-    registry.add("spring.ai.model.chat", () -> "unknown");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
+  @BeforeEach
+  void prepareAdmin() {
+    var account =
+        accounts
+            .findByLoginName(ADMIN_LOGIN)
+            .orElseGet(() -> accounts.create(ADMIN_LOGIN, ADMIN_PASSWORD, AccountRole.ADMIN));
+    if (account.passwordChangeRequired()) {
+      accounts.changePassword(account.id(), ADMIN_PASSWORD, ADMIN_PASSWORD + "-changed");
+      accounts.changePassword(account.id(), ADMIN_PASSWORD + "-changed", ADMIN_PASSWORD);
+    }
   }
 
   @Test
@@ -210,40 +194,11 @@ class BrowserMonitoringAcceptanceTest {
         .stop(new Tracing.StopOptions().setPath(DIAGNOSTICS.resolve("monitoring-trace.zip")));
   }
 
-  private static Path workspace() {
-    try {
-      Path root = Files.createTempDirectory("zalava-browser-monitoring-");
-      Files.writeString(root.resolve("AGENT.md"), "Browser monitoring acceptance workspace.");
-      return root;
-    } catch (IOException exception) {
-      throw new ExceptionInInitializerError(exception);
-    }
-  }
-
   private static Path diagnostics() {
     try {
       return Files.createDirectories(Path.of("build", "browser-acceptance"));
     } catch (IOException exception) {
       throw new ExceptionInInitializerError(exception);
-    }
-  }
-
-  @TestConfiguration(proxyBeanMethods = false)
-  static class AccountConfiguration {
-    @Bean
-    @Order(-100)
-    ApplicationRunner browserMonitoringAccounts(AccountLifecycle accounts) {
-      return arguments -> ensureActivated(accounts, ADMIN_LOGIN, ADMIN_PASSWORD, AccountRole.ADMIN);
-    }
-
-    private static void ensureActivated(
-        AccountLifecycle accounts, String login, String password, AccountRole role) {
-      var account =
-          accounts.findByLoginName(login).orElseGet(() -> accounts.create(login, password, role));
-      if (account.passwordChangeRequired()) {
-        accounts.changePassword(account.id(), password, password + "-changed");
-        accounts.changePassword(account.id(), password + "-changed", password);
-      }
     }
   }
 }

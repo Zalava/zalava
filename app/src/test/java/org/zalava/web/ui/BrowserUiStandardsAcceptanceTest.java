@@ -8,12 +8,13 @@ import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
-import com.microsoft.playwright.junit.UsePlaywright;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.FilePayload;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -28,15 +29,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
@@ -44,42 +37,31 @@ import org.zalava.knowledge.memory.application.port.in.MemoryPromotions;
 import org.zalava.knowledge.memory.domain.MemoryProposal;
 import org.zalava.knowledge.memory.domain.MemoryProposalDraft;
 import org.zalava.knowledge.memory.domain.MemoryScope;
+import org.zalava.support.BrowserZalavaAcceptanceTest;
+import org.zalava.support.DelegatingTestChatModel;
+import org.zalava.support.ZalavaComponentTestInitializer;
 import reactor.core.publisher.Flux;
 
 /** Real host/browser regressions for shared UI states and actor-owned library actions. */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
-@UsePlaywright
-@Import(BrowserUiStandardsAcceptanceTest.ModelConfiguration.class)
+@BrowserZalavaAcceptanceTest
 class BrowserUiStandardsAcceptanceTest {
-  private static final Path WORKSPACE = workspace();
   private static final String PASSWORD = "UiStandardsTestPassword-123";
   @LocalServerPort private int port;
   @Autowired private AccountLifecycle accounts;
   @Autowired private MemoryPromotions promotions;
+  @Autowired private DelegatingTestChatModel testChatModel;
   private Actor actor;
   private BrowserContext context;
   private Page page;
 
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("logging.file.name", () -> WORKSPACE.resolve("browser.log").toString());
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("agent.channels.telegram.token", () -> "false");
-    registry.add("agent.channels.telegram.username", () -> "false");
-    registry.add("spring.ai.model.chat", () -> "openai");
-    registry.add("spring.ai.openai.api-key", () -> "scripted-ui-model");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
-    registry.add(
-        "spring.allConfig.location",
-        () -> WORKSPACE.resolve("private/application.private.yaml").toString());
-  }
-
   @BeforeEach
-  void signIn(Browser browser) {
+  void signIn(Browser browser) throws IOException {
+    testChatModel.use(scriptedModel());
+    Files.writeString(
+        ZalavaComponentTestInitializer.logFilePath(),
+        "INFO Synthetic processing fixture ready.\nWARN Synthetic failed operation, safe to retry.\n",
+        StandardOpenOption.CREATE,
+        StandardOpenOption.APPEND);
     String login = "ui-standards-" + UUID.randomUUID();
     var account = accounts.create(login, PASSWORD, AccountRole.ADMIN);
     accounts.changePassword(account.id(), PASSWORD, PASSWORD + "-changed");
@@ -1024,38 +1006,19 @@ class BrowserUiStandardsAcceptanceTest {
     return "http://127.0.0.1:" + port;
   }
 
-  private static Path workspace() {
-    try {
-      Path path = Files.createTempDirectory("zalava-ui-standards-");
-      Files.writeString(path.resolve("AGENT.md"), "UI standards test workspace.");
-      Files.writeString(
-          path.resolve("browser.log"),
-          "INFO Synthetic processing fixture ready.\nWARN Synthetic failed operation, safe to retry.\n");
-      return path;
-    } catch (Exception exception) {
-      throw new ExceptionInInitializerError(exception);
-    }
-  }
+  private static ChatModel scriptedModel() {
+    return new ChatModel() {
+      public ChatOptions getOptions() {
+        return ToolCallingChatOptions.builder().build();
+      }
 
-  @TestConfiguration(proxyBeanMethods = false)
-  static class ModelConfiguration {
-    @Bean
-    @Primary
-    ChatModel scriptedModel() {
-      return new ChatModel() {
-        public ChatOptions getOptions() {
-          return ToolCallingChatOptions.builder().build();
-        }
+      public ChatResponse call(Prompt prompt) {
+        return new ChatResponse(List.of(new Generation(new AssistantMessage("Scripted UI reply"))));
+      }
 
-        public ChatResponse call(Prompt prompt) {
-          return new ChatResponse(
-              List.of(new Generation(new AssistantMessage("Scripted UI reply"))));
-        }
-
-        public Flux<ChatResponse> stream(Prompt prompt) {
-          return Flux.just(call(prompt)).delaySubscription(Duration.ofMillis(100));
-        }
-      };
-    }
+      public Flux<ChatResponse> stream(Prompt prompt) {
+        return Flux.just(call(prompt)).delaySubscription(Duration.ofMillis(100));
+      }
+    };
   }
 }

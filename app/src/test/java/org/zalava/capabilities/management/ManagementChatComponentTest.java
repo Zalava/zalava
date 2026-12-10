@@ -2,9 +2,6 @@ package org.zalava.capabilities.management;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -12,10 +9,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.assistant.agent.application.port.out.AgentToolSelector;
 import org.zalava.capabilities.management.adapter.in.agent.ManagementInspectionAgentTools;
 import org.zalava.capabilities.management.adapter.in.agent.ManagementWriteAgentTools;
@@ -25,15 +18,13 @@ import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.Account;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
+import org.zalava.support.SecureZalavaComponentTest;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest
-@ActiveProfiles("test")
+@SecureZalavaComponentTest
 class ManagementChatComponentTest {
 
-  private static final Path WORKSPACE = workspace();
-  private static final String ADMIN_LOGIN = "mgmt-admin-" + UUID.randomUUID();
   private static final ObjectMapper JSON = new ObjectMapper();
 
   @Autowired private AgentToolSelector toolSelector;
@@ -42,19 +33,6 @@ class ManagementChatComponentTest {
   @Autowired private SelfKnowledgeAgentTools selfKnowledgeTools;
   @Autowired private ManagementInspectionAgentTools managementTools;
   @Autowired private ManagementWriteAgentTools managementWriteTools;
-
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("zalava.accounts.bootstrap-login", () -> ADMIN_LOGIN);
-    registry.add("zalava.accounts.bootstrap-password", () -> "MgmtAdminPassword-123");
-    registry.add("agent.channels.telegram.token", () -> "false");
-    registry.add("agent.channels.telegram.username", () -> "false");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
-  }
 
   @Test
   void roleFiltersToolExposureAndExecutionAcrossAdminAndMember() throws Exception {
@@ -132,13 +110,5 @@ class ManagementChatComponentTest {
       }
     }
     return names;
-  }
-
-  private static Path workspace() {
-    try {
-      return Files.createTempDirectory("zalava-mgmt-chat-component-");
-    } catch (IOException ex) {
-      throw new IllegalStateException(ex);
-    }
   }
 }

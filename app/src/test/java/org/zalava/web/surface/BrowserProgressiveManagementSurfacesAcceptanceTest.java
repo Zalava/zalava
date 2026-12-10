@@ -5,51 +5,28 @@ import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.assertions.PlaywrightAssertions;
-import com.microsoft.playwright.junit.UsePlaywright;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.ColorScheme;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
+import org.zalava.support.BrowserZalavaAcceptanceTest;
 
 /**
  * Real-browser Playwright acceptance test for A2UI-MGMT-01: verifies /zalava/accounts/surface,
  * /jobs/surface, and /monitoring/surface with no LLM provider, updates an account role and verifies
  * reload persistence, and captures desktop/tablet/phone light & dark screenshots.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
-@UsePlaywright
+@BrowserZalavaAcceptanceTest
 class BrowserProgressiveManagementSurfacesAcceptanceTest {
-
-  private static final Path WORKSPACE = workspace();
-  private static final String BOOTSTRAP_ADMIN = "browser-a2ui-mgmt-boot-" + UUID.randomUUID();
 
   @LocalServerPort private int port;
   @Autowired private AccountLifecycle accounts;
-
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("zalava.accounts.security-enabled", () -> "true");
-    registry.add("zalava.accounts.bootstrap-login", () -> BOOTSTRAP_ADMIN);
-    registry.add("zalava.accounts.bootstrap-password", () -> "BrowserMgmtBoot-123");
-    registry.add("agent.channels.telegram.token", () -> "false");
-    registry.add("agent.channels.telegram.username", () -> "false");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
-  }
 
   @Test
   void accountsJobsAndOperationsSurfacesRenderPersistAndCaptureThemes(Browser browser)
@@ -137,16 +114,5 @@ class BrowserProgressiveManagementSurfacesAcceptanceTest {
     page.locator("input[name='password']").fill(password);
     page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Sign in")).click();
     page.waitForURL(url -> !url.contains("/login"));
-  }
-
-  private static Path workspace() {
-    try {
-      Path root = Files.createTempDirectory("zalava-browser-a2ui-mgmt-");
-      Files.writeString(root.resolve("AGENT.md"), "Browser A2UI-MGMT-01 workspace.");
-      Files.writeString(root.resolve("INFO.md"), "Disposable browser acceptance test.");
-      return root;
-    } catch (IOException ex) {
-      throw new ExceptionInInitializerError(ex);
-    }
   }
 }

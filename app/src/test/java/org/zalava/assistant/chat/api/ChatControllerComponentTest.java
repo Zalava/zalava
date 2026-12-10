@@ -6,14 +6,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
@@ -25,41 +25,24 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.session.SessionService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.zalava.api.InvocationContext;
-import org.zalava.api.ModuleDescriptor;
-import org.zalava.api.ProviderCapabilities;
-import org.zalava.api.ProviderDescriptor;
-import org.zalava.api.ProviderFactory;
-import org.zalava.api.ProviderFactoryContext;
-import org.zalava.api.ProviderFactoryDescriptor;
-import org.zalava.api.ZalavaModule;
-import org.zalava.api.ZalavaOperationResult;
-import org.zalava.api.ZalavaProvider;
-import org.zalava.api.ZalavaToolDescriptor;
 import org.zalava.assistant.agent.WorkspaceInstructions;
 import org.zalava.assistant.chat.ChatChannel;
 import org.zalava.assistant.chat.ChatTurnResult;
 import org.zalava.capabilities.discovery.adapter.out.springai.ZalavaToolCallbackNames;
 import org.zalava.modules.runtime.ZalavaRuntime;
+import org.zalava.support.DelegatingTestChatModel;
+import org.zalava.support.ZalavaComponentTest;
+import org.zalava.support.ZalavaComponentTestInitializer;
 import reactor.core.publisher.Flux;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
-@SpringBootTest
-@AutoConfigureMockMvc
-@Import(ChatControllerComponentTest.ChatModelTestConfiguration.class)
+@ZalavaComponentTest
+@ResourceLock("mutable-component-workspace")
+@Import(TimeModuleFixtureConfiguration.class)
 class ChatControllerComponentTest {
 
-  private static final Path WORKSPACE = createWorkspace();
+  private static final Path WORKSPACE = ZalavaComponentTestInitializer.workspacePath();
 
   @Autowired private MockMvc mockMvc;
 
@@ -67,20 +50,15 @@ class ChatControllerComponentTest {
 
   @Autowired private SessionService sessionService;
 
-  @Autowired private CapturingChatModel chatModel;
+  @Autowired private DelegatingTestChatModel testChatModel;
+  private CapturingChatModel chatModel;
   @Autowired private WorkspaceInstructions instructions;
 
   @Autowired private ZalavaRuntime zalavaRuntime;
 
-  @DynamicPropertySource
-  static void testProperties(DynamicPropertyRegistry registry) {
-    registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-    registry.add("agent.onboarding.completed", () -> "true");
-    registry.add("agent.channels.telegram.token", () -> "false");
-    registry.add("agent.channels.telegram.username", () -> "false");
-    registry.add("spring.ai.model.chat", () -> "unknown");
-    registry.add("jobrunr.background-job-server.enabled", () -> "false");
-    registry.add("jobrunr.dashboard.enabled", () -> "false");
+  @BeforeEach
+  void configureChatModel() {
+    chatModel = testChatModel.use(new CapturingChatModel());
   }
 
   @Test
@@ -209,106 +187,7 @@ class ChatControllerComponentTest {
             "zalava-legacy-tools", "zalava-filesystem", "zalava-web-search", "zalava-web-browser");
   }
 
-  private static Path createWorkspace() {
-    try {
-      Path workspace = Files.createTempDirectory("chat-controller-component-test-");
-      Files.writeString(workspace.resolve("AGENT.md"), "Test agent prompt.");
-      Files.writeString(workspace.resolve("INFO.md"), "Test environment info.");
-      Files.writeString(workspace.resolve("module-probe.txt"), "provided filesystem module");
-      Path skill = Files.createDirectories(workspace.resolve("skills/test-skill"));
-      Files.writeString(
-          skill.resolve("SKILL.md"),
-          """
-                    ---
-                    name: test-skill
-                    description: Minimal skill for component test context startup.
-                    ---
-
-                    # Test Skill
-                    """);
-      return workspace;
-    } catch (IOException ex) {
-      throw new ExceptionInInitializerError(ex);
-    }
-  }
-
-  @TestConfiguration(proxyBeanMethods = false)
-  static class ChatModelTestConfiguration {
-
-    @Bean
-    @Primary
-    CapturingChatModel capturingChatModel() {
-      return new CapturingChatModel();
-    }
-
-    @Bean
-    ZalavaModule timeModule() {
-      ZalavaProvider provider =
-          new ZalavaProvider() {
-            @Override
-            public ProviderDescriptor descriptor() {
-              return new ProviderDescriptor(
-                  "time-provider",
-                  "test-time",
-                  "time",
-                  "Test Time",
-                  "Current time provider",
-                  "1.0.0",
-                  ProviderCapabilities.toolsOnly(),
-                  List.of(),
-                  Map.of());
-            }
-
-            @Override
-            public ProviderCapabilities capabilities() {
-              return ProviderCapabilities.toolsOnly();
-            }
-
-            @Override
-            public List<ZalavaToolDescriptor> listTools() {
-              return List.of(
-                  new ZalavaToolDescriptor(
-                      "current_time",
-                      "Returns the current time.",
-                      false,
-                      List.of(),
-                      Map.of("type", "object")));
-            }
-
-            @Override
-            public ZalavaOperationResult callTool(
-                String toolName, Map<String, Object> argumentValues, InvocationContext context) {
-              JsonNode arguments = new JsonMapper().valueToTree(argumentValues);
-              return ZalavaOperationResult.success(Map.of("time", "12:34:56Z"));
-            }
-          };
-      return new ZalavaModule() {
-        @Override
-        public ModuleDescriptor descriptor() {
-          return new ModuleDescriptor("test-time", "1.0.0", "Test Time", "Test time module");
-        }
-
-        @Override
-        public List<ProviderFactory> providerFactories() {
-          return List.of(
-              new ProviderFactory() {
-                @Override
-                public ProviderFactoryDescriptor descriptor() {
-                  return new ProviderFactoryDescriptor(
-                      "time-factory", "test-time", "time", "Test Time", "Test time provider");
-                }
-
-                @Override
-                public List<ZalavaProvider> createProviders(ProviderFactoryContext context) {
-                  return List.of(provider);
-                }
-              });
-        }
-      };
-    }
-  }
-
-  static final class CapturingChatModel implements ChatModel {
+  public static final class CapturingChatModel implements ChatModel {
 
     private final AtomicReference<Prompt> lastPrompt = new AtomicReference<>();
     private final ChatOptions defaultOptions = ToolCallingChatOptions.builder().build();

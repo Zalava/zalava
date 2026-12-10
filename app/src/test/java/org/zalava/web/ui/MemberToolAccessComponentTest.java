@@ -36,7 +36,7 @@ import org.zalava.support.SecureZalavaComponentTest;
 import org.zalava.web.control.application.port.in.InvocationLogQueries;
 
 @SecureZalavaComponentTest
-@TestPropertySource(properties = "zalava.test.database-scope=member-access")
+@TestPropertySource(properties = "zalava.test.database-scope=member-tool-access")
 @Import(MemberToolAccessFixture.class)
 class MemberToolAccessComponentTest {
   @Autowired MockMvc mvc;
@@ -58,6 +58,8 @@ class MemberToolAccessComponentTest {
     admin = account(AccountRole.ADMIN);
     first = account(AccountRole.MEMBER);
     second = account(AccountRole.MEMBER);
+    access.defaultAccess(id(admin), key("current_time"), false);
+    access.defaultAccess(id(admin), key("write_time"), false);
   }
 
   private Account account(AccountRole role) {

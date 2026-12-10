@@ -8,45 +8,36 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.UUID;
+import java.nio.file.StandardOpenOption;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.support.AuthenticatedZalavaComponentTest;
 import org.zalava.support.ComponentTestAccounts;
+import org.zalava.support.ZalavaComponentTestInitializer;
 
 @AuthenticatedZalavaComponentTest
+@ResourceLock("mutable-component-workspace")
 class ZalavaLogsControllerComponentTest {
-  private static final Path LOG =
-      Path.of(
-          System.getProperty("java.io.tmpdir"), "zalava-monitoring-" + UUID.randomUUID() + ".log");
-
-  @DynamicPropertySource
-  static void properties(DynamicPropertyRegistry registry) {
-    registry.add("logging.file.name", LOG::toString);
-  }
+  private static final Path LOG = ZalavaComponentTestInitializer.logFilePath();
 
   @Autowired MockMvc mockMvc;
   @Autowired ComponentTestAccounts accounts;
 
   @Test
   void administratorCanReadLogsFromMonitoring() throws Exception {
-    Files.writeString(LOG, "Zalava started\n");
-    try {
-      mockMvc
-          .perform(get("/monitoring"))
-          .andExpect(status().isOk())
-          .andExpect(content().string(containsString("href=\"/monitoring/logs\"")));
-      mockMvc
-          .perform(get("/monitoring/logs"))
-          .andExpect(status().isOk())
-          .andExpect(content().string(containsString("Zalava started")));
-    } finally {
-      Files.deleteIfExists(LOG);
-    }
+    Files.writeString(
+        LOG, "Zalava started\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+    mockMvc
+        .perform(get("/monitoring"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("href=\"/monitoring/logs\"")));
+    mockMvc
+        .perform(get("/monitoring/logs"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("Zalava started")));
   }
 
   @Test
