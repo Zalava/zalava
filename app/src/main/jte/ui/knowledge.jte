@@ -78,12 +78,12 @@
             <div class="library-actions">
             <form method="post" action="/knowledge/${source.id().value().toString()}/retry" class="mt-3">
               <input type="hidden" name="${model.csrf().getParameterName()}" value="${model.csrf().getToken()}">
-              <button class="button is-small">Retry</button>
+              <button class="button">Retry</button>
             </form>
             <form method="post" action="/knowledge/${source.id().value().toString()}/visibility" class="mt-3">
               <input type="hidden" name="${model.csrf().getParameterName()}" value="${model.csrf().getToken()}">
               <input type="hidden" name="shared" value="${source.visibility() == KnowledgeVisibility.PRIVATE ? "true" : "false"}">
-              <button class="button is-small">${source.visibility() == KnowledgeVisibility.PRIVATE ? "Share" : "Make private"}</button>
+              <button class="button">${source.visibility() == KnowledgeVisibility.PRIVATE ? "Share" : "Make private"}</button>
             </form>
             @template.ui.deleteConfirmation(action = "/knowledge/" + source.id().value().toString() + "/delete", item = source.displayName(), csrfName = model.csrf().getParameterName(), csrfValue = model.csrf().getToken(), consequence = "The stored source and its processed content will be removed.")
             </div>

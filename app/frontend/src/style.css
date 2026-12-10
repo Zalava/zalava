@@ -545,6 +545,18 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   background: var(--zalava-color-primary);
 }
 
+.chat-inspector .inspector-close {
+  color: var(--zalava-color-text-muted);
+  background: var(--zalava-color-surface);
+  border: 1px solid var(--zalava-color-border-control);
+}
+
+.chat-inspector .inspector-close:hover:not(:disabled) {
+  color: var(--zalava-color-text);
+  background: var(--zalava-color-surface-subtle);
+  border-color: var(--zalava-color-border-strong);
+}
+
 .zalava-button:hover:not(:disabled),
 .composer button:hover:not(:disabled) {
   background: var(--zalava-color-primary-strong);
