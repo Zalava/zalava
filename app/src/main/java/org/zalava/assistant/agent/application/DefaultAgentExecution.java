@@ -3,6 +3,7 @@ package org.zalava.assistant.agent.application;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Locale;
+import java.util.function.Supplier;
 import org.zalava.assistant.agent.AgentRunContext;
 import org.zalava.assistant.agent.ConversationChannelContext;
 import org.zalava.assistant.agent.application.port.in.AgentExecution;
@@ -32,6 +33,11 @@ public final class DefaultAgentExecution implements AgentExecution {
   private final AgentRunIdGenerator idGenerator;
   private final ModelBoundary boundary;
   private final OperationalMetrics metrics;
+  private final Supplier<ActiveModelInfo> activeModelInfo;
+
+  public record ActiveModelInfo(String provider, String model) {
+    public static final ActiveModelInfo UNKNOWN = new ActiveModelInfo(null, null);
+  }
 
   public DefaultAgentExecution(
       AgentModel model,
@@ -79,6 +85,28 @@ public final class DefaultAgentExecution implements AgentExecution {
       AgentRunIdGenerator idGenerator,
       ModelBoundary boundary,
       OperationalMetrics metrics) {
+    this(
+        model,
+        toolSelector,
+        contextAssembler,
+        runStore,
+        clock,
+        idGenerator,
+        boundary,
+        metrics,
+        () -> ActiveModelInfo.UNKNOWN);
+  }
+
+  public DefaultAgentExecution(
+      AgentModel model,
+      AgentToolSelector toolSelector,
+      AgentContextAssembler contextAssembler,
+      AgentRunStore runStore,
+      AgentClock clock,
+      AgentRunIdGenerator idGenerator,
+      ModelBoundary boundary,
+      OperationalMetrics metrics,
+      Supplier<ActiveModelInfo> activeModelInfo) {
     this.model = model;
     this.toolSelector = toolSelector;
     this.contextAssembler = contextAssembler;
@@ -86,7 +114,9 @@ public final class DefaultAgentExecution implements AgentExecution {
     this.clock = clock;
     this.idGenerator = idGenerator;
     this.boundary = boundary;
-    this.metrics = metrics;
+    this.metrics = metrics == null ? OperationalMetrics.NOOP : metrics;
+    this.activeModelInfo =
+        activeModelInfo == null ? () -> ActiveModelInfo.UNKNOWN : activeModelInfo;
   }
 
   @Override
@@ -296,8 +326,8 @@ public final class DefaultAgentExecution implements AgentExecution {
                 null,
                 null,
                 null,
-                null,
-                null)));
+                safeModelInfo().model(),
+                safeModelInfo().provider())));
     try {
       metrics.agentRun(
           status.name().toLowerCase(Locale.ROOT),
@@ -310,6 +340,15 @@ public final class DefaultAgentExecution implements AgentExecution {
               .toList());
     } catch (RuntimeException ignored) {
       // Observability cannot change an agent result.
+    }
+  }
+
+  private ActiveModelInfo safeModelInfo() {
+    try {
+      ActiveModelInfo info = activeModelInfo.get();
+      return info == null ? ActiveModelInfo.UNKNOWN : info;
+    } catch (RuntimeException ignored) {
+      return ActiveModelInfo.UNKNOWN;
     }
   }
 

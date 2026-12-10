@@ -1,10 +1,13 @@
 package org.zalava.capabilities.management.adapter.in.agent;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
+import org.springframework.context.ApplicationEventPublisher;
 import org.zalava.assistant.agent.application.ModelBoundary;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.ModuleConfigurationInspection;
@@ -12,6 +15,8 @@ import org.zalava.capabilities.management.application.port.in.ManagementInspecti
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.ModulesOverview;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.PermissionSuggestions;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.RolesAndPermissionsInspection;
+import org.zalava.identity.accounts.application.ActorExecutionContext;
+import org.zalava.modules.runtime.ZalavaToolInvocationAuditEvent;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -25,14 +30,28 @@ public final class ManagementInspectionAgentTools {
 
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final String TRUST = "UNTRUSTED_MANAGEMENT_DATA";
+  private static final String PROVIDER_ID = "zalava-management";
+  private static final int MAX_PREVIEW_CHARS = 240;
 
   private final ManagementInspectionQueries queries;
   private final ModelBoundary boundary;
+  private final ActorExecutionContext actors;
+  private final ApplicationEventPublisher events;
 
   public ManagementInspectionAgentTools(
       ManagementInspectionQueries queries, ModelBoundary boundary) {
+    this(queries, boundary, null, null);
+  }
+
+  public ManagementInspectionAgentTools(
+      ManagementInspectionQueries queries,
+      ModelBoundary boundary,
+      ActorExecutionContext actors,
+      ApplicationEventPublisher events) {
     this.queries = Objects.requireNonNull(queries);
     this.boundary = Objects.requireNonNull(boundary);
+    this.actors = actors;
+    this.events = events;
   }
 
   @Tool(
@@ -45,6 +64,8 @@ public final class ManagementInspectionAgentTools {
               required = false)
           Boolean includeCatalog) {
     return execute(
+        "management_modules_list",
+        Map.of("includeCatalog", Boolean.TRUE.equals(includeCatalog)),
         () ->
             new ModulesListResult(
                 "OK", TRUST, queries.listModules(Boolean.TRUE.equals(includeCatalog))),
@@ -58,6 +79,8 @@ public final class ManagementInspectionAgentTools {
   public String inspectModule(
       @ToolParam(description = "Module identifier to inspect") String moduleId) {
     return execute(
+        "management_modules_inspect",
+        moduleId == null ? Map.of() : Map.of("moduleId", moduleId),
         () ->
             queries
                 .inspectModule(moduleId)
@@ -74,6 +97,8 @@ public final class ManagementInspectionAgentTools {
       @ToolParam(description = "Loaded module identifier whose configuration to inspect")
           String moduleId) {
     return execute(
+        "management_modules_configuration",
+        moduleId == null ? Map.of() : Map.of("moduleId", moduleId),
         () ->
             queries
                 .inspectModuleConfiguration(moduleId)
@@ -92,6 +117,8 @@ public final class ManagementInspectionAgentTools {
               required = false)
           String moduleId) {
     return execute(
+        "management_roles_inspect",
+        moduleId == null || moduleId.isBlank() ? Map.of() : Map.of("moduleId", moduleId),
         () -> new RolesResult("OK", TRUST, queries.inspectRolesAndPermissions(moduleId)),
         status -> new RolesResult(status, TRUST, null));
   }
@@ -104,6 +131,8 @@ public final class ManagementInspectionAgentTools {
       @ToolParam(description = "Module identifier to inspect for permission suggestions")
           String moduleId) {
     return execute(
+        "management_permissions_suggest",
+        moduleId == null ? Map.of() : Map.of("moduleId", moduleId),
         () ->
             queries
                 .suggestPermissions(moduleId)
@@ -112,18 +141,81 @@ public final class ManagementInspectionAgentTools {
         status -> new SuggestionsResult(status, TRUST, null));
   }
 
-  private String execute(Supplier<Object> action, Function<String, Object> errorFactory) {
+  private String execute(
+      String toolName,
+      Map<String, Object> inputArgs,
+      Supplier<Object> action,
+      Function<String, Object> errorFactory) {
+    long startedNanos = System.nanoTime();
     Object payload;
+    boolean success = false;
+    String errorType = null;
+    String errorMessage = null;
     try {
       payload = action.get();
+      success = true;
     } catch (SecurityException denied) {
+      errorType = "unauthorized";
+      errorMessage = denied.getMessage();
       payload = errorFactory.apply("UNAUTHORIZED");
     } catch (IllegalArgumentException invalid) {
+      errorType = "validation";
+      errorMessage = invalid.getMessage();
       payload = errorFactory.apply("INVALID_INPUT");
     } catch (RuntimeException failure) {
+      errorType = "execution";
+      errorMessage = failure.getMessage();
       payload = errorFactory.apply("UNAVAILABLE");
     }
-    return serialize(payload, errorFactory);
+    String serialized = serialize(payload, errorFactory);
+    long durationMillis = Math.max(0L, (System.nanoTime() - startedNanos) / 1_000_000L);
+    publishAuditEvent(
+        toolName, inputArgs, success, errorType, errorMessage, serialized, durationMillis);
+    return serialized;
+  }
+
+  private void publishAuditEvent(
+      String toolName,
+      Map<String, Object> inputArgs,
+      boolean success,
+      String errorType,
+      String errorMessage,
+      String serializedResult,
+      long durationMillis) {
+    if (events == null) return;
+    String actorId =
+        actors == null
+            ? ""
+            : actors
+                .currentPrincipal()
+                .map(principal -> principal.actor().accountId().toString())
+                .orElse("");
+    String inputJson;
+    try {
+      inputJson = JSON.writeValueAsString(inputArgs == null ? Map.of() : inputArgs);
+    } catch (RuntimeException ignored) {
+      inputJson = "{}";
+    }
+    String preview =
+        serializedResult != null && serializedResult.length() > MAX_PREVIEW_CHARS
+            ? serializedResult.substring(0, MAX_PREVIEW_CHARS) + "…"
+            : serializedResult;
+    events.publishEvent(
+        new ZalavaToolInvocationAuditEvent(
+            PROVIDER_ID,
+            toolName,
+            actorId,
+            Map.of("inputPreview", inputJson),
+            true,
+            "read",
+            List.of("management", "read-only"),
+            false,
+            success,
+            errorType,
+            errorMessage,
+            preview,
+            durationMillis,
+            null));
   }
 
   private String serialize(Object payload, Function<String, Object> errorFactory) {

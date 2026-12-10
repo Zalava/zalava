@@ -19,7 +19,7 @@
 
 <main class="zalava-direct-surface-page" aria-label="Module configuration">
     <header class="zalava-direct-surface-header">
-        <a class="zalava-button zalava-button--secondary" href="/modules/${moduleId}">Back to classic module page</a>
+        <a class="zalava-surface-fallback-top" href="/modules/${moduleId}">Back to classic module page</a>
     </header>
     <div id="zalava-surface-root" data-surface-kind="module-configuration" data-module-id="${moduleId}"></div>
 </main>

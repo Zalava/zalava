@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,8 @@ import org.zalava.capabilities.management.application.port.in.ManagementInspecti
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.Prerequisites;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.RoleDefinition;
 import org.zalava.capabilities.management.application.port.in.ManagementInspectionQueries.RolesAndPermissionsInspection;
+import org.zalava.identity.accounts.application.ActorExecutionContext;
+import org.zalava.modules.runtime.ZalavaToolInvocationAuditEvent;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -136,5 +139,29 @@ class ManagementInspectionAgentToolsTest {
         new ManagementInspectionAgentTools(queries, new ModelBoundary(10, ""));
     assertThat(JSON.readTree(tinyTools.listModules(false)).get("status").asText())
         .isEqualTo("UNAVAILABLE");
+  }
+
+  @Test
+  void publishesToolInvocationAuditEventForInspectorAndChatEvidence() {
+    ManagementInspectionQueries queries = mock(ManagementInspectionQueries.class);
+    when(queries.listModules(false))
+        .thenReturn(new ModulesOverview(List.of(), "NOT_REQUESTED", List.of()));
+    List<Object> published = new ArrayList<>();
+    ManagementInspectionAgentTools tools =
+        new ManagementInspectionAgentTools(
+            queries, new ModelBoundary(16_000, ""), new ActorExecutionContext(), published::add);
+
+    tools.listModules(false);
+
+    assertThat(published)
+        .singleElement()
+        .isInstanceOfSatisfying(
+            ZalavaToolInvocationAuditEvent.class,
+            event -> {
+              assertThat(event.providerId()).isEqualTo("zalava-management");
+              assertThat(event.toolName()).isEqualTo("management_modules_list");
+              assertThat(event.success()).isTrue();
+              assertThat(event.resultPreview()).contains("\"status\":\"OK\"");
+            });
   }
 }

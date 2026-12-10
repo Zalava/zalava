@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.zalava.api.FactorySecretAccess;
@@ -74,8 +75,11 @@ public class ManagementInspectionConfiguration {
 
   @Bean
   public ManagementInspectionAgentTools managementInspectionAgentTools(
-      ManagementInspectionQueries queries, ModelBoundary modelBoundary) {
-    return new ManagementInspectionAgentTools(queries, modelBoundary);
+      ManagementInspectionQueries queries,
+      ModelBoundary modelBoundary,
+      ActorExecutionContext actors,
+      ApplicationEventPublisher events) {
+    return new ManagementInspectionAgentTools(queries, modelBoundary, actors, events);
   }
 
   @Bean

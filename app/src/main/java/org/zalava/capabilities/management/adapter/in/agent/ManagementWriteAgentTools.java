@@ -19,7 +19,8 @@ import tools.jackson.databind.ObjectMapper;
  * global chat.
  *
  * <p>These tools never mutate host or module state directly; every request creates a persisted
- * out-of-model approval in Zalava's trusted Approvals panel and returns {@code PENDING_APPROVAL}.
+ * out-of-model approval in Zalava's inline approval card in Chat and returns {@code
+ * PENDING_APPROVAL}.
  */
 public final class ManagementWriteAgentTools {
 
@@ -37,7 +38,7 @@ public final class ManagementWriteAgentTools {
   @Tool(
       name = "management_modules_install",
       description =
-          "Administrator approval-gated tool: requests installation and enablement of a catalog module version. Always requires explicit out-of-model administrator approval in the trusted Approvals panel before running. Never installs directly; tell the user the approvalRequestId and that a restart will be required after approval.")
+          "Administrator approval-gated tool: requests installation and enablement of a catalog module version. Always requires explicit out-of-model administrator approval in the inline approval card in Chat before running. Never installs directly; tell the user the approvalRequestId and that a restart will be required after approval.")
   public String requestInstall(
       @ToolParam(description = "Catalog module identifier to install") String moduleId,
       @ToolParam(description = "Release version to install, e.g. 0.1.0-alpha.7") String version) {
@@ -58,7 +59,7 @@ public final class ManagementWriteAgentTools {
   @Tool(
       name = "management_modules_configure",
       description =
-          "Administrator approval-gated tool: requests updating non-secret configuration fields for a loaded module. Validates against the module schema and always requires explicit out-of-model administrator approval in the trusted Approvals panel. Secret fields cannot be set through chat and must be edited in the direct Modules UI.")
+          "Administrator approval-gated tool: requests updating non-secret configuration fields for a loaded module. Validates against the module schema and always requires explicit out-of-model administrator approval in the inline approval card in Chat. Secret fields cannot be set through chat and must be edited in the direct Modules UI.")
   public String requestConfigure(
       @ToolParam(description = "Loaded module identifier to configure") String moduleId,
       @ToolParam(description = "Map of non-secret configuration property names to new values")
@@ -80,7 +81,7 @@ public final class ManagementWriteAgentTools {
   @Tool(
       name = "management_modules_lifecycle",
       description =
-          "Administrator approval-gated tool: requests starting, stopping, or disabling a module (action must be START, STOP, or DISABLE). Always requires explicit out-of-model administrator approval in the trusted Approvals panel. Disabling takes effect after a Zalava restart.")
+          "Administrator approval-gated tool: requests starting, stopping, or disabling a module (action must be START, STOP, or DISABLE). Always requires explicit out-of-model administrator approval in the inline approval card in Chat. Disabling takes effect after a Zalava restart.")
   public String requestLifecycle(
       @ToolParam(description = "Module identifier") String moduleId,
       @ToolParam(description = "Lifecycle action: START, STOP, or DISABLE") String action) {
@@ -110,7 +111,7 @@ public final class ManagementWriteAgentTools {
   @Tool(
       name = "management_permissions_tool_access",
       description =
-          "Administrator approval-gated tool: requests granting, denying, or inheriting member access to a loaded eligible module tool (target is MEMBER_DEFAULT or a MEMBER loginName; decision is ALLOW, DENY, or INHERIT). Always requires explicit out-of-model administrator approval in the trusted Approvals panel. Host-ineligible tools cannot be granted to members.")
+          "Administrator approval-gated tool: requests granting, denying, or inheriting member access to a loaded eligible module tool (target is MEMBER_DEFAULT or a MEMBER loginName; decision is ALLOW, DENY, or INHERIT). Always requires explicit out-of-model administrator approval in the inline approval card in Chat. Host-ineligible tools cannot be granted to members.")
   public String requestToolAccess(
       @ToolParam(description = "Module identifier") String moduleId,
       @ToolParam(description = "Provider identifier within the module") String providerId,
@@ -138,7 +139,7 @@ public final class ManagementWriteAgentTools {
   @Tool(
       name = "management_permissions_page_access",
       description =
-          "Administrator approval-gated tool: requests granting, denying, or inheriting member access to a loaded module web page (target is MEMBER_DEFAULT or a MEMBER loginName; decision is ALLOW, DENY, or INHERIT). Always requires explicit out-of-model administrator approval in the trusted Approvals panel.")
+          "Administrator approval-gated tool: requests granting, denying, or inheriting member access to a loaded module web page (target is MEMBER_DEFAULT or a MEMBER loginName; decision is ALLOW, DENY, or INHERIT). Always requires explicit out-of-model administrator approval in the inline approval card in Chat.")
   public String requestPageAccess(
       @ToolParam(description = "Module identifier") String moduleId,
       @ToolParam(description = "Page identifier within the module") String pageId,

@@ -198,6 +198,68 @@ class DefaultAgentExecutionTest {
             });
   }
 
+  @Test
+  void recordsActiveModelProviderAndModelNameInUsageMetrics() {
+    List<AgentRun> runs = new ArrayList<>();
+    AgentToolSelector selector =
+        (conversationId, input) ->
+            new AgentToolSelection(List.of(new Object()), List.of(), List.of());
+    AgentContextAssembler assembler =
+        (input, selection) ->
+            new AgentContext(
+                input,
+                1,
+                100,
+                input.length(),
+                List.of(
+                    new AgentContext.SourceMetric("user_prompt", input.length(), input.length())));
+    AgentRunStore store =
+        new AgentRunStore() {
+          @Override
+          public void record(AgentRun run) {
+            runs.add(run);
+          }
+
+          @Override
+          public List<AgentRun> recent() {
+            return List.copyOf(runs);
+          }
+        };
+    DefaultAgentExecution execution =
+        new DefaultAgentExecution(
+            new AgentModel() {
+              @Override
+              public String conversational(
+                  String conversationId, String prompt, List<Object> tools) {
+                return "answer";
+              }
+
+              @Override
+              public <T> T structured(
+                  String conversationId, String prompt, List<Object> tools, Class<T> resultType) {
+                throw new UnsupportedOperationException();
+              }
+            },
+            selector,
+            assembler,
+            store,
+            () -> Instant.parse("2026-08-06T10:00:00Z"),
+            () -> "run-model",
+            null,
+            null,
+            () -> new DefaultAgentExecution.ActiveModelInfo("Google Gemini", "gemini-2.5-flash"));
+
+    execution.respondTo("conversation-1", "question");
+
+    assertThat(runs)
+        .singleElement()
+        .satisfies(
+            run -> {
+              assertThat(run.usage().provider()).isEqualTo("Google Gemini");
+              assertThat(run.usage().model()).isEqualTo("gemini-2.5-flash");
+            });
+  }
+
   private static DefaultAgentExecution execution(List<AgentRun> runs, ConversationalResult result) {
     return execution(runs, result, null);
   }

@@ -24,8 +24,15 @@ export function RolePermissionSurface({
   onRefresh,
 }) {
   const [pendingKey, setPendingKey] = useState("");
+  const [selectedModule, setSelectedModule] = useState("");
   const busy = submitting || refreshing;
   const GroupHeading = embedded ? "h3" : "h2";
+
+  const moduleIds = Array.from(new Set(tools.map((tool) => tool.moduleId))).sort();
+  const activeModule = moduleIds.includes(selectedModule) ? selectedModule : "";
+  const visibleTools = activeModule
+    ? tools.filter((tool) => tool.moduleId === activeModule)
+    : tools;
 
   const updateTool = (tool, allowed) => {
     if (busy || !tool.eligible) return;
@@ -90,12 +97,35 @@ export function RolePermissionSurface({
       <SurfaceBanner kind="error" message={submitError} onRetry={onRefresh} />
 
       <div className="zalava-surface-group">
-        <GroupHeading>Module tools ({tools.length})</GroupHeading>
-        {tools.length === 0 ? (
+        <GroupHeading>Module tools ({visibleTools.length})</GroupHeading>
+        {!moduleFilter && moduleIds.length > 1 && (
+          <div className="zalava-surface-filter-bar" role="group" aria-label="Filter tools by module">
+            <button
+              type="button"
+              className="zalava-surface-filter-chip"
+              aria-pressed={activeModule === ""}
+              onClick={() => setSelectedModule("")}
+            >
+              All ({tools.length})
+            </button>
+            {moduleIds.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className="zalava-surface-filter-chip"
+                aria-pressed={activeModule === id}
+                onClick={() => setSelectedModule(id)}
+              >
+                {id} ({tools.filter((t) => t.moduleId === id).length})
+              </button>
+            ))}
+          </div>
+        )}
+        {visibleTools.length === 0 ? (
           <p className="zalava-surface-empty">No configurable module tools available.</p>
         ) : (
           <ul className="zalava-surface-list">
-            {tools.map((tool) => {
+            {visibleTools.map((tool) => {
               const key = `${tool.moduleId}:${tool.providerId}:${tool.toolName}`;
               const rowBusy = submitting && pendingKey === `tool:${key}`;
               const policyHintId = `tool-policy-${key.replace(/[^a-zA-Z0-9_-]/g, "-")}`;

@@ -519,6 +519,28 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   border-radius: var(--zalava-radius-sm);
   font-size: var(--zalava-text-sm, 0.8125rem);
   font-weight: 600;
+}
+
+.zalava-button,
+.composer button {
+  color: var(--zalava-color-on-primary);
+  background: var(--zalava-color-primary);
+}
+
+.chat-inspector [role="tablist"] .zalava-button[aria-selected="false"] {
+  color: var(--zalava-color-primary-text);
+  background: var(--zalava-color-primary-soft);
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+
+.chat-inspector [role="tablist"] .zalava-button[aria-selected="false"]:hover:not(:disabled) {
+  color: var(--zalava-color-primary-text);
+  background: var(--zalava-color-primary-soft);
+  border-color: var(--zalava-color-primary);
+}
+
+.chat-inspector [role="tablist"] .zalava-button[aria-selected="true"] {
   color: var(--zalava-color-on-primary);
   background: var(--zalava-color-primary);
 }
@@ -535,6 +557,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .composer .composer-options-toggle {
   color: var(--zalava-color-primary-text);
   background: var(--zalava-color-primary-soft);
+  border: 1px solid color-mix(in srgb, var(--zalava-color-primary) 24%, transparent);
   box-shadow: none;
 }
 
@@ -550,8 +573,41 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .zalava-button--danger {
   color: var(--zalava-color-danger);
   background: var(--zalava-color-danger-soft);
+  border: 1px solid color-mix(in srgb, var(--zalava-color-danger) 35%, transparent);
   box-shadow: none;
 }
+
+.zalava-button--danger:hover:not(:disabled) {
+  color: var(--zalava-color-danger);
+  background: var(--zalava-color-danger-soft);
+  border-color: var(--zalava-color-danger);
+}
+
+/* Compact inline approval card & interactive technical details disclosure (F3). */
+.inline-approval-card { gap: 0.5rem; padding: 0.85rem 1rem; }
+.inline-approval-meta { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin: 0; font-size: 0.82rem; }
+.inline-approval-meta > div { display: inline-flex; gap: 0.35rem; align-items: baseline; }
+.inline-approval-meta dt { font-weight: 600; color: var(--zalava-color-text-muted); }
+.inline-approval-meta dd { margin: 0; color: var(--zalava-color-text); }
+.approval-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: 0.4rem 0.85rem; margin: 0; padding: 0.55rem 0.7rem; border: 1px solid var(--zalava-color-border); border-radius: var(--zalava-radius-sm); background: var(--zalava-color-surface-subtle); }
+.approval-fields > div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+.approval-fields dt { font-size: 0.74rem; font-weight: 650; color: var(--zalava-color-text-muted); }
+.approval-fields dd { margin: 0; font-size: 0.84rem; font-weight: 500; overflow-wrap: anywhere; }
+.approval-technical { margin: 0; }
+.approval-technical > summary { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; font-size: 0.8rem; font-weight: 600; color: var(--zalava-color-primary-text); padding: 0.2rem 0.55rem; border: 1px solid var(--zalava-color-border); border-radius: var(--zalava-radius-sm); background: var(--zalava-color-surface-subtle); list-style: none; }
+.approval-technical > summary::-webkit-details-marker { display: none; }
+.approval-technical > summary::before { content: "▸"; font-size: 0.72rem; }
+.approval-technical[open] > summary::before { content: "▾"; }
+.approval-technical > summary:hover { border-color: var(--zalava-color-primary); background: var(--zalava-color-primary-soft); }
+
+/* Keep code identifiers unwrapped inside horizontally scrollable Markdown tables (D1). */
+.answer-table-wrap code { white-space: nowrap; }
+
+/* Module filter chips on RolePermissionSurface (D2). */
+.zalava-surface-filter-bar { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.zalava-surface-filter-chip { min-height: 1.85rem; padding: 0.15rem 0.6rem; font-size: 0.78rem; font-weight: 600; border: 1px solid var(--zalava-color-border); border-radius: 999px; background: var(--zalava-color-surface-subtle); color: var(--zalava-color-text); cursor: pointer; }
+.zalava-surface-filter-chip:not([aria-pressed="true"]):hover { border-color: var(--zalava-color-primary); background: var(--zalava-color-primary-soft); color: var(--zalava-color-primary-text); }
+.zalava-surface-filter-chip[aria-pressed="true"] { background: var(--zalava-color-primary); color: var(--zalava-color-on-primary); border-color: transparent; }
 
 .composer .composer-options-toggle {
   width: var(--zalava-ctrl-h, 2rem);
