@@ -1,6 +1,8 @@
 package org.zalava.assistant.voice;
 
+import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.zalava.assistant.voice.domain.VoiceChannelSettings;
 
 @ConfigurationProperties(prefix = "agent.voice")
 public class VoiceProperties {
@@ -8,6 +10,7 @@ public class VoiceProperties {
   private long maxBytes = 10L * 1024L * 1024L;
   private final Telegram telegram = new Telegram();
   private final StatusMessages statusMessages = new StatusMessages();
+  private final Channel channel = new Channel();
 
   public long getMaxBytes() {
     return maxBytes;
@@ -23,6 +26,19 @@ public class VoiceProperties {
 
   public StatusMessages getStatusMessages() {
     return statusMessages;
+  }
+
+  public Channel getChannel() {
+    return channel;
+  }
+
+  public VoiceChannelSettings toChannelSettings() {
+    return new VoiceChannelSettings(
+        channel.getMaxInputBytes(),
+        channel.getMaxOutputBytes(),
+        Duration.ofSeconds(channel.getRecognitionTimeoutSeconds()),
+        Duration.ofSeconds(channel.getSynthesisTimeoutSeconds()),
+        channel.getMaxSpokenChars());
   }
 
   public static final class Telegram {
@@ -48,6 +64,57 @@ public class VoiceProperties {
 
     public void setEnabled(boolean enabled) {
       this.enabled = enabled;
+    }
+  }
+
+  public static final class Channel {
+
+    private long maxInputBytes = VoiceChannelSettings.DEFAULT_MAX_INPUT_BYTES;
+    private long maxOutputBytes = VoiceChannelSettings.DEFAULT_MAX_OUTPUT_BYTES;
+    private long recognitionTimeoutSeconds =
+        VoiceChannelSettings.DEFAULT_RECOGNITION_DEADLINE.toSeconds();
+    private long synthesisTimeoutSeconds =
+        VoiceChannelSettings.DEFAULT_SYNTHESIS_DEADLINE.toSeconds();
+    private int maxSpokenChars = VoiceChannelSettings.DEFAULT_MAX_SPOKEN_CHARS;
+
+    public long getMaxInputBytes() {
+      return maxInputBytes;
+    }
+
+    public void setMaxInputBytes(long maxInputBytes) {
+      this.maxInputBytes = maxInputBytes;
+    }
+
+    public long getMaxOutputBytes() {
+      return maxOutputBytes;
+    }
+
+    public void setMaxOutputBytes(long maxOutputBytes) {
+      this.maxOutputBytes = maxOutputBytes;
+    }
+
+    public long getRecognitionTimeoutSeconds() {
+      return recognitionTimeoutSeconds;
+    }
+
+    public void setRecognitionTimeoutSeconds(long recognitionTimeoutSeconds) {
+      this.recognitionTimeoutSeconds = recognitionTimeoutSeconds;
+    }
+
+    public long getSynthesisTimeoutSeconds() {
+      return synthesisTimeoutSeconds;
+    }
+
+    public void setSynthesisTimeoutSeconds(long synthesisTimeoutSeconds) {
+      this.synthesisTimeoutSeconds = synthesisTimeoutSeconds;
+    }
+
+    public int getMaxSpokenChars() {
+      return maxSpokenChars;
+    }
+
+    public void setMaxSpokenChars(int maxSpokenChars) {
+      this.maxSpokenChars = maxSpokenChars;
     }
   }
 }
