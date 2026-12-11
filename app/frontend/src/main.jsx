@@ -10,7 +10,7 @@ import {
   useAuiEvent,
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -24,6 +24,14 @@ import { MessageInspector } from "./MessageInspector.jsx";
 import { extractTrustedSurfaceRef } from "./surfaces/a2ui-catalog.js";
 import { registerHtmxSurfaceLifecycle } from "./surfaces/surface-mount.jsx";
 import { ZalavaA2uiSurface } from "./surfaces/ZalavaA2uiSurface.jsx";
+import {
+  isVoiceInputReady,
+  openStreamingAudio,
+  preferredRecorderMimeType,
+  voiceErrorMessage,
+  voiceStatusLabel,
+  xsrfToken,
+} from "./voice-channel.js";
 import "./style.css";
 
 const rootEl = document.getElementById("root");
@@ -118,10 +126,28 @@ function ZalavaRuntime({ children }) {
   const [canContinue, setCanContinue] = useState(false);
   const [continuing, setContinuing] = useState(false);
   const [commandError, setCommandError] = useState(null);
+  const [voiceStatus, setVoiceStatus] = useState(null);
+  const [voiceState, setVoiceState] = useState("idle");
+  const [voiceMuted, setVoiceMuted] = useState(false);
+  const [voiceError, setVoiceError] = useState(null);
+  const [pendingSpeakReply, setPendingSpeakReply] = useState(null);
+  const [pendingVoiceTurn, setPendingVoiceTurn] = useState(null);
+  const [speakingMessageId, setSpeakingMessageId] = useState(null);
   const selectedConversation = useRef(null);
+  const conversationIdRef = useRef(null);
+  const voiceMutedRef = useRef(false);
+  const voicePreparingRef = useRef(false);
+  const voiceBarRef = useRef(null);
+  const pttButtonRef = useRef(null);
   const socket = useRef(null);
   const pendingAttachments = useRef(new Map());
   const sendCommandRef = useRef(() => false);
+  const mediaRecorderRef = useRef(null);
+  const voiceAbortRef = useRef(null);
+  const playbackRequestRef = useRef(null);
+  const activeVoiceTurnIdRef = useRef(null);
+  const voiceCancelledRef = useRef(false);
+  const audioPlaybackRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -269,6 +295,125 @@ function ZalavaRuntime({ children }) {
   }, [connectionAttempt]);
 
   useEffect(() => {
+    voiceMutedRef.current = voiceMuted;
+  }, [voiceMuted]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/chat/voice/status")
+      .then((response) =>
+        response.ok
+          ? response.json()
+          : {
+              recognitionAvailable: false,
+              synthesisAvailable: false,
+              streamingSynthesis: false,
+              maxInputBytes: 0,
+              acceptedInputMediaTypes: [],
+              outputMediaType: null,
+            },
+      )
+      .then((data) => {
+        if (active && data) setVoiceStatus(data);
+      })
+      .catch(() => {
+        if (active) {
+          setVoiceStatus({
+            recognitionAvailable: false,
+            synthesisAvailable: false,
+            streamingSynthesis: false,
+            maxInputBytes: 0,
+            acceptedInputMediaTypes: [],
+            outputMediaType: null,
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [connectionAttempt]);
+
+  const restoreVoiceFocus = () => {
+    if (voiceBarRef.current?.contains(document.activeElement)) {
+      requestAnimationFrame(() => pttButtonRef.current?.focus());
+    }
+  };
+
+  const requestVoiceCancellation = (turnId) => {
+    if (!turnId) return;
+    const token = xsrfToken();
+    fetch("/chat/voice/cancel", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { "X-XSRF-TOKEN": token } : {}),
+      },
+      body: JSON.stringify({ turnId }),
+    }).catch(() => {});
+  };
+
+  const stopAudioPlayback = (resetState = true, cancelProvider = true) => {
+    const request = playbackRequestRef.current;
+    playbackRequestRef.current = null;
+    if (request) {
+      request.controller.abort();
+      if (cancelProvider) requestVoiceCancellation(request.turnId);
+    }
+    const active = audioPlaybackRef.current;
+    if (active) {
+      audioPlaybackRef.current = null;
+      active.audio.onended = null;
+      active.audio.onerror = null;
+      active.audio.pause();
+      active.audio.removeAttribute("src");
+      active.audio.load();
+      URL.revokeObjectURL(active.url);
+    }
+    if (resetState) {
+      restoreVoiceFocus();
+      setSpeakingMessageId(null);
+      setVoiceState((current) => (current === "speaking" ? "idle" : current));
+    }
+  };
+
+  useLayoutEffect(() => {
+    conversationIdRef.current = conversationId;
+    voiceCancelledRef.current = true;
+    voicePreparingRef.current = false;
+    if (mediaRecorderRef.current?.recorder?.state === "recording") {
+      try {
+        mediaRecorderRef.current.recorder.stop();
+      } catch {
+        /* ignore */
+      }
+    }
+    mediaRecorderRef.current?.stream?.getTracks?.().forEach((track) => track.stop());
+    mediaRecorderRef.current = null;
+    voiceAbortRef.current?.abort();
+    stopAudioPlayback(true, true);
+    setVoiceError(null);
+    setPendingSpeakReply(null);
+    setPendingVoiceTurn(null);
+    setVoiceState("idle");
+  }, [conversationId]);
+
+  useEffect(() => {
+    return () => {
+      voiceCancelledRef.current = true;
+      voiceAbortRef.current?.abort();
+      if (mediaRecorderRef.current?.recorder?.state === "recording") {
+        try {
+          mediaRecorderRef.current.recorder.stop();
+        } catch {
+          /* ignore */
+        }
+      }
+      mediaRecorderRef.current?.stream?.getTracks?.().forEach((track) => track.stop());
+      stopAudioPlayback(false);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!conversationAction) return;
     const timeout = setTimeout(() => {
       conversationActionRef.current = "";
@@ -394,10 +539,19 @@ function ZalavaRuntime({ children }) {
     const tools = run ? evidence.tools.filter(tool => tool.runId === run.id) : [];
     return { ...message, id: message.runId ?? `${conversationId}-${index}`, execution: run, tools };
   }), [messages,evidence,conversationId]);
+  const voiceBusy =
+    voiceState === "preparing" || voiceState === "listening" || voiceState === "processing";
   const runtime = useExternalStoreRuntime({
     messages: runtimeMessages,
     isRunning: messages.at(-1)?.streaming === true,
-    isSendDisabled: !providerConfigured || status !== "Connected" || !conversationId || !canSend || continuing || Boolean(conversationAction),
+    isSendDisabled:
+      !providerConfigured ||
+      status !== "Connected" ||
+      !conversationId ||
+      !canSend ||
+      continuing ||
+      Boolean(conversationAction) ||
+      voiceBusy,
     convertMessage: (message) => ({
       id: message.id,
       role: message.role,
@@ -477,6 +631,153 @@ function ZalavaRuntime({ children }) {
     return partitionApprovals(approvals, conversationId, runIds);
   }, [approvals, conversationId, messages]);
 
+  const playAudio = async (active) => {
+    setVoiceError(null);
+    setPendingSpeakReply(null);
+    setSpeakingMessageId(active.messageId);
+    setVoiceState("speaking");
+    try {
+      await active.audio.play();
+    } catch (error) {
+      if (audioPlaybackRef.current !== active) return;
+      if (error.name === "NotAllowedError") {
+        setSpeakingMessageId(null);
+        setPendingSpeakReply(active.reply);
+        setVoiceError("Browser blocked automatic playback. Press Play reply to listen.");
+        setVoiceState("idle");
+      } else {
+        active.audio.onerror?.();
+      }
+    }
+  };
+
+  const synthesizeAndPlay = async (text, targetConversationId, turnId = null, messageId = null) => {
+    const trimmed = text?.trim();
+    if (!trimmed || !targetConversationId || voiceMutedRef.current) return;
+    stopAudioPlayback(false, true);
+    const controller = new AbortController();
+    const playbackTurnId = turnId ?? (globalThis.crypto?.randomUUID?.() ?? `playback-${Date.now()}`);
+    playbackRequestRef.current = { controller, turnId: playbackTurnId };
+    setVoiceError(null);
+    setPendingSpeakReply(null);
+    setSpeakingMessageId(messageId);
+    setVoiceState("speaking");
+    const reply = { text: trimmed, conversationId: targetConversationId };
+    try {
+      const token = xsrfToken();
+      const response = await fetch("/chat/voice/speak", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { "X-XSRF-TOKEN": token } : {}),
+        },
+        body: JSON.stringify({ conversationId: targetConversationId, text: trimmed, turnId: playbackTurnId }),
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        throw new Error(voiceErrorMessage(response.status, payload));
+      }
+      const stream = openStreamingAudio(response, controller.signal);
+      let audio;
+      let url;
+      if (stream) {
+        ({ audio, url } = stream);
+      } else {
+        const blob = await response.blob();
+        if (controller.signal.aborted) return;
+        url = URL.createObjectURL(blob);
+        audio = new Audio(url);
+      }
+      const active = { audio, url, reply, messageId };
+      audioPlaybackRef.current = active;
+      audio.onended = () => {
+        if (audioPlaybackRef.current === active) stopAudioPlayback(true, false);
+      };
+      audio.onerror = () => {
+        if (audioPlaybackRef.current !== active) return;
+        stopAudioPlayback(true);
+        setPendingSpeakReply(reply);
+        setVoiceError("Audio playback failed. Press Play reply to try again.");
+      };
+      stream?.finished.catch(() => audio.onerror?.());
+      await playAudio(active);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setSpeakingMessageId(null);
+      setPendingSpeakReply(reply);
+      setVoiceError(error.message || "Audio playback failed.");
+      setVoiceState("idle");
+    }
+  };
+
+  const uploadVoiceTurn = async ({ blob, mimeType, conversationId: targetConversationId, turnId }) => {
+    activeVoiceTurnIdRef.current = turnId;
+    const controller = new AbortController();
+    voiceAbortRef.current = controller;
+    setVoiceError(null);
+    setPendingVoiceTurn(null);
+    setVoiceState("processing");
+    try {
+      const token = xsrfToken();
+      const response = await fetch(
+        `/chat/voice/turns?conversationId=${encodeURIComponent(targetConversationId)}&turnId=${encodeURIComponent(turnId)}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": mimeType,
+            ...(token ? { "X-XSRF-TOKEN": token } : {}),
+          },
+          body: blob,
+          signal: controller.signal,
+        },
+      );
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        if (payload?.code === "PROVIDER_FAILED" || payload?.code === "DEADLINE_EXCEEDED") {
+          setPendingVoiceTurn({ blob, mimeType, conversationId: targetConversationId, turnId });
+        }
+        throw new Error(voiceErrorMessage(response.status, payload));
+      }
+      const result = await response.json();
+      if (controller.signal.aborted) return;
+      setPendingVoiceTurn(null);
+      if (conversationIdRef.current === targetConversationId) {
+        const refreshed = sendCommandRef.current({
+          type: "chat.select",
+          conversationId: targetConversationId,
+        });
+        if (!refreshed) {
+          setVoiceError(
+            "Voice turn completed, but chat disconnected before refreshing. Reconnect to view the reply.",
+          );
+        }
+        setEvidenceAttempt((v) => v + 1);
+      }
+      if (result.synthesisAvailable && !voiceMutedRef.current && result.spokenText) {
+        await synthesizeAndPlay(
+          result.spokenText,
+          result.conversationId || targetConversationId,
+          turnId,
+          null,
+        );
+      } else {
+        restoreVoiceFocus();
+        setVoiceState("idle");
+      }
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        setVoiceError(error instanceof TypeError
+          ? "The connection was interrupted. Check the conversation before sending again."
+          : error.message || "Zalava could not complete that voice request.");
+      }
+      if (!controller.signal.aborted) setVoiceState("idle");
+    } finally {
+      if (voiceAbortRef.current === controller) voiceAbortRef.current = null;
+    }
+  };
+
   const value = useMemo(
     () => ({
       messages, runtimeMessages, assistantMessages, evidenceError, retryEvidence: () => setEvidenceAttempt(value => value+1),
@@ -536,8 +837,163 @@ function ZalavaRuntime({ children }) {
       selectConversation: (id) => changeConversation("select", { type: "chat.select", conversationId: id }, "Loading conversation…"),
       createConversation: () => changeConversation("create", { type: "chat.create" }, "Creating conversation…"),
       renameConversation: (title) => changeConversation("rename", { type: "chat.rename", conversationId, title }, "Saving conversation name…"),
+      voiceStatus,
+      voiceState,
+      voiceBusy,
+      voiceMuted,
+      voiceError,
+      pendingSpeakReply,
+      pendingVoiceTurn,
+      speakingMessageId,
+      voiceBarRef,
+      pttButtonRef,
+      dismissVoiceError: () => {
+        stopAudioPlayback(true);
+        restoreVoiceFocus();
+        setVoiceError(null);
+        setPendingSpeakReply(null);
+        setPendingVoiceTurn(null);
+      },
+      retryVoiceTurn: async () => {
+        if (!pendingVoiceTurn || voiceBusy) return;
+        voiceCancelledRef.current = false;
+        await uploadVoiceTurn(pendingVoiceTurn);
+      },
+      toggleVoiceMute: () => {
+        const next = !voiceMutedRef.current;
+        voiceMutedRef.current = next;
+        setVoiceMuted(next);
+        if (next) {
+          stopAudioPlayback(true);
+          if (pendingSpeakReply) {
+            setPendingSpeakReply(null);
+            setVoiceError(null);
+          }
+        }
+      },
+      retryPlayback: () => {
+        if (voiceMutedRef.current || !pendingSpeakReply) return;
+        const active = audioPlaybackRef.current;
+        if (active?.reply === pendingSpeakReply) {
+          void playAudio(active);
+        } else {
+          void synthesizeAndPlay(pendingSpeakReply.text, pendingSpeakReply.conversationId);
+        }
+      },
+      stopAudioPlayback: () => stopAudioPlayback(true, true),
+      playReplyAudio: async (
+        text,
+        targetConversationId = conversationIdRef.current,
+        turnId = null,
+        messageId = null,
+      ) => {
+        if (
+          voiceMutedRef.current ||
+          voicePreparingRef.current ||
+          mediaRecorderRef.current?.recorder?.state === "recording" ||
+          voiceState === "processing"
+        ) {
+          return;
+        }
+        await synthesizeAndPlay(text, targetConversationId, turnId, messageId);
+      },
+      startPushToTalk: async () => {
+        if (voiceState === "listening") {
+          mediaRecorderRef.current?.recorder?.stop();
+          return;
+        }
+        if (voicePreparingRef.current || voiceState !== "idle") return;
+        const activeConversation = conversationIdRef.current;
+        if (!activeConversation || !providerConfigured || !canSend) return;
+        if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+          setVoiceError("Microphone capture is not supported in this browser.");
+          return;
+        }
+        voicePreparingRef.current = true;
+        stopAudioPlayback(false, true);
+        setVoiceError(null);
+        setPendingSpeakReply(null);
+        setPendingVoiceTurn(null);
+        voiceCancelledRef.current = false;
+        setVoiceState("preparing");
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } catch {
+          voicePreparingRef.current = false;
+          setVoiceState("idle");
+          setVoiceError("Microphone access was denied. Allow microphone access and try again.");
+          return;
+        }
+        voicePreparingRef.current = false;
+        if (voiceCancelledRef.current || conversationIdRef.current !== activeConversation) {
+          stream.getTracks?.().forEach((track) => track.stop());
+          setVoiceState("idle");
+          return;
+        }
+        const preferredMime = preferredRecorderMimeType(voiceStatus?.acceptedInputMediaTypes ?? []);
+        let recorder;
+        try {
+          recorder = preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
+        } catch {
+          recorder = new MediaRecorder(stream);
+        }
+        const chunks = [];
+        recorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) chunks.push(event.data);
+        };
+        recorder.onstop = async () => {
+          stream.getTracks?.().forEach((track) => track.stop());
+          mediaRecorderRef.current = null;
+          if (voiceCancelledRef.current) {
+            restoreVoiceFocus();
+            setVoiceState("idle");
+            return;
+          }
+          const mimeType = recorder.mimeType || preferredMime || "audio/webm";
+          const blob = new Blob(chunks, { type: mimeType });
+          if (blob.size === 0) {
+            restoreVoiceFocus();
+            setVoiceError("No audio was captured. Press Speak and try again.");
+            setVoiceState("idle");
+            return;
+          }
+          const turnId = globalThis.crypto?.randomUUID?.() ?? `voice-${Date.now()}`;
+          await uploadVoiceTurn({ blob, mimeType, conversationId: activeConversation, turnId });
+        };
+        mediaRecorderRef.current = { recorder, stream };
+        setVoiceState("listening");
+        recorder.start();
+      },
+      stopPushToTalk: () => {
+        if (mediaRecorderRef.current?.recorder?.state === "recording") {
+          mediaRecorderRef.current.recorder.stop();
+        }
+      },
+      cancelVoice: () => {
+        restoreVoiceFocus();
+        voiceCancelledRef.current = true;
+        voicePreparingRef.current = false;
+        if (mediaRecorderRef.current?.recorder?.state === "recording") {
+          try {
+            mediaRecorderRef.current.recorder.stop();
+          } catch {
+            /* ignore */
+          }
+        }
+        mediaRecorderRef.current?.stream?.getTracks?.().forEach((track) => track.stop());
+        mediaRecorderRef.current = null;
+        voiceAbortRef.current?.abort();
+        stopAudioPlayback(false, true);
+        setSpeakingMessageId(null);
+        setPendingVoiceTurn(null);
+        const turnId = activeVoiceTurnIdRef.current;
+        activeVoiceTurnIdRef.current = null;
+        requestVoiceCancellation(turnId);
+        setVoiceState("idle");
+      },
     }),
-    [messages, runtimeMessages, assistantMessages, effectiveSelectedMessageId, evidenceError, inspectorOpen, inspectorTab, expandedToolId, memoryReviews, memoryDecision, memoryFeedback, documentProcessing, status, conversationId, conversationIds, conversationSummaries, jobs, approvals, approvalPartitions, imports, uploadedFiles, pendingImports, uploadError, origin, canSend, canContinue, continuing, commandError, conversationAction, conversationNotice, permissionFeedback],
+    [messages, runtimeMessages, assistantMessages, effectiveSelectedMessageId, evidenceError, inspectorOpen, inspectorTab, expandedToolId, memoryReviews, memoryDecision, memoryFeedback, documentProcessing, status, conversationId, conversationIds, conversationSummaries, jobs, approvals, approvalPartitions, imports, uploadedFiles, pendingImports, uploadError, origin, canSend, canContinue, continuing, commandError, conversationAction, conversationNotice, permissionFeedback, voiceStatus, voiceState, voiceBusy, voiceMuted, voiceError, pendingSpeakReply, pendingVoiceTurn, speakingMessageId],
   );
 
   return (
@@ -593,6 +1049,13 @@ function ConversationAnswer() {
     selectedMessageId,
     inspectMessage,
     closeInspector,
+    voiceStatus,
+    voiceState,
+    voiceBusy,
+    speakingMessageId,
+    voiceMuted,
+    playReplyAudio,
+    conversationId,
   } = useContext(ZalavaChatContext);
   const state = useAuiState(s => s.message);
   const original = state.metadata.custom.original ?? {id:state.id,role:state.role,content:state.content.filter(part => part.type === "text").map(part => part.text).join(""),streaming:state.status?.type === "running",tools:[]};
@@ -627,6 +1090,18 @@ function ConversationAnswer() {
           <span aria-hidden="true">ⓘ</span>
           <span>Details</span>
         </button>
+        {voiceStatus?.synthesisAvailable && original.content && (
+          <button
+            className={`answer-details-toggle answer-speak-toggle ${speakingMessageId === original.id ? "is-active" : ""}`}
+            type="button"
+            disabled={voiceBusy || voiceMuted}
+            title={voiceMuted ? "Unmute audio to play replies" : undefined}
+            onClick={() => playReplyAudio(original.content, conversationId, null, original.id)}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /></svg>
+            <span>{speakingMessageId === original.id ? "Playing…" : "Play aloud"}</span>
+          </button>
+        )}
       </div>
     )}
   </article></MessagePrimitive.Root>;
@@ -679,6 +1154,24 @@ function Chat() {
     selectConversation,
     createConversation,
     renameConversation,
+    voiceStatus,
+    voiceState,
+    voiceBusy,
+    voiceMuted,
+    voiceError,
+    pendingSpeakReply,
+    pendingVoiceTurn,
+    voiceBarRef,
+    pttButtonRef,
+    dismissVoiceError,
+    retryVoiceTurn,
+    toggleVoiceMute,
+    retryPlayback,
+    stopAudioPlayback,
+    playReplyAudio,
+    startPushToTalk,
+    stopPushToTalk,
+    cancelVoice,
   } = useContext(ZalavaChatContext);
   const revealedApprovals = useRef(new Set());
   const revealedMemories = useRef(new Set());
@@ -813,6 +1306,18 @@ function Chat() {
 
   const pending = messages.some((message) => message.streaming);
   const failure = messages.findLast((message) => message.failure);
+  const voiceReady = isVoiceInputReady({
+    voiceStatus,
+    providerConfigured,
+    status,
+    conversationId,
+    canSend,
+    continuing,
+    pending,
+    conversationAction,
+    voiceBusy: voiceBusy || voiceState === "speaking",
+  });
+  const activeVoiceLabel = voiceStatusLabel(voiceState);
 
 
 
@@ -863,13 +1368,13 @@ function Chat() {
           </div>
         </div>
         <div className="conversation-toolbar-actions">
-          <button className="zalava-button zalava-button--secondary" type="button" aria-label="New conversation" onClick={createConversation} disabled={!providerConfigured || !conversationId || status !== "Connected" || pending || continuing || Boolean(conversationAction)}>New chat</button>
+          <button className="zalava-button zalava-button--secondary" type="button" aria-label="New conversation" onClick={createConversation} disabled={!providerConfigured || !conversationId || status !== "Connected" || pending || voiceBusy || continuing || Boolean(conversationAction)}>New chat</button>
           {conversationId && <details className="conversation-options">
             <summary aria-label="Conversation options">Options</summary>
             <form onSubmit={(event) => { event.preventDefault(); if (conversationName.trim()) renameConversation(conversationName.trim()); }}>
               <label htmlFor="conversation-name">Conversation name</label>
-              <input id="conversation-name" className="zalava-field" value={conversationName} maxLength={120} onChange={(event) => setConversationName(event.target.value)} disabled={pending || Boolean(conversationAction) || status !== "Connected"} />
-              <button className="zalava-button zalava-button--secondary" type="submit" disabled={!conversationName.trim() || pending || Boolean(conversationAction) || status !== "Connected"}>Save name</button>
+              <input id="conversation-name" className="zalava-field" value={conversationName} maxLength={120} onChange={(event) => setConversationName(event.target.value)} disabled={pending || voiceBusy || Boolean(conversationAction) || status !== "Connected"} />
+              <button className="zalava-button zalava-button--secondary" type="submit" disabled={!conversationName.trim() || pending || voiceBusy || Boolean(conversationAction) || status !== "Connected"}>Save name</button>
             </form>
           </details>}
           <button className="zalava-button zalava-button--secondary inspector-toggle" type="button" aria-label="Workspace details" aria-expanded={inspectorOpen} aria-controls="chat-inspector" onClick={(event) => {
@@ -900,7 +1405,7 @@ function Chat() {
         conversationSummaries={conversationSummaries}
         activeConversationId={conversationId}
         approvals={approvals}
-        disabled={!providerConfigured || !conversationId || pending || continuing || Boolean(conversationAction) || status !== "Connected"}
+        disabled={!providerConfigured || !conversationId || pending || voiceBusy || continuing || Boolean(conversationAction) || status !== "Connected"}
         loading={providerConfigured && !conversationId && status === "Connected"}
         formatDate={conversationDate}
         onSelect={handleSelectConversation}
@@ -920,7 +1425,7 @@ function Chat() {
         <p>{commandError}</p>
         <button className="zalava-button" type="button" onClick={reconnect} disabled={status === "Connecting"}>Reconnect</button>
       </section>}
-      <section ref={messagesRef} onScroll={(event) => { const el = event.currentTarget; if(el.scrollTop < lastScrollTop.current - 2) followLatest.current=false; if(el.scrollHeight-el.scrollTop-el.clientHeight<80) followLatest.current=true; lastScrollTop.current=el.scrollTop; }} onToggleCapture={() => { followLatest.current=false; }} className="messages" aria-live="polite" aria-label="Conversation messages" aria-busy={pending}>
+      <section ref={messagesRef} onScroll={(event) => { const el = event.currentTarget; if(el.scrollTop < lastScrollTop.current - 2) followLatest.current=false; if(el.scrollHeight-el.scrollTop-el.clientHeight<80) followLatest.current=true; lastScrollTop.current=el.scrollTop; }} onToggleCapture={() => { followLatest.current=false; }} className="messages" aria-live="polite" aria-label="Conversation messages" aria-busy={pending || voiceBusy}>
         {messages.length === 0 && !(providerConfigured && !conversationId && status === "Connected") && <div className="chat-empty"><h2>What would you like to work on?</h2><p>{providerConfigured ? "Ask a question, explore your knowledge or start a task. Work and permissions will appear in workspace details." : "Set up a model to start your first conversation. Your workspace is ready for you to explore."}</p></div>}
         <div className="message-list"><ThreadPrimitive.Messages>{() => <ConversationAnswer />}</ThreadPrimitive.Messages>
         {approvalPartitions.inlineUnattached.length > 0 && <div className="inline-approval-group inline-approval-group--thread">{approvalPartitions.inlineUnattached.map((approval) => <InlineApprovalCard key={approval.requestId} approval={approval} connected={status === "Connected"} onDecide={decideApproval} />)}</div>}
@@ -929,6 +1434,52 @@ function Chat() {
       </section>
 
       {failure && <p role="alert">{failure.content}</p>}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">{activeVoiceLabel}</div>
+      <div className="sr-only" role="alert">{voiceError ?? ""}</div>
+      {(voiceState !== "idle" || voiceError || pendingSpeakReply || pendingVoiceTurn) && (
+        <section
+          ref={voiceBarRef}
+          className={`voice-status-bar ${voiceError ? "is-error" : ""}`}
+          data-testid="voice-status-bar"
+        >
+          <span className="voice-status-text">{voiceError || activeVoiceLabel}</span>
+          <div className="voice-status-actions">
+            {pendingVoiceTurn && voiceState === "idle" && (
+              <button
+                className="zalava-button"
+                type="button"
+                onClick={retryVoiceTurn}
+              >
+                Retry
+              </button>
+            )}
+            {pendingSpeakReply && (
+              <button
+                className="zalava-button"
+                type="button"
+                onClick={retryPlayback}
+              >
+                Play reply
+              </button>
+            )}
+            {voiceState === "speaking" && (
+              <button className="zalava-button zalava-button--secondary" type="button" onClick={stopAudioPlayback}>
+                Stop audio
+              </button>
+            )}
+            {(voiceState === "preparing" || voiceState === "listening" || voiceState === "processing") && (
+              <button className="zalava-button zalava-button--secondary" type="button" onClick={cancelVoice}>
+                {voiceState === "listening" ? "Discard recording" : "Cancel"}
+              </button>
+            )}
+            {voiceError && voiceState === "idle" && (
+              <button className="zalava-button zalava-button--secondary" type="button" onClick={dismissVoiceError}>
+                Dismiss
+              </button>
+            )}
+          </div>
+        </section>
+      )}
       {canSend && <ComposerPrimitive.Root data-testid="composer" className="composer">
         <fieldset className="composer-fields" disabled={!providerConfigured} aria-describedby={!providerConfigured ? "model-setup" : undefined}>
         <label className="sr-only" htmlFor="message">Message Zalava</label>
@@ -957,6 +1508,7 @@ function Chat() {
           </div>
         </ComposerPrimitive.AttachmentDropzone>
         <div className="composer-actions">
+          <div className="composer-actions-left">
           <div className="composer-options" ref={fileOptionsRef}>
             <button className="zalava-button zalava-button--secondary composer-options-toggle" type="button" aria-label="File options" title="Attach files" aria-expanded={fileOptionsOpen} aria-controls="composer-file-options" onClick={() => setFileOptionsOpen((open) => !open)}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m8 12 7-7a3 3 0 0 1 4 4L9 19a5 5 0 0 1-7-7L13 1" /></svg>
@@ -979,6 +1531,61 @@ function Chat() {
 
 
             </div>
+          </div>
+          {voiceStatus?.recognitionAvailable && (
+            <button
+              ref={pttButtonRef}
+              className={`zalava-button composer-voice-toggle ${voiceState === "listening" ? "zalava-button--danger is-recording" : "zalava-button--secondary"}`}
+              type="button"
+              data-testid="voice-ptt-button"
+              aria-pressed={voiceState === "listening"}
+              aria-label={voiceState === "listening" ? "Stop recording and send" : undefined}
+              title={
+                voiceState === "listening"
+                  ? "Stop recording and send"
+                  : voiceState === "processing"
+                    ? "Sending voice message"
+                    : "Press to speak"
+              }
+              disabled={voiceState === "listening" ? false : !voiceReady}
+              onClick={voiceState === "listening" ? stopPushToTalk : startPushToTalk}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect width="6" height="12" x="9" y="2" rx="3" /><path d="M5 10a7 7 0 0 0 14 0" /><line x1="12" x2="12" y1="17" y2="21" /><line x1="8" x2="16" y1="21" y2="21" /></svg>
+              <span>
+                {voiceState === "listening"
+                  ? "Stop"
+                  : voiceState === "processing"
+                    ? "Sending…"
+                    : voiceState === "preparing"
+                      ? "Starting…"
+                      : "Speak"}
+              </span>
+            </button>
+          )}
+          {voiceStatus?.synthesisAvailable && (
+            <button
+              className={`zalava-button zalava-button--secondary composer-voice-mute ${voiceMuted ? "is-muted" : ""}`}
+              type="button"
+              data-testid="voice-mute-button"
+              aria-pressed={voiceMuted}
+              aria-label="Mute audio"
+              title={voiceMuted ? "Audio muted — click to unmute" : "Mute spoken replies"}
+              onClick={toggleVoiceMute}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                {voiceMuted ? (
+                  <>
+                    <line x1="22" x2="16" y1="9" y2="15" />
+                    <line x1="16" x2="22" y1="9" y2="15" />
+                  </>
+                ) : (
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                )}
+              </svg>
+              <span>Mute</span>
+            </button>
+          )}
           </div>
           <ComposerPrimitive.Send className="zalava-button composer-send">Send</ComposerPrimitive.Send>
         </div>
