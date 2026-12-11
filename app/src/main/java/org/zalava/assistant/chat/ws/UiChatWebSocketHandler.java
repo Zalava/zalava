@@ -198,8 +198,13 @@ public final class UiChatWebSocketHandler extends TextWebSocketHandler {
           sendSnapshot(session, commands.createWebConversation(actor));
           sendConversationList(session, actor);
         }
-        case UiCommand.SelectConversation select ->
-            sendSnapshot(session, new ConversationReference(select.conversationId()));
+        case UiCommand.SelectConversation select -> {
+          sendSnapshot(session, new ConversationReference(select.conversationId()));
+          sendDirectPermissions(session, "");
+          if (executionStates != null) {
+            executionStates.states(actor).forEach(state -> publishExecutionState(session, state));
+          }
+        }
         case UiCommand.RenameConversation rename -> {
           ConversationReference reference = new ConversationReference(rename.conversationId());
           commands.rename(actor, reference, rename.title());

@@ -1,0 +1,61 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  isVoiceInputReady,
+  preferredRecorderMimeType,
+  voiceErrorMessage,
+  voiceStatusLabel,
+  xsrfToken,
+} from "./voice-channel.js";
+
+test("xsrfToken extracts and decodes XSRF-TOKEN cookie", () => {
+  assert.equal(xsrfToken("theme=dark; XSRF-TOKEN=abc%2F123%3D; other=1"), "abc/123=");
+  assert.equal(xsrfToken("other=1"), "");
+  assert.equal(xsrfToken(""), "");
+});
+
+test("preferredRecorderMimeType respects provider accepted types and browser support", () => {
+  const mime = preferredRecorderMimeType(
+    ["audio/ogg", "audio/wav"],
+    (candidate) => candidate === "audio/ogg;codecs=opus",
+  );
+  assert.equal(mime, "audio/ogg;codecs=opus");
+
+  const fallback = preferredRecorderMimeType(["audio/wav"], () => false);
+  assert.equal(fallback, "");
+});
+
+test("voiceErrorMessage maps server codes into clear recovery messages", () => {
+  assert.match(voiceErrorMessage(401, { code: "SESSION_REVOKED" }), /Sign in again/);
+  assert.match(voiceErrorMessage(413, { code: "LIMIT_EXCEEDED" }), /shorter message/);
+  assert.match(voiceErrorMessage(503, { code: "RECOGNITION_UNAVAILABLE" }), /speech recognition/);
+  assert.equal(
+    voiceErrorMessage(502, { message: "Speech provider timed out" }),
+    "Speech provider timed out",
+  );
+});
+
+test("isVoiceInputReady requires recognition support and writable connected chat", () => {
+  const base = {
+    voiceStatus: { recognitionAvailable: true },
+    providerConfigured: true,
+    status: "Connected",
+    conversationId: "conv-1",
+    canSend: true,
+    continuing: false,
+    pending: false,
+    conversationAction: "",
+  };
+  assert.equal(isVoiceInputReady(base), true);
+  assert.equal(isVoiceInputReady({ ...base, voiceStatus: { recognitionAvailable: false } }), false);
+  assert.equal(isVoiceInputReady({ ...base, canSend: false }), false);
+  assert.equal(isVoiceInputReady({ ...base, pending: true }), false);
+});
+
+test("voiceStatusLabel maps active voice states", () => {
+  assert.match(voiceStatusLabel("preparing"), /Starting microphone/);
+  assert.match(voiceStatusLabel("listening"), /Listening/);
+  assert.match(voiceStatusLabel("processing"), /Transcribing/);
+  assert.match(voiceStatusLabel("speaking"), /Speaking/);
+  assert.equal(voiceStatusLabel("idle"), "");
+});
