@@ -35,7 +35,6 @@ public class AccountManagementController {
 
   @GetMapping
   String accounts(@RequestParam(required = false) String error, Model model, CsrfToken csrf) {
-    model.addAttribute("accounts", accounts.list().stream().map(ManagedAccountView::from).toList());
     if (error != null && !model.containsAttribute("error")) {
       model.addAttribute("error", "Account change could not be completed. Please try again.");
     }

@@ -195,7 +195,9 @@ class AccountSecurityComponentTest {
     mockMvc
         .perform(get("/zalava/accounts").with(user(adminLogin).roles("ADMIN")))
         .andExpect(status().isOk())
-        .andExpect(content().string(org.hamcrest.Matchers.containsString("Managed accounts")));
+        .andExpect(
+            content()
+                .string(org.hamcrest.Matchers.containsString("data-surface-kind=\"accounts\"")));
     mockMvc
         .perform(
             post("/zalava/accounts/create")

@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.RequestDispatcher;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,32 +41,51 @@ class AccountManagementComponentTest {
   void renderedDisableAndEnableFormsPersistTheirIntendedAccountState() throws Exception {
     String login = "form-member-" + UUID.randomUUID();
     var member = accounts.create(login, PASSWORD, AccountRole.MEMBER);
+    assertThat(managementHtml())
+        .contains("data-zalava-surface-mount=\"true\"", "data-surface-kind=\"accounts\"");
     for (boolean expected : new boolean[] {false, true}) {
-      String html = managementHtml();
-      var forms =
-          Pattern.compile(
-                  "<form[^>]*action=\"/zalava/accounts/enabled\"[^>]*>(.*?)</form>", Pattern.DOTALL)
-              .matcher(html);
-      String submittedValue = null;
-      while (forms.find()) {
-        String form = forms.group(1);
-        if (form.contains(member.id().value().toString())) {
-          var input = Pattern.compile("<input[^>]*name=\"enabled\"[^>]*>").matcher(form);
-          assertThat(input.find()).isTrue();
-          var value = Pattern.compile("value=\"([^\"]*)\"").matcher(input.group());
-          submittedValue = value.find() ? value.group(1) : "";
-          break;
-        }
-      }
-      assertThat(submittedValue).as("value submitted by the rendered browser form").isNotNull();
+      String envelope =
+          mockMvc
+              .perform(get("/api/surfaces/accounts").with(user(ADMIN).roles("ADMIN")))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      var root = new tools.jackson.databind.ObjectMapper().readTree(envelope);
+      String surfaceId = root.path("surfaceId").asText();
+      String statusToken =
+          root.path("messages")
+              .get(1)
+              .path("updateComponents")
+              .path("components")
+              .get(0)
+              .path("statusActionToken")
+              .asText();
       mockMvc
           .perform(
-              post("/zalava/accounts/enabled")
+              post("/api/surfaces/actions")
                   .with(user(ADMIN).roles("ADMIN"))
                   .with(csrf())
-                  .param("accountId", member.id().value().toString())
-                  .param("enabled", submittedValue))
-          .andExpect(status().is3xxRedirection());
+                  .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                  .content(
+                      new tools.jackson.databind.ObjectMapper()
+                          .writeValueAsString(
+                              java.util.Map.of(
+                                  "surfaceId",
+                                  surfaceId,
+                                  "moduleId",
+                                  "accounts",
+                                  "actionId",
+                                  "update_account_status",
+                                  "actionToken",
+                                  statusToken,
+                                  "values",
+                                  java.util.Map.of(
+                                      "accountId", member.id().value().toString(),
+                                      "enabled", String.valueOf(expected)),
+                                  "replacementSecrets",
+                                  java.util.Map.of()))))
+          .andExpect(status().isOk());
       assertThat(accounts.findById(member.id()).orElseThrow().enabled()).isEqualTo(expected);
     }
   }
@@ -117,8 +135,16 @@ class AccountManagementComponentTest {
   @Test
   void accountManagementUsesSharedNavigationAndReadableStates() throws Exception {
     assertThat(managementHtml())
-        .contains("/zalava-ui.css", "Zalava navigation", "Enabled", "Administrator")
+        .contains("/zalava-ui.css", "Zalava navigation", "data-surface-kind=\"accounts\"")
         .doesNotContain("Return to Zalava Control", "<td>true</td>", "<td>ADMIN</td>");
+    String surfaceJson =
+        mockMvc
+            .perform(get("/api/surfaces/accounts").with(user(ADMIN).roles("ADMIN")))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(surfaceJson).contains("\"role\":\"ADMIN\"", "\"enabled\":true");
   }
 
   @Test

@@ -138,11 +138,13 @@ class ModulesControllerComponentTest {
                 .string(
                     containsString(
                         "class=\"navbar-item is-active\" aria-current=\"page\" href=\"/modules\"")))
-        .andExpect(content().string(containsString("Installed modules")))
-        .andExpect(content().string(containsString("Built in")))
-        .andExpect(content().string(containsString("Bundled with Zalava")))
-        .andExpect(content().string(containsString("data-module=")))
-        .andExpect(content().string(containsString("Source and permissions")));
+        .andExpect(content().string(containsString("data-zalava-surface-mount=\"true\"")))
+        .andExpect(content().string(containsString("data-surface-kind=\"module-list\"")));
+    mockMvc
+        .perform(get("/api/surfaces/modules"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("\"displayName\":\"Zalava Filesystem\"")))
+        .andExpect(content().string(containsString("\"runtimeState\":\"LOADED\"")));
   }
 
   @Test
@@ -379,15 +381,18 @@ class ModulesControllerComponentTest {
     mockMvc
         .perform(get("/modules"))
         .andExpect(status().isOk())
-        .andExpect(content().string(containsString("Installed modules")))
-        .andExpect(content().string(containsString("Installed · not loaded")))
-        .andExpect(content().string(containsString("zalava-module-example")))
+        .andExpect(content().string(containsString("data-surface-kind=\"module-list\"")));
+    mockMvc
+        .perform(get("/api/surfaces/modules"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("\"moduleId\":\"zalava-module-example\"")))
+        .andExpect(content().string(containsString("\"version\":\"1.2.3\"")))
+        .andExpect(content().string(containsString("\"runtimeState\":\"INSTALLED_NOT_LOADED\"")));
+    mockMvc
+        .perform(get("/modules/zalava-module-example"))
+        .andExpect(status().isOk())
         .andExpect(content().string(containsString("1.2.3")))
-        .andExpect(
-            content().string(containsString("https://github.com/Zalava/zalava-module-example")))
-        .andExpect(content().string(containsString("permissions")))
-        .andExpect(content().string(containsString("1 permission")))
-        .andExpect(content().string(not(containsString("1 permissions"))));
+        .andExpect(content().string(containsString("filesystem:read")));
   }
 
   @Test
@@ -550,21 +555,29 @@ class ModulesControllerComponentTest {
     mockMvc
         .perform(get("/modules"))
         .andExpect(status().isOk())
+        .andExpect(content().string(containsString("data-surface-kind=\"module-list\"")));
+
+    mockMvc
+        .perform(get("/api/surfaces/modules"))
+        .andExpect(status().isOk())
         .andExpect(
-            content().string(containsString("data-module-detail-link=\"configured-search\"")));
+            content().string(containsString("\"classicUrl\":\"/modules/configured-search\"")));
 
     mockMvc
         .perform(get("/modules/configured-search"))
         .andExpect(status().isOk())
-        .andExpect(
-            content()
-                .string(containsString("<legend class=\"title is-6\">Search connection</legend>")))
-        .andExpect(content().string(containsString("Connect the search provider.")))
-        .andExpect(content().string(containsString("<option value=\"https://example.test\">")))
-        .andExpect(content().string(containsString("examples-help-configuration.search.endpoint")))
-        .andExpect(content().string(containsString("https://old.example.test")))
-        .andExpect(content().string(containsString("Replace stored secret")))
+        .andExpect(content().string(containsString("data-surface-kind=\"module-configuration\"")))
+        .andExpect(content().string(containsString("data-module-id=\"configured-search\"")))
         .andExpect(content().string(containsString("1 stored secret reference(s)")))
+        .andExpect(content().string(org.hamcrest.Matchers.not(containsString("actual-secret"))));
+
+    mockMvc
+        .perform(get("/api/surfaces/modules/configured-search/configuration"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("Search connection")))
+        .andExpect(content().string(containsString("Connect the search provider.")))
+        .andExpect(content().string(containsString("https://example.test")))
+        .andExpect(content().string(containsString("https://old.example.test")))
         .andExpect(content().string(org.hamcrest.Matchers.not(containsString("actual-secret"))));
 
     mockMvc
@@ -619,8 +632,8 @@ class ModulesControllerComponentTest {
     mockMvc
         .perform(get("/modules/configured-search").flashAttrs(result.getFlashMap()))
         .andExpect(status().isOk())
-        .andExpect(content().string(containsString("id=\"error-configuration.search.endpoint\"")))
-        .andExpect(content().string(containsString("aria-invalid=\"true\"")))
+        .andExpect(content().string(containsString("data-error-summary")))
+        .andExpect(content().string(containsString("Endpoint is required.")))
         .andExpect(content().string(not(containsString("never-echo-module-secret"))));
 
     assertThat(moduleConfigurationStore.candidate("configured-search")).isEmpty();
@@ -631,8 +644,12 @@ class ModulesControllerComponentTest {
     mockMvc
         .perform(get("/modules/configured-filesystem"))
         .andExpect(status().isOk())
+        .andExpect(content().string(containsString("data-surface-kind=\"module-configuration\"")))
+        .andExpect(content().string(containsString("data-module-id=\"configured-filesystem\"")));
+    mockMvc
+        .perform(get("/api/surfaces/modules/configured-filesystem/configuration"))
         .andExpect(status().isOk())
-        .andExpect(content().string(containsString("<textarea")))
+        .andExpect(content().string(containsString("\"type\":\"json\"")))
         .andExpect(content().string(containsString("configuration.filesystem.roots")));
 
     mockMvc

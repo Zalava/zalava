@@ -76,11 +76,15 @@ public final class A2uiProtocol {
 
   public enum ActionType {
     SAVE_MODULE_CONFIGURATION("save_module_configuration"),
+    DISCARD_MODULE_CONFIGURATION("discard_module_configuration"),
     MODULE_LIFECYCLE("module_lifecycle"),
+    SAVE_PERMISSIONS("save_permissions"),
     UPDATE_TOOL_ACCESS("update_tool_access"),
+    UPDATE_TOOL_CONFIRMATION("update_tool_confirmation"),
     UPDATE_PAGE_ACCESS("update_page_access"),
     UPDATE_ACCOUNT_STATUS("update_account_status"),
     UPDATE_ACCOUNT_ROLE("update_account_role"),
+    RESET_ACCOUNT_PASSWORD("reset_account_password"),
     MODULE_DECLARATIVE_ACTION("module_declarative_action");
 
     private final String wireValue;

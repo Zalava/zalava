@@ -25,8 +25,7 @@ import org.zalava.web.ui.ModuleConfigurationForm;
 @Service
 public final class ModuleConfigurationSurfaceService {
 
-  private static final int MAX_FIELDS = 50;
-  private static final int MAX_VALUE_LENGTH = 2000;
+  private static final int MAX_VALUE_LENGTH = 2 * 1024 * 1024;
   private static final ModuleConfigurationValidator CONFIGURATION_VALIDATOR =
       new ModuleConfigurationValidator();
 
@@ -105,8 +104,18 @@ public final class ModuleConfigurationSurfaceService {
           secrets);
       String statusMessage;
       if (runtime instanceof ManagedZalavaRuntime managedRuntime) {
-        managedRuntime.applyCandidate(module.descriptor().moduleId());
-        statusMessage = "Configuration saved and applied.";
+        try {
+          managedRuntime.applyCandidate(module.descriptor().moduleId());
+        } catch (RuntimeException activationFailure) {
+          A2uiProtocol.SurfaceEnvelope refreshed =
+              buildEnvelope(actor, module, submission.surfaceId(), "", Map.of(), values);
+          return new ActionOutcome(
+              SubmissionStatus.VALIDATION_FAILED,
+              "Module configuration could not be activated. Previous settings remain active.",
+              Map.of(),
+              refreshed);
+        }
+        statusMessage = "Configuration saved and applied. Start the module when ready.";
       } else {
         statusMessage = "Configuration saved.";
       }
@@ -129,6 +138,35 @@ public final class ModuleConfigurationSurfaceService {
     }
   }
 
+  public ActionOutcome discardCandidate(
+      Actor actor, AccountRole role, ActionSubmission submission) {
+    requireAdministrator(role);
+    if (submission == null) {
+      throw new InvalidSubmissionException("Action submission is required.", Map.of());
+    }
+    A2uiProtocol.ActionType actionType =
+        A2uiProtocol.ActionType.fromWireValue(submission.actionId());
+    if (actionType != A2uiProtocol.ActionType.DISCARD_MODULE_CONFIGURATION) {
+      throw new RejectedTokenException(TrustedSurfaceRegistry.RejectionReason.ACTION_MISMATCH);
+    }
+    TrustedSurfaceRegistry.ValidationOutcome tokenOutcome =
+        registry.consume(
+            actor,
+            submission.actionToken(),
+            submission.surfaceId(),
+            submission.moduleId(),
+            actionType);
+    if (!tokenOutcome.accepted()) {
+      throw new RejectedTokenException(tokenOutcome.reason());
+    }
+    ZalavaModule module = requireModule(submission.moduleId());
+    configurationStore.cancelCandidate(module.descriptor().moduleId());
+    String statusMessage = "Pending configuration changes discarded.";
+    A2uiProtocol.SurfaceEnvelope refreshed =
+        buildEnvelope(actor, module, submission.surfaceId(), statusMessage, Map.of(), Map.of());
+    return new ActionOutcome(SubmissionStatus.SAVED, statusMessage, Map.of(), refreshed);
+  }
+
   private A2uiProtocol.SurfaceEnvelope buildEnvelope(
       Actor actor,
       ZalavaModule module,
@@ -139,14 +177,19 @@ public final class ModuleConfigurationSurfaceService {
     String moduleId = module.descriptor().moduleId();
     ModuleConfigurationSnapshot snapshot = latestSnapshot(module);
     List<ModuleConfigurationForm.Field> fields =
-        ModuleConfigurationForm.fields(module.configuration(), snapshot.factories());
+        ModuleConfigurationForm.fieldsForDisplay(module.configuration(), snapshot.factories());
     TrustedSurfaceRegistry.IssuedBinding issued =
         registry.issue(
             actor, surfaceId, moduleId, A2uiProtocol.ActionType.SAVE_MODULE_CONFIGURATION);
+    boolean candidatePresent = configurationStore.candidate(moduleId).isPresent();
+    TrustedSurfaceRegistry.IssuedBinding discardBinding =
+        candidatePresent
+            ? registry.issue(
+                actor, surfaceId, moduleId, A2uiProtocol.ActionType.DISCARD_MODULE_CONFIGURATION)
+            : null;
 
     List<Map<String, Object>> serializedFields = new ArrayList<>();
     for (ModuleConfigurationForm.Field field : fields) {
-      if (serializedFields.size() >= MAX_FIELDS) break;
       boolean hasStoredSecret =
           field.secretReference()
               && field.value() != null
@@ -155,6 +198,8 @@ public final class ModuleConfigurationSurfaceService {
                   || configurationStore.secrets(moduleId).resolve(field.value()).isPresent());
       Map<String, Object> item = new LinkedHashMap<>();
       item.put("path", field.path());
+      item.put("name", field.name());
+      item.put("replacementSecretName", field.replacementSecretName());
       item.put("label", field.label());
       item.put("type", field.type());
       item.put("required", field.required());
@@ -166,6 +211,15 @@ public final class ModuleConfigurationSurfaceService {
               ? submittedOverrides.get(field.path())
               : (field.value() == null ? "" : field.value()));
       item.put("description", field.description() == null ? "" : field.description());
+      item.put("sectionPath", field.sectionPath() == null ? "" : field.sectionPath());
+      item.put("sectionTitle", field.sectionTitle() == null ? "" : field.sectionTitle());
+      item.put(
+          "sectionDescription",
+          field.sectionDescription() == null ? "" : field.sectionDescription());
+      item.put("examples", field.examples() == null ? List.of() : field.examples());
+      item.put(
+          "exampleObservations",
+          field.exampleObservations() == null ? Map.of() : field.exampleObservations());
       if (fieldErrors.containsKey(field.path())) {
         item.put("error", fieldErrors.get(field.path()));
       }
@@ -182,6 +236,14 @@ public final class ModuleConfigurationSurfaceService {
     rootComponent.put("surfaceId", surfaceId);
     rootComponent.put("actionId", A2uiProtocol.ActionType.SAVE_MODULE_CONFIGURATION.wireValue());
     rootComponent.put("actionToken", issued.actionToken());
+    rootComponent.put("candidatePresent", candidatePresent);
+    rootComponent.put(
+        "discardActionId",
+        discardBinding == null
+            ? ""
+            : A2uiProtocol.ActionType.DISCARD_MODULE_CONFIGURATION.wireValue());
+    rootComponent.put(
+        "discardActionToken", discardBinding == null ? "" : discardBinding.actionToken());
     rootComponent.put("expiresAt", issued.expiresAt().toString());
     rootComponent.put("statusMessage", statusMessage == null ? "" : statusMessage);
     rootComponent.put("fallbackUrl", "/modules/" + moduleId);
@@ -288,14 +350,11 @@ public final class ModuleConfigurationSurfaceService {
 
   private static Map<String, String> sanitizeSubmittedMap(Map<String, String> raw) {
     if (raw == null || raw.isEmpty()) return Map.of();
-    if (raw.size() > MAX_FIELDS) {
-      throw new InvalidSubmissionException("Too many configuration fields submitted.", Map.of());
-    }
     Map<String, String> cleaned = new LinkedHashMap<>();
     for (Map.Entry<String, String> entry : raw.entrySet()) {
       String key = entry.getKey();
       String value = entry.getValue();
-      if (key == null || key.isBlank() || key.length() > 120) continue;
+      if (key == null || key.isBlank()) continue;
       if (value != null && value.length() > MAX_VALUE_LENGTH) {
         throw new InvalidSubmissionException(
             "Field value exceeds maximum length.", Map.of(key, "Value is too long."));
@@ -333,7 +392,16 @@ public final class ModuleConfigurationSurfaceService {
       String actionId,
       String actionToken,
       Map<String, String> values,
-      Map<String, String> replacementSecrets) {}
+      Map<String, String> replacementSecrets,
+      List<PermissionEdit> permissionEdits) {}
+
+  public record PermissionEdit(
+      String actionId,
+      String moduleId,
+      String providerId,
+      String target,
+      String before,
+      String after) {}
 
   public record ActionOutcome(
       SubmissionStatus status,

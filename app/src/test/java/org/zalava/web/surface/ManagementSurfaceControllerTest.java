@@ -26,6 +26,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.zalava.api.ModuleConfigurationDescriptor;
 import org.zalava.api.ModuleDescriptor;
 import org.zalava.api.ProviderCapabilities;
@@ -237,6 +238,221 @@ class ManagementSurfaceControllerTest {
                             "replacementSecrets",
                             Map.of()))))
         .andExpect(status().isConflict());
+
+    // 7. Per-person permission overrides and Chat confirmation updates work through
+    // UnifiedPermissions
+    String personPermBody =
+        mvc.perform(
+                get("/api/surfaces/permissions")
+                    .param("moduleId", FIXTURE_MODULE_ID)
+                    .param("subject", member.id().toString())
+                    .with(user(adminLogin).roles("ADMIN")))
+            .andExpect(status().isOk())
+            .andExpect(
+                jsonPath("$.messages[1].updateComponents.components[0].personSelected").value(true))
+            .andExpect(
+                jsonPath("$.messages[1].updateComponents.components[0].memberSubject").value(true))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    JsonNode personRoot = JSON.readTree(personPermBody);
+    String personSurfaceId = personRoot.path("surfaceId").asText();
+    JsonNode personComp =
+        personRoot.path("messages").get(1).path("updateComponents").path("components").get(0);
+    String denyToolResp =
+        mvc.perform(
+                post("/api/surfaces/actions")
+                    .with(user(adminLogin).roles("ADMIN"))
+                    .with(csrf())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        JSON.writeValueAsString(
+                            Map.of(
+                                "surfaceId",
+                                personSurfaceId,
+                                "moduleId",
+                                "permissions",
+                                "actionId",
+                                "update_tool_access",
+                                "actionToken",
+                                personComp.path("toolActionToken").asText(),
+                                "values",
+                                Map.of(
+                                    "moduleId",
+                                    FIXTURE_MODULE_ID,
+                                    "providerId",
+                                    FIXTURE_PROVIDER_ID,
+                                    "toolName",
+                                    "read_fixture",
+                                    "decision",
+                                    "DENY",
+                                    "subject",
+                                    member.id().toString(),
+                                    "moduleFilter",
+                                    FIXTURE_MODULE_ID),
+                                "replacementSecrets",
+                                Map.of()))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("SAVED"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(
+            memberToolAccess.allowed(
+                member.id().toString(),
+                new MemberToolAccess.ToolKey(
+                    FIXTURE_MODULE_ID, FIXTURE_PROVIDER_ID, "read_fixture")))
+        .isFalse();
+
+    String confToken =
+        JSON.readTree(denyToolResp)
+            .path("surface")
+            .path("messages")
+            .get(1)
+            .path("updateComponents")
+            .path("components")
+            .get(0)
+            .path("confirmationActionToken")
+            .asText();
+    var confirmation =
+        mvc.perform(
+                post("/api/surfaces/actions")
+                    .with(user(adminLogin).roles("ADMIN"))
+                    .with(csrf())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        JSON.writeValueAsString(
+                            Map.of(
+                                "surfaceId",
+                                personSurfaceId,
+                                "moduleId",
+                                "permissions",
+                                "actionId",
+                                "update_tool_confirmation",
+                                "actionToken",
+                                confToken,
+                                "values",
+                                Map.of(
+                                    "moduleId",
+                                    FIXTURE_MODULE_ID,
+                                    "providerId",
+                                    FIXTURE_PROVIDER_ID,
+                                    "toolName",
+                                    "read_fixture",
+                                    "choice",
+                                    "REQUIRE",
+                                    "subject",
+                                    member.id().toString(),
+                                    "moduleFilter",
+                                    FIXTURE_MODULE_ID),
+                                "replacementSecrets",
+                                Map.of()))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("SAVED"))
+            .andExpect(
+                jsonPath(
+                        "$.surface.messages[1].updateComponents.components[0].tools[0].confirmationChoice")
+                    .value("REQUIRE"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    var confirmationComponent =
+        JSON.readTree(confirmation)
+            .path("surface")
+            .path("messages")
+            .get(1)
+            .path("updateComponents")
+            .path("components")
+            .get(0);
+    var changes =
+        List.of(
+            new ModuleConfigurationSurfaceService.PermissionEdit(
+                "update_tool_access",
+                FIXTURE_MODULE_ID,
+                FIXTURE_PROVIDER_ID,
+                "read_fixture",
+                "INHERIT",
+                "ALLOW"),
+            new ModuleConfigurationSurfaceService.PermissionEdit(
+                "update_tool_confirmation",
+                FIXTURE_MODULE_ID,
+                FIXTURE_PROVIDER_ID,
+                "read_fixture",
+                "REQUIRE",
+                "INHERIT"));
+    var batch =
+        permissionBatch(
+            adminLogin, personSurfaceId, confirmationComponent, member.id().toString(), changes);
+    var stale =
+        mvc.perform(batch)
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("Permissions changed; reload and try again"))
+            .andReturn();
+    mvc.perform(batch).andExpect(status().isConflict());
+
+    assertThat(
+            memberToolAccess.allowed(
+                member.id().toString(),
+                new MemberToolAccess.ToolKey(
+                    FIXTURE_MODULE_ID, FIXTURE_PROVIDER_ID, "read_fixture")))
+        .isFalse();
+    var refreshed =
+        permissionComponent(
+            JSON.readTree(stale.getResponse().getContentAsString()).path("surface"));
+    var corrected =
+        List.of(
+            new ModuleConfigurationSurfaceService.PermissionEdit(
+                "update_tool_access",
+                FIXTURE_MODULE_ID,
+                FIXTURE_PROVIDER_ID,
+                "read_fixture",
+                "DENY",
+                "ALLOW"),
+            changes.get(1));
+    var saved =
+        mvc.perform(
+                permissionBatch(
+                    adminLogin, personSurfaceId, refreshed, member.id().toString(), corrected))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.message").value("Permissions saved."))
+            .andExpect(
+                jsonPath(
+                        "$.surface.messages[1].updateComponents.components[0].tools[0].confirmationChoice")
+                    .value("INHERIT"))
+            .andReturn();
+    assertThat(
+            memberToolAccess.allowed(
+                member.id().toString(),
+                new MemberToolAccess.ToolKey(
+                    FIXTURE_MODULE_ID, FIXTURE_PROVIDER_ID, "read_fixture")))
+        .isTrue();
+
+    var savedComponent =
+        permissionComponent(
+            JSON.readTree(saved.getResponse().getContentAsString()).path("surface"));
+    var empty =
+        mvc.perform(
+                permissionBatch(
+                    adminLogin, personSurfaceId, savedComponent, member.id().toString(), List.of()))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("Select at least one permission change."))
+            .andReturn();
+    var emptyComponent =
+        permissionComponent(
+            JSON.readTree(empty.getResponse().getContentAsString()).path("surface"));
+    mvc.perform(
+            permissionBatch(
+                adminLogin,
+                personSurfaceId,
+                emptyComponent,
+                UUID.randomUUID().toString(),
+                corrected))
+        .andExpect(status().isNotFound());
+    mvc.perform(
+            get("/api/surfaces/permissions")
+                .with(user(adminLogin).roles("ADMIN"))
+                .param("subject", UUID.randomUUID().toString()))
+        .andExpect(status().isNotFound());
   }
 
   @Test
@@ -476,6 +692,37 @@ class ManagementSurfaceControllerTest {
                             "replacementSecrets",
                             Map.of()))))
         .andExpect(status().isBadRequest());
+  }
+
+  private static JsonNode permissionComponent(JsonNode envelope) {
+    return envelope.path("messages").get(1).path("updateComponents").path("components").get(0);
+  }
+
+  private static MockHttpServletRequestBuilder permissionBatch(
+      String admin,
+      String surfaceId,
+      JsonNode component,
+      String subject,
+      List<ModuleConfigurationSurfaceService.PermissionEdit> edits) {
+    return post("/api/surfaces/actions")
+        .with(user(admin).roles("ADMIN"))
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(
+            JSON.writeValueAsString(
+                Map.of(
+                    "surfaceId",
+                    surfaceId,
+                    "moduleId",
+                    "permissions",
+                    "actionId",
+                    "save_permissions",
+                    "actionToken",
+                    component.path("batchActionToken").asText(),
+                    "values",
+                    Map.of("subject", subject, "moduleFilter", FIXTURE_MODULE_ID),
+                    "permissionEdits",
+                    edits)));
   }
 
   private static Path workspace() {

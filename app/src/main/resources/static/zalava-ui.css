@@ -976,7 +976,7 @@ body {
 }
 
 /* Account management and personal identity share the product shell. */
-.accounts-layout { display: grid; gap: 1.5rem; max-width: 68rem; }
+.accounts-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; max-width: 68rem; }
 .accounts-layout .box { margin-bottom: 0; }
 .account-create-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .account-create-form .field { margin-bottom: 0; min-width: 0; }

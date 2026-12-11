@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.options.AriaRole;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -102,23 +104,32 @@ class BrowserModuleConfigurationAcceptanceTest {
           .click();
       page.navigate(baseUrl() + "/modules/configured-search");
       assertThat(page.url()).endsWith("/modules/configured-search");
+      var form = page.locator("#configuration");
+      form.getByText("Search connection", new Locator.GetByTextOptions().setExact(true)).waitFor();
       assertThat(page.locator("body").innerText()).doesNotContain("old-secret");
-      assertThat(page.locator("fieldset legend").allTextContents()).contains("Search connection");
-      assertThat(page.getByText("Connect the search provider.").isVisible()).isTrue();
-      Path screenshots = Path.of("/tmp/zalava-configuration-grouping-screenshots");
-      Files.createDirectories(screenshots);
-      for (int width : new int[] {1440, 768, 390}) {
-        page.setViewportSize(width, 900);
-        page.navigate(baseUrl() + "/modules/configured-search");
-        assertThat(page.locator("fieldset legend").allTextContents()).contains("Search connection");
-        page.screenshot(new Page.ScreenshotOptions().setPath(screenshots.resolve(width + ".png")));
-        assertThat(page.locator("fieldset").first().isVisible()).isTrue();
+      assertThat(form.getByText("Connect the search provider.").isVisible()).isTrue();
+      Path screenshots = Files.createDirectories(Path.of("build/browser-acceptance/a2ui-cutover"));
+      for (String theme : new String[] {"light", "dark"}) {
+        page.locator("html").evaluate("(root, theme) => root.dataset.theme = theme", theme);
+        for (int[] viewport : new int[][] {{1440, 900}, {768, 1024}, {390, 844}}) {
+          page.setViewportSize(viewport[0], viewport[1]);
+          page.waitForFunction(
+              "() => innerWidth > 1024 || (() => { const menu = document.querySelector('#zalava-product-navigation'); return !menu || (getComputedStyle(menu).visibility === 'hidden' && menu.getBoundingClientRect().right <= 1); })()");
+          page.waitForFunction(
+              "() => document.getAnimations().every(animation => animation.playState !== 'running')");
+          page.screenshot(
+              new Page.ScreenshotOptions()
+                  .setFullPage(true)
+                  .setPath(
+                      screenshots.resolve(
+                          "module-configuration-" + theme + "-" + viewport[0] + ".png")));
+          assertThat((Boolean) form.evaluate("el => el.scrollWidth <= el.clientWidth")).isTrue();
+        }
       }
 
-      page.locator("input[name='configuration.search.endpoint']").fill("https://new.example.test");
-      page.locator("input[name='replacement-secret.search.credentialRef']").fill("new-secret");
-      page.locator("form[action='/modules/configured-search/configuration'] button[type=submit]")
-          .first()
+      form.locator("input[name='configuration.search.endpoint']").fill("https://new.example.test");
+      form.locator("input[name='replacement-secret.search.credentialRef']").fill("new-secret");
+      form.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save configuration"))
           .click();
       page.getByText("Configuration saved.").waitFor();
     }

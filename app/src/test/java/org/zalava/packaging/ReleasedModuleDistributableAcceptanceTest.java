@@ -228,6 +228,7 @@ class ReleasedModuleDistributableAcceptanceTest {
                 AriaRole.BUTTON,
                 new Page.GetByRoleOptions().setName("Save configuration").setExact(true))
             .click();
+        page.getByText("Configuration saved and applied. Start the module when ready.").waitFor();
         startModule(page, "zalava-module-filesystem");
         APIResponse file =
             invoke(
@@ -397,6 +398,7 @@ class ReleasedModuleDistributableAcceptanceTest {
       page.locator("input[data-secret-replacement='home-assistant.tokenRef']")
           .fill("ha-fixture-secret");
       page.locator("#configuration button[type=submit]").first().click();
+      page.getByText("Configuration saved and applied. Start the module when ready.").waitFor();
       startModule(page, "zalava-module-home-assistant");
       var dataSource =
           new DriverManagerDataSource(
@@ -1128,7 +1130,7 @@ class ReleasedModuleDistributableAcceptanceTest {
               .isTrue();
           assertThat(
                   (Boolean)
-                      page.locator(".managed-module-row")
+                      page.locator("[data-surface-module]")
                           .first()
                           .evaluate("e => e.scrollWidth<=e.clientWidth"))
               .as("installed module remains contained inside its compact row at %s", width)
@@ -1463,6 +1465,7 @@ class ReleasedModuleDistributableAcceptanceTest {
       page.locator("input[data-secret-replacement='home-assistant.tokenRef']")
           .fill("ha-chat-secret");
       page.locator("#configuration button[type=submit]").first().click();
+      page.getByText("Configuration saved and applied. Start the module when ready.").waitFor();
       startModule(page, "zalava-module-home-assistant");
 
       String discoveryMarker = "Find the room light in the living room and its actions";
@@ -2442,6 +2445,16 @@ class ReleasedModuleDistributableAcceptanceTest {
     }
   }
 
+  private static Locator confirmationControl(Locator row) {
+    return row.getByLabel("Chat confirmation");
+  }
+
+  private static void savePermissions(Page page) {
+    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save permissions"))
+        .click();
+    PlaywrightAssertions.assertThat(page.getByText("Permissions saved.")).isVisible();
+  }
+
   private void proveUnifiedPermissions(Page page, WireMockServer modelServer) throws Exception {
     page.navigate(baseUrl + "/zalava/accounts/permissions");
     var read = page.locator("[data-permission-tool='shopping-list-household:list_items']");
@@ -2455,7 +2468,7 @@ class ReleasedModuleDistributableAcceptanceTest {
       if (width == 768)
         assertThat(
                 ((Number)
-                        read.locator("select[name^='p.confirmation.']")
+                        confirmationControl(read)
                             .evaluate("element => element.getBoundingClientRect().width"))
                     .doubleValue())
             .isGreaterThan(250.0);
@@ -2472,8 +2485,6 @@ class ReleasedModuleDistributableAcceptanceTest {
             .filter(new Locator.FilterOptions().setHasText("released-clock-member"))
             .getAttribute("value");
     page.locator("#permission-subject").selectOption(memberId);
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Show permissions"))
-        .click();
     PlaywrightAssertions.assertThat(
             page.locator("[data-permission-app='zalava-module-shopping-list:shopping-list']"))
         .containsText("Individual override");
@@ -2491,13 +2502,11 @@ class ReleasedModuleDistributableAcceptanceTest {
     }
     var memberApp =
         page.locator("[data-permission-app='zalava-module-shopping-list:shopping-list']");
-    memberApp.locator("select[name^='p.app.']").selectOption("ALLOW");
-    read.locator("select[name^='p.confirmation.']").selectOption("REQUIRE");
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save permissions"))
-        .click();
-    page.getByText("Permissions saved.").waitFor();
-    PlaywrightAssertions.assertThat(memberApp).containsText("Currently: Allowed");
-    PlaywrightAssertions.assertThat(read).containsText("Currently: Require confirmation");
+    memberApp.getByLabel("App access").selectOption("ALLOW");
+    confirmationControl(read).selectOption("REQUIRE");
+    savePermissions(page);
+    PlaywrightAssertions.assertThat(memberApp).containsText("Allowed");
+    PlaywrightAssertions.assertThat(read).containsText("Require confirmation · User override");
     page.navigate(baseUrl + "/zalava/accounts");
     page.locator("[data-account-id='" + memberId + "']")
         .getByRole(AriaRole.LINK, new Locator.GetByRoleOptions().setName("View permissions"))
@@ -2521,26 +2530,18 @@ class ReleasedModuleDistributableAcceptanceTest {
     page.setViewportSize(1440, 900);
     page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Manage permissions"))
         .click();
-    memberApp.locator("select[name^='p.app.']").selectOption("DENY");
-    read.locator("select[name^='p.confirmation.']").selectOption("INHERIT");
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save permissions"))
-        .click();
-    page.getByText("Permissions saved.").waitFor();
+    memberApp.getByLabel("App access").selectOption("DENY");
+    confirmationControl(read).selectOption("INHERIT");
+    savePermissions(page);
     page.navigate(baseUrl + "/zalava/accounts/permissions?subject=administrator");
-    PlaywrightAssertions.assertThat(
-            page.locator("[data-permission-module]")
-                .filter(new Locator.FilterOptions().setHasText("Shopping List")))
-        .containsText("List items");
+    PlaywrightAssertions.assertThat(read).containsText("List items");
     var memory = page.locator("[data-permission-tool='zalava-internal:proposeMemory']");
-    memory.locator("select[name^='p.confirmation.']").selectOption("REQUIRE");
-    read.locator("select[name^='p.confirmation.']").selectOption("REQUIRE");
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save permissions"))
-        .focus();
-    page.keyboard().press("Enter");
-    page.getByText("Permissions saved.").waitFor();
+    confirmationControl(memory).selectOption("REQUIRE");
+    confirmationControl(read).selectOption("REQUIRE");
+    savePermissions(page);
     page.reload();
-    PlaywrightAssertions.assertThat(read).containsText("Require confirmation");
-    PlaywrightAssertions.assertThat(memory).containsText("Require confirmation");
+    PlaywrightAssertions.assertThat(confirmationControl(read)).hasValue("REQUIRE");
+    PlaywrightAssertions.assertThat(confirmationControl(memory)).hasValue("REQUIRE");
     sendShoppingToolTurn(
         page, modelServer, "Read-only confirmation required", "list_items", Map.of());
     page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Jump to approval"))
@@ -2568,10 +2569,9 @@ class ReleasedModuleDistributableAcceptanceTest {
             .withRequestBody(containing("Read-only confirmation required"))
             .withRequestBody(containing("Policy automatic milk")));
     page.navigate(baseUrl + "/zalava/accounts/permissions?subject=administrator");
-    read.locator("select[name^='p.confirmation.']").selectOption("INHERIT");
-    memory.locator("select[name^='p.confirmation.']").selectOption("INHERIT");
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save permissions"))
-        .click();
+    confirmationControl(read).selectOption("INHERIT");
+    confirmationControl(memory).selectOption("INHERIT");
+    savePermissions(page);
     sendShoppingToolTurn(page, modelServer, "Read-only default auto", "list_items", Map.of());
     PlaywrightAssertions.assertThat(
             page.getByRole(
@@ -2614,10 +2614,8 @@ class ReleasedModuleDistributableAcceptanceTest {
               .setFullPage(true));
     }
     page.setViewportSize(1440, 900);
-    read.locator("select[name^='p.confirmation.']").selectOption("REQUIRE");
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save permissions"))
-        .click();
-    page.getByText("Permissions saved.").waitFor();
+    confirmationControl(read).selectOption("REQUIRE");
+    savePermissions(page);
     String call =
         """
         data: {"id":"knowledge","object":"chat.completion.chunk","created":1,"model":"fixture-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"knowledge-call","type":"function","function":{"name":"zalava_knowledge_search_f2405c6159c995e8","arguments":%s}}]},"finish_reason":null}]}
@@ -2718,10 +2716,8 @@ class ReleasedModuleDistributableAcceptanceTest {
               .setFullPage(true));
     }
     page.setViewportSize(1440, 900);
-    row.locator("select[name^='p.confirmation.']").selectOption("REQUIRE");
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save permissions"))
-        .click();
-    page.getByText("Permissions saved.").waitFor();
+    confirmationControl(row).selectOption("REQUIRE");
+    savePermissions(page);
     Map<String, Object> proposal = Map.of("scope", "USER", "text", fact, "metadata", Map.of());
     String call =
         """
@@ -2849,10 +2845,8 @@ class ReleasedModuleDistributableAcceptanceTest {
               .setFullPage(true));
     }
     page.setViewportSize(1440, 900);
-    skill.locator("select[name^='p.confirmation.']").selectOption("REQUIRE");
-    page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save permissions"))
-        .click();
-    page.getByText("Permissions saved.").waitFor();
+    confirmationControl(skill).selectOption("REQUIRE");
+    savePermissions(page);
     assertThat(
             post(
                     page.context(),

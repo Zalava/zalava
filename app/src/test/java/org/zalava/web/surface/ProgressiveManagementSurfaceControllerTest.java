@@ -354,5 +354,136 @@ class ProgressiveManagementSurfaceControllerTest {
                             "replacementSecrets",
                             Map.of()))))
         .andExpect(status().isConflict());
+
+    // 6. Password reset validation & persistence (secrets never echoed, single-use token rotated)
+    String pwSurface =
+        mvc.perform(get("/api/surfaces/accounts").with(user(adminLogin).roles("ADMIN")))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    JsonNode pwRoot = JSON.readTree(pwSurface);
+    String pwSurfaceId = pwRoot.path("surfaceId").asText();
+    String pwToken =
+        pwRoot
+            .path("messages")
+            .get(1)
+            .path("updateComponents")
+            .path("components")
+            .get(0)
+            .path("passwordActionToken")
+            .asText();
+    assertThat(pwToken).isNotBlank();
+
+    // Mismatch returns VALIDATION_FAILED with fresh rotated passwordActionToken and no echoed
+    // secret
+    String mismatchResp =
+        mvc.perform(
+                post("/api/surfaces/actions")
+                    .with(user(adminLogin).roles("ADMIN"))
+                    .with(csrf())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        JSON.writeValueAsString(
+                            Map.of(
+                                "surfaceId",
+                                pwSurfaceId,
+                                "moduleId",
+                                "accounts",
+                                "actionId",
+                                "reset_account_password",
+                                "actionToken",
+                                pwToken,
+                                "values",
+                                Map.of("accountId", member.id().toString()),
+                                "replacementSecrets",
+                                Map.of(
+                                    "temporaryPassword",
+                                    "FreshTempSecret-123",
+                                    "passwordConfirmation",
+                                    "DifferentTempSecret-123")))))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.status").value("VALIDATION_FAILED"))
+            .andExpect(jsonPath("$.message").value("Passwords do not match"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(mismatchResp).doesNotContain("FreshTempSecret-123", "DifferentTempSecret-123");
+
+    // Real MEMBER cannot invoke password reset (using a non-promoted member & unconsumed token)
+    String unpromotedMemberLogin = "a2ui-unpromoted-" + suffix;
+    var unpromotedMember =
+        accounts.create(unpromotedMemberLogin, "TempPass-123", AccountRole.MEMBER);
+    accounts.changePassword(unpromotedMember.id(), "TempPass-123", "MgmtMemberPass-789");
+    String freshPwToken =
+        JSON.readTree(mismatchResp)
+            .path("surface")
+            .path("messages")
+            .get(1)
+            .path("updateComponents")
+            .path("components")
+            .get(0)
+            .path("passwordActionToken")
+            .asText();
+    mvc.perform(
+            post("/api/surfaces/actions")
+                .with(user(unpromotedMemberLogin).roles("MEMBER"))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    JSON.writeValueAsString(
+                        Map.of(
+                            "surfaceId",
+                            pwSurfaceId,
+                            "moduleId",
+                            "accounts",
+                            "actionId",
+                            "reset_account_password",
+                            "actionToken",
+                            freshPwToken,
+                            "values",
+                            Map.of("accountId", member.id().toString()),
+                            "replacementSecrets",
+                            Map.of(
+                                "temporaryPassword",
+                                "FreshTempSecret-123",
+                                "passwordConfirmation",
+                                "FreshTempSecret-123")))))
+        .andExpect(status().isForbidden());
+
+    // Valid password reset succeeds with rotated token, flags passwordChangeRequired, never echoes
+    // secret
+    String resetOk =
+        mvc.perform(
+                post("/api/surfaces/actions")
+                    .with(user(adminLogin).roles("ADMIN"))
+                    .with(csrf())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        JSON.writeValueAsString(
+                            Map.of(
+                                "surfaceId",
+                                pwSurfaceId,
+                                "moduleId",
+                                "accounts",
+                                "actionId",
+                                "reset_account_password",
+                                "actionToken",
+                                freshPwToken,
+                                "values",
+                                Map.of("accountId", member.id().toString()),
+                                "replacementSecrets",
+                                Map.of(
+                                    "temporaryPassword",
+                                    "FreshTempSecret-123",
+                                    "passwordConfirmation",
+                                    "FreshTempSecret-123")))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("SAVED"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(resetOk).doesNotContain("FreshTempSecret-123");
+    assertThat(accounts.findById(member.id()).orElseThrow().passwordChangeRequired()).isTrue();
   }
 }

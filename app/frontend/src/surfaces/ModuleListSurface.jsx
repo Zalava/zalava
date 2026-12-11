@@ -2,8 +2,9 @@ import React, { useState } from "react";
 import { SurfaceActionBar, SurfaceBanner, SurfaceCard } from "./primitives.jsx";
 
 /**
- * Shared A2UI 1.0 module list & lifecycle composite rendered identically in /modules/surface and
- * inline in Chat. Actions submit directly to POST /api/surfaces/actions with zero LLM calls.
+ * Shared A2UI 1.0 module list & lifecycle composite rendered identically in /modules,
+ * /modules/surface, and inline in Chat. Actions submit directly to POST /api/surfaces/actions with
+ * zero LLM calls.
  */
 export function ModuleListSurface({
   surfaceId,
@@ -14,6 +15,7 @@ export function ModuleListSurface({
   fallbackUrl,
   modules = [],
   embedded = false,
+  inPage = false,
   submitting = false,
   refreshing = false,
   submitError = "",
@@ -43,40 +45,73 @@ export function ModuleListSurface({
       ariaLabel="Installed modules"
       surfaceId={surfaceId}
       surfaceKind="module-list"
-      title="Modules & lifecycle"
+      title={inPage ? "Installed modules" : "Modules & lifecycle"}
       subtitle={`${modules.length} installed module${modules.length === 1 ? "" : "s"}`}
       embedded={embedded}
+      inPage={inPage}
       busy={busy}
     >
       <SurfaceBanner kind="status" message={statusMessage} />
       <SurfaceBanner kind="error" message={submitError} onRetry={onRefresh} />
 
       {modules.length === 0 ? (
-        <p className="zalava-surface-empty">No modules are currently loaded.</p>
+        <p className="zalava-surface-empty">No modules are installed or loaded.</p>
       ) : (
         <ul className="zalava-surface-list">
           {modules.map((mod) => {
             const label = mod.displayName || mod.moduleId;
             const stateUpper = String(mod.runtimeState ?? "").toUpperCase();
+            const isNotLoaded = stateUpper === "INSTALLED_NOT_LOADED";
             const isRunning = stateUpper === "RUNNING" || stateUpper === "ACTIVE" || stateUpper === "STARTED";
-            const isStopped = stateUpper === "STOPPED" || stateUpper === "DISABLED";
+            const setupRequired = stateUpper === "SETUP_REQUIRED";
+            const isStopped = setupRequired || stateUpper === "STOPPED" || stateUpper === "DISABLED";
             const confirmingDisable = confirmDisableId === mod.moduleId;
+            const canLifecycle = lifecycleSupported && mod.lifecycleControlsEnabled !== false;
+            const stateLabel = isNotLoaded ? "Installed · not loaded" : stateUpper.replaceAll("_", " ");
+            const showDescription =
+              Boolean(mod.description) &&
+              mod.description.trim().toLowerCase() !== label.trim().toLowerCase();
+            const subtitleParts = [];
+            if (mod.version) subtitleParts.push(`Version ${mod.version}`);
+            if (showDescription) subtitleParts.push(mod.description);
             return (
-              <li className="zalava-surface-row" key={mod.moduleId} data-surface-module={mod.moduleId}>
+              <li
+                className="zalava-surface-row"
+                key={mod.moduleId}
+                data-surface-module={mod.moduleId}
+                data-module={mod.moduleId}
+                data-enabled-module={mod.installed ? mod.moduleId : undefined}
+              >
                 <div className="zalava-surface-row-main">
-                  <div className="zalava-surface-row-heading">
-                    <strong>{label}</strong>
-                    <span className="zalava-surface-badge" title="Runtime state">
-                      {String(mod.runtimeState ?? "").replaceAll("_", " ")}
+                  <div className="zalava-surface-row-heading item-heading">
+                    <strong>
+                      <a href={mod.classicUrl || `/modules/${mod.moduleId}`} data-module-detail-link={mod.moduleId}>
+                        {label}
+                      </a>
+                    </strong>
+                    <span className="zalava-surface-badge tag" title="Runtime state">
+                      {stateLabel}
                     </span>
-                    <span className="zalava-surface-badge zalava-surface-badge--muted" title="Configuration status">
-                      Config: {String(mod.configurationStatus ?? "").replaceAll("_", " ")}
-                    </span>
+                    {mod.configurable && (
+                      <span className="zalava-surface-badge zalava-surface-badge--muted" title="Configuration status">
+                        Config: {String(mod.configurationStatus ?? "").replaceAll("_", " ")}
+                      </span>
+                    )}
                   </div>
-                  <p className="zalava-surface-subtitle">
-                    <code>{mod.moduleId}</code> · v{mod.version}
-                    {mod.description ? ` — ${mod.description}` : ""}
-                  </p>
+                  {subtitleParts.length > 0 && (
+                    <p className="zalava-surface-subtitle">{subtitleParts.join(" — ")}</p>
+                  )}
+                  {mod.permissionCount !== undefined && (
+                    <details className="module-source-details">
+                      <summary>Source and permissions</summary>
+                      {mod.source && <p className="zalava-surface-subtitle">{mod.source}</p>}
+                      <p className="zalava-surface-subtitle">
+                        {mod.permissionCount} {mod.permissionCount === 1 ? "permission" : "permissions"}
+                        {mod.providerCount !== undefined &&
+                          ` · ${mod.providerCount} ${mod.providerCount === 1 ? "provider" : "providers"}`}
+                      </p>
+                    </details>
+                  )}
                 </div>
                 <div className="zalava-surface-row-actions">
                   {mod.configurable && (
@@ -88,13 +123,13 @@ export function ModuleListSurface({
                       Configure
                     </a>
                   )}
-                  {lifecycleSupported && (
+                  {canLifecycle && (
                     <>
                       <button
                         className="zalava-button zalava-button--secondary"
                         type="button"
-                        disabled={isRunning}
-                        aria-disabled={busy || isRunning}
+                        disabled={isRunning || setupRequired}
+                        aria-disabled={busy || isRunning || setupRequired}
                         aria-label={`Start ${label}`}
                         onClick={() => triggerLifecycle(mod.moduleId, "start")}
                       >
@@ -152,7 +187,12 @@ export function ModuleListSurface({
         </ul>
       )}
 
-      <SurfaceActionBar embedded={embedded} fallbackUrl={fallbackUrl} fallbackLabel="Open classic modules page">
+      <SurfaceActionBar
+        embedded={embedded}
+        inPage={inPage}
+        fallbackUrl={fallbackUrl}
+        fallbackLabel="Open modules page"
+      >
         <button
           className="zalava-button zalava-button--secondary"
           type="button"

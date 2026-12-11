@@ -14,9 +14,18 @@ export function mountZalavaSurfaces(container = document) {
     if (MOUNTED_ROOTS.has(el)) continue;
     const kind = el.dataset.surfaceKind || "module-configuration";
     const moduleId = el.dataset.moduleId || "";
+    const inPage = el.dataset.inPage === "true";
+    const initialSubject = el.dataset.subject || "";
     const root = createRoot(el);
     MOUNTED_ROOTS.set(el, root);
-    root.render(<ZalavaA2uiSurface kind={kind} moduleId={moduleId} />);
+    root.render(
+      <ZalavaA2uiSurface
+        kind={kind}
+        moduleId={moduleId}
+        inPage={inPage}
+        initialSubject={initialSubject}
+      />,
+    );
   }
 }
 

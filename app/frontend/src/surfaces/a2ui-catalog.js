@@ -13,6 +13,8 @@ export const MODULE_DECLARATIVE_COMPONENT_NAME = "ZalavaModuleDeclarativeSurface
 
 export const ModuleConfigFieldSchema = z.object({
   path: z.string().min(1),
+  name: z.string().optional(),
+  replacementSecretName: z.string().optional(),
   label: z.string(),
   type: z.string(),
   required: z.boolean(),
@@ -20,6 +22,11 @@ export const ModuleConfigFieldSchema = z.object({
   secretConfigured: z.boolean(),
   value: z.string(),
   description: z.string().optional(),
+  sectionPath: z.string().optional(),
+  sectionTitle: z.string().optional(),
+  sectionDescription: z.string().optional(),
+  examples: z.array(z.string()).optional(),
+  exampleObservations: z.record(z.string(), z.string()).optional(),
   error: z.string().optional(),
 });
 
@@ -31,6 +38,9 @@ export const ModuleConfigFormSchema = z.object({
   surfaceId: z.string().min(1),
   actionId: z.string().min(1),
   actionToken: z.string().min(1),
+  candidatePresent: z.boolean().optional(),
+  discardActionId: z.string().optional(),
+  discardActionToken: z.string().optional(),
   expiresAt: z.string(),
   statusMessage: z.string().optional(),
   fallbackUrl: z.string().optional(),
@@ -45,6 +55,11 @@ export const ModuleListItemSchema = z.object({
   runtimeState: z.string(),
   configurationStatus: z.string(),
   configurable: z.boolean(),
+  installed: z.boolean().optional(),
+  source: z.string().optional(),
+  permissionCount: z.number().optional(),
+  providerCount: z.number().optional(),
+  lifecycleControlsEnabled: z.boolean().optional(),
   configureUrl: z.string(),
   classicUrl: z.string(),
 });
@@ -60,28 +75,58 @@ export const ModuleListSurfaceSchema = z.object({
   modules: z.array(ModuleListItemSchema),
 });
 
+export const PermissionPersonSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  role: z.string().min(1),
+  enabled: z.boolean(),
+});
+
 export const PermissionToolRowSchema = z.object({
   moduleId: z.string().min(1),
   providerId: z.string().min(1),
   toolName: z.string().min(1),
+  displayName: z.string().optional(),
   providerName: z.string(),
   description: z.string().optional(),
   eligible: z.boolean(),
+  available: z.boolean().optional(),
   membersAllowed: z.boolean(),
+  sideEffecting: z.string().optional(),
+  hostAccessNote: z.string().optional(),
+  accessChoice: z.string().optional(),
+  accessEffective: z.string().optional(),
+  accessSource: z.string().optional(),
+  confirmationChoice: z.string().optional(),
+  confirmationEffective: z.string().optional(),
+  confirmationSource: z.string().optional(),
 });
 
 export const PermissionPageRowSchema = z.object({
   moduleId: z.string().min(1),
   pageId: z.string().min(1),
   title: z.string(),
+  description: z.string().optional(),
   membersAllowed: z.boolean(),
+  available: z.boolean().optional(),
+  accessChoice: z.string().optional(),
+  accessSource: z.string().optional(),
 });
 
 export const RolePermissionSurfaceSchema = z.object({
   surfaceId: z.string().min(1),
   moduleFilter: z.string().optional(),
+  subject: z.string().optional(),
+  personSelected: z.boolean().optional(),
+  memberSubject: z.boolean().optional(),
+  accountEnabled: z.boolean().optional(),
+  people: z.array(PermissionPersonSchema).optional(),
   toolActionId: z.string().min(1),
   toolActionToken: z.string().min(1),
+  confirmationActionId: z.string().optional(),
+  confirmationActionToken: z.string().optional(),
+  batchActionId: z.string().optional(),
+  batchActionToken: z.string().optional(),
   pageActionId: z.string().min(1),
   pageActionToken: z.string().min(1),
   expiresAt: z.string(),
@@ -113,6 +158,8 @@ export const AccountRowSchema = z.object({
   enabled: z.boolean(),
   passwordChangeRequired: z.boolean(),
   self: z.boolean(),
+  viewPermissionsUrl: z.string().optional(),
+  managePermissionsUrl: z.string().optional(),
 });
 
 export const AccountsSurfaceSchema = z.object({
@@ -121,6 +168,8 @@ export const AccountsSurfaceSchema = z.object({
   statusActionToken: z.string().min(1),
   roleActionId: z.string().min(1),
   roleActionToken: z.string().min(1),
+  passwordActionId: z.string().optional(),
+  passwordActionToken: z.string().optional(),
   statusMessage: z.string().optional(),
   fallbackUrl: z.string().optional(),
   accounts: z.array(AccountRowSchema),

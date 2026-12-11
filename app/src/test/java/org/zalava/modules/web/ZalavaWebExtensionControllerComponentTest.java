@@ -208,7 +208,7 @@ class ZalavaWebExtensionControllerComponentTest {
                 .with(csrf().useInvalidToken()))
         .andExpect(status().isForbidden());
     mockMvc
-        .perform(get("/zalava/accounts/permissions").with(adminUser).param("subject", individual))
+        .perform(get("/api/surfaces/permissions").with(adminUser).param("subject", individual))
         .andExpect(status().isOk())
         .andExpect(content().string(containsString("Fixture Shopping List")))
         .andExpect(content().string(containsString("Role default")));

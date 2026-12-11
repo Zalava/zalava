@@ -18,7 +18,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
  <title>Zalava Modules</title>
-    <link rel="stylesheet" href="/css/vendor/bulma-1.0.4.min.css">
+    <link rel="stylesheet" href="/zalava-chat/assets/zalava-chat.css">
+<link rel="stylesheet" href="/css/vendor/bulma-1.0.4.min.css">
     @template.ui.themeBoot()<link rel="stylesheet" href="/zalava-tokens.css">
 <link rel="stylesheet" href="/zalava-ui.css">
 <script src="/zalava-ui.js" defer></script>
@@ -45,17 +46,10 @@
 
 
 
-  <section class="box module-list" aria-labelledby="managed-modules-heading">
-<h2 id="managed-modules-heading" class="title is-5 mb-3">Installed modules</h2>
-@if(model.modules().isEmpty())<p class="notification is-light">No modules are installed or loaded.</p>@else
-<div class="module-entries">
-@for(var module : model.modules())
-<article class="module-entry managed-module-row" data-module="${module.moduleId()}" data-enabled-module="${module.installed() ? module.moduleId() : null}"><div class="module-copy">
-<div class="module-heading item-heading"><h3 class="title is-6 mb-1"><a href="/modules/${module.moduleId()}" data-module-detail-link="${module.moduleId()}">${module.displayName()}</a></h3><span class="tag is-light">${module.state()}</span>@if(module.loaded())<span class="tag is-light">Loaded</span>@endif</div>
-<p class="is-size-7 has-text-grey">Version ${module.version()}</p>@if(module.loaded() && module.description() != null && !module.description().isBlank() && !module.description().equalsIgnoreCase(module.displayName()))<p>${module.description()}</p>@endif<details class="module-source-details"><summary>Source and permissions</summary><p class="is-size-7 has-text-grey">@if(module.source() != null && !module.source().isBlank())${module.source()} · @endif${module.permissionCount()} ${module.permissionCount() == 1 ? "permission" : "permissions"}</p></details></div>
-@if(module.loaded())<div class="module-meta"><span class="tag is-light">${module.providerCount()} provider(s)</span></div>@endif</article>
-@endfor
-</div>@endif
+  <section class="box module-list">
+<div id="zalava-surface-root" data-zalava-surface-mount="true" data-surface-kind="module-list" data-module-id="" data-in-page="true">
+<p class="zalava-surface-loading" role="status">Loading installed modules…</p>
+</div>
 @if(model.moduleRestartRequired() || !model.restart().phase().equals("IDLE"))
 <div class="module-restart-notice mt-4" data-zalava-restart-status="${model.restart().phase()}" role="status">
 <div class="module-restart-copy">
@@ -212,5 +206,6 @@
         </details>
     </div>
 </main>
+<script type="module" src="/zalava-chat/assets/zalava-chat.js"></script>
 </body>
 </html>

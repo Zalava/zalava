@@ -81,13 +81,16 @@ public final class TrustedSurfaceController {
   @GetMapping("/permissions")
   public A2uiProtocol.SurfaceEnvelope rolePermissions(
       @RequestParam(name = "moduleId", required = false, defaultValue = "") String moduleId,
+      @RequestParam(name = "subject", required = false, defaultValue = "member") String subject,
       Authentication authentication) {
     Actor actor = actors.actor(authentication);
     AccountRole role = actors.role(authentication);
     try {
-      return managementSurfaceService.loadRolePermissions(actor, role, moduleId);
+      return managementSurfaceService.loadRolePermissions(actor, role, moduleId, subject);
     } catch (ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException forbidden) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, forbidden.getMessage());
+    } catch (ModuleConfigurationSurfaceService.ModuleNotFoundException missing) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, missing.getMessage());
     }
   }
 
@@ -151,16 +154,24 @@ public final class TrustedSurfaceController {
       ModuleConfigurationSurfaceService.ActionOutcome outcome =
           switch (actionType) {
             case SAVE_MODULE_CONFIGURATION -> configSurfaceService.submit(actor, role, submission);
+            case DISCARD_MODULE_CONFIGURATION ->
+                configSurfaceService.discardCandidate(actor, role, submission);
             case MODULE_LIFECYCLE ->
                 managementSurfaceService.submitLifecycle(actor, role, submission);
+            case SAVE_PERMISSIONS ->
+                managementSurfaceService.submitPermissions(actor, role, submission);
             case UPDATE_TOOL_ACCESS ->
                 managementSurfaceService.submitToolAccess(actor, role, submission);
+            case UPDATE_TOOL_CONFIRMATION ->
+                managementSurfaceService.submitToolConfirmation(actor, role, submission);
             case UPDATE_PAGE_ACCESS ->
                 managementSurfaceService.submitPageAccess(actor, role, submission);
             case UPDATE_ACCOUNT_STATUS ->
                 progressiveSurfaceService.submitAccountStatus(actor, role, submission);
             case UPDATE_ACCOUNT_ROLE ->
                 progressiveSurfaceService.submitAccountRole(actor, role, submission);
+            case RESET_ACCOUNT_PASSWORD ->
+                progressiveSurfaceService.submitAccountPasswordReset(actor, role, submission);
             case MODULE_DECLARATIVE_ACTION ->
                 moduleDeclarativeSurfaceService.submitAction(actor, role, submission);
           };
