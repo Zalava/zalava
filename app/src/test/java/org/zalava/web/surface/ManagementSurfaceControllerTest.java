@@ -694,6 +694,40 @@ class ManagementSurfaceControllerTest {
         .andExpect(status().isBadRequest());
   }
 
+  @Test
+  void rejectsMalformedPermissionBatchesAndMissingPages() throws Exception {
+    String login = "batch-errors-" + UUID.randomUUID();
+    var admin = accounts.create(login, "TempPass-123", AccountRole.ADMIN);
+    accounts.changePassword(admin.id(), "TempPass-123", "AdminPass123!");
+    var edits =
+        List.of(
+            new ModuleConfigurationSurfaceService.PermissionEdit(
+                "invalid", FIXTURE_MODULE_ID, FIXTURE_PROVIDER_ID, "read_fixture", "DENY", "ALLOW"),
+            new ModuleConfigurationSurfaceService.PermissionEdit(
+                "update_tool_access", FIXTURE_MODULE_ID, "", "read_fixture", "DENY", "ALLOW"),
+            new ModuleConfigurationSurfaceService.PermissionEdit(
+                "update_page_access", FIXTURE_MODULE_ID, "", "missing", "DENY", "ALLOW"),
+            new ModuleConfigurationSurfaceService.PermissionEdit(
+                "update_tool_access", "", FIXTURE_PROVIDER_ID, "read_fixture", "DENY", "ALLOW"));
+    for (var edit : edits) {
+      var body =
+          mvc.perform(get("/api/surfaces/permissions").with(user(login).roles("ADMIN")))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      var envelope = JSON.readTree(body);
+      mvc.perform(
+              permissionBatch(
+                  login,
+                  envelope.path("surfaceId").asText(),
+                  permissionComponent(envelope),
+                  "member",
+                  List.of(edit)))
+          .andExpect(status().isBadRequest());
+    }
+  }
+
   private static JsonNode permissionComponent(JsonNode envelope) {
     return envelope.path("messages").get(1).path("updateComponents").path("components").get(0);
   }
