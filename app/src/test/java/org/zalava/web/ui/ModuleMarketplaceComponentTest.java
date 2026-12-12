@@ -176,8 +176,12 @@ class ModuleMarketplaceComponentTest {
     refreshCatalog();
     requestInstallation(MODULE_ID, "1.1.0");
     assertThat(modulesHtml())
-        .contains("data-enabled-module=\"zalava-module-tika\"")
-        .contains("Installed · not loaded");
+        .contains("data-zalava-surface-mount=\"true\"", "data-surface-kind=\"module-list\"");
+    assertThat(moduleListSurfaceJson())
+        .contains(
+            "\"moduleId\":\"zalava-module-tika\"",
+            "\"runtimeState\":\"INSTALLED_NOT_LOADED\"",
+            "\"installed\":true");
     assertThat(historyHtml()).contains("SUCCEEDED", "sha256:", "Requested", "datetime=");
   }
 
@@ -213,15 +217,22 @@ class ModuleMarketplaceComponentTest {
     mockMvc
         .perform(post("/modules/installation-requests/" + requestId + "/allow"))
         .andExpect(status().is3xxRedirection());
-    assertThat(modulesHtml()).contains("data-enabled-module=\"zalava-module-tika\"");
+    assertThat(moduleListSurfaceJson()).contains("\"moduleId\":\"zalava-module-tika\"");
 
     mockMvc
         .perform(post("/modules/" + MODULE_ID + "/disable"))
         .andExpect(status().is3xxRedirection());
 
-    String afterDisable = modulesHtml();
-    assertThat(afterDisable).doesNotContain("data-enabled-module=\"zalava-module-tika\"");
-    assertThat(afterDisable).contains("No modules are installed or loaded.");
+    assertThat(moduleListSurfaceJson()).doesNotContain("\"moduleId\":\"zalava-module-tika\"");
+  }
+
+  private String moduleListSurfaceJson() throws Exception {
+    return mockMvc
+        .perform(get("/api/surfaces/modules"))
+        .andExpect(status().isOk())
+        .andReturn()
+        .getResponse()
+        .getContentAsString();
   }
 
   @Test

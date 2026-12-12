@@ -90,7 +90,7 @@ class BrowserA2uiPrototypeAcceptanceTest {
 
       // 1. Invalid integer input produces accessible field error
       card.getByLabel("Service endpoint").fill("https://fixture.local");
-      card.getByLabel("Retry limit").fill("invalid-int");
+      card.getByLabel("Retry limit").fill("9223372036854775808");
       card.getByLabel("API token reference").fill("fixture-secret-key");
       card.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save configuration"))
           .click();

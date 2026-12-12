@@ -181,6 +181,7 @@ class BrowserVoiceAcceptanceTest {
 
       // 2. Mute toggle state & keyboard focus
       mute.focus();
+      PlaywrightAssertions.assertThat(mute).isFocused();
       page.keyboard().press("Enter");
       PlaywrightAssertions.assertThat(mute).hasAttribute("aria-pressed", "true");
       PlaywrightAssertions.assertThat(page.locator(".answer-speak-toggle").last()).isDisabled();

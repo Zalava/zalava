@@ -33,6 +33,7 @@ import org.zalava.api.ZalavaModule;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.modules.catalog.FileSystemModuleConfigurationStore;
+import org.zalava.modules.catalog.ModuleConfigurationSnapshot;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -329,6 +330,67 @@ class TrustedSurfaceControllerTest {
                 .or(() -> configurationStore.candidateSecrets(FIXTURE_MODULE_ID).resolve("tok-ref"))
                 .map(String::new))
         .contains("never-echo-secret-999");
+
+    // 10b. Staged candidate exposes candidatePresent + discardActionToken; discarding clears
+    // candidate
+    configurationStore.saveCandidate(
+        new ModuleConfigurationSnapshot(
+            FIXTURE_MODULE_ID,
+            "1.0.0",
+            "schema-hash",
+            Map.of("endpoint", "https://staged.test", "retryLimit", 2, "apiTokenRef", "tok-ref"),
+            Map.of("apiTokenRef", "tok-ref")),
+        Map.of("tok-ref", "never-echo-secret-999"));
+    assertThat(configurationStore.candidate(FIXTURE_MODULE_ID)).isPresent();
+    String reloadWithCandidate =
+        mvc.perform(
+                get("/api/surfaces/modules/" + FIXTURE_MODULE_ID + "/configuration")
+                    .with(user(adminLogin).roles("ADMIN")))
+            .andExpect(status().isOk())
+            .andExpect(
+                jsonPath("$.messages[1].updateComponents.components[0].candidatePresent")
+                    .value(true))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    JsonNode candidateRoot = JSON.readTree(reloadWithCandidate);
+    String discardToken =
+        candidateRoot
+            .path("messages")
+            .get(1)
+            .path("updateComponents")
+            .path("components")
+            .get(0)
+            .path("discardActionToken")
+            .asString();
+    assertThat(discardToken).isNotBlank();
+
+    mvc.perform(
+            post("/api/surfaces/actions")
+                .with(user(adminLogin).roles("ADMIN"))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    JSON.writeValueAsString(
+                        Map.of(
+                            "surfaceId",
+                            candidateRoot.path("surfaceId").asString(),
+                            "moduleId",
+                            FIXTURE_MODULE_ID,
+                            "actionId",
+                            "discard_module_configuration",
+                            "actionToken",
+                            discardToken,
+                            "values",
+                            Map.of(),
+                            "replacementSecrets",
+                            Map.of()))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("SAVED"))
+        .andExpect(
+            jsonPath("$.surface.messages[1].updateComponents.components[0].candidatePresent")
+                .value(false));
+    assertThat(configurationStore.candidate(FIXTURE_MODULE_ID)).isEmpty();
 
     // 11. Role revocation: demoting secondAdmin to MEMBER revokes access
     String secondLoad =

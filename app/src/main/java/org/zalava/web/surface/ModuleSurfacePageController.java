@@ -76,21 +76,24 @@ public final class ModuleSurfacePageController {
   @GetMapping("/zalava/accounts/permissions/surface")
   public String rolePermissionsSurface(
       @RequestParam(name = "moduleId", required = false, defaultValue = "") String moduleId,
+      @RequestParam(name = "subject", required = false, defaultValue = "member") String subject,
       Authentication authentication,
       Model model) {
     Actor actor = actors.actor(authentication);
     AccountRole role = actors.role(authentication);
     try {
-      managementSurfaceService.loadRolePermissions(actor, role, moduleId);
+      managementSurfaceService.loadRolePermissions(actor, role, moduleId, subject);
     } catch (ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException forbidden) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, forbidden.getMessage());
+    } catch (ModuleConfigurationSurfaceService.ModuleNotFoundException missing) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, missing.getMessage());
     }
     model.addAttribute("pageTitle", "Permissions — Zalava");
     model.addAttribute("activePage", "settings");
     model.addAttribute("surfaceKind", A2uiProtocol.SurfaceKind.ROLE_PERMISSIONS.wireValue());
     model.addAttribute("moduleId", moduleId);
     model.addAttribute("fallbackUrl", A2uiProtocol.SurfaceKind.ROLE_PERMISSIONS.fallbackPath());
-    model.addAttribute("fallbackLabel", "Open classic permissions page");
+    model.addAttribute("fallbackLabel", "Open permissions page");
     return "ui/surface-host";
   }
 

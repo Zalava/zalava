@@ -163,6 +163,7 @@ class BrowserModuleManagementAcceptanceTest {
             new Page.AddStyleTagOptions()
                 .setContent(
                     "*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }"));
+        page.locator("[data-trusted-surface][data-surface-kind='module-list']").waitFor();
         Path baseline =
             Path.of("build/browser-acceptance/module-catalog/search-form-" + width + ".png");
         Files.createDirectories(baseline.getParent());
@@ -171,7 +172,7 @@ class BrowserModuleManagementAcceptanceTest {
                 .screenshot(new Locator.ScreenshotOptions().setPath(baseline));
         var expected =
             Map.of(
-                390, "283877ba3ca11d5b0d32b6aedb9b7827a205fac71057c0409b5dd5059bfeb86b",
+                390, "8cb61abcb5929a618043c36d8b4315c7f338d6277c15b3d23a672b5f56501497",
                 768, "7973ca19281eeae791a49340f304845246df783f57fbf4b534e10f2cfd779e4c",
                 1440, "dfdc8781cd8f88387ca9d7866155e79d31924aecf1147aaea34632876bdee235");
         if (System.getenv("ZALAVA_CI_PLAYWRIGHT_VERSION") != null) {
@@ -300,7 +301,8 @@ class BrowserModuleManagementAcceptanceTest {
           .isTrue();
       page.keyboard().press("Enter");
       assertThat(installed.locator("details").getAttribute("open")).isNotNull();
-      assertThat(installed.locator("details p").innerText()).isEqualTo("1 permission");
+      assertThat(installed.locator("details p").allInnerTexts())
+          .containsExactly("local-upload", "1 permission");
       for (int width : new int[] {390, 768, 1440}) {
         page.setViewportSize(width, 900);
         page.waitForFunction(
@@ -308,7 +310,7 @@ class BrowserModuleManagementAcceptanceTest {
         assertThat(
                 (Boolean)
                     installed
-                        .locator("details p")
+                        .locator("details")
                         .evaluate(
                             "element => element.scrollWidth <= element.clientWidth && element.getBoundingClientRect().right <= innerWidth"))
             .isTrue();

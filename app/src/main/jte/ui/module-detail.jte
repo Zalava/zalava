@@ -20,7 +20,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
  <title>${model.displayName()} · Zalava Modules</title>
-    <link rel="stylesheet" href="/css/vendor/bulma-1.0.4.min.css">
+    <link rel="stylesheet" href="/zalava-chat/assets/zalava-chat.css">
+<link rel="stylesheet" href="/css/vendor/bulma-1.0.4.min.css">
     @template.ui.themeBoot()<link rel="stylesheet" href="/zalava-tokens.css">
 <link rel="stylesheet" href="/zalava-ui.css">
 <script src="/zalava-ui.js" defer></script>
@@ -100,58 +101,13 @@
             @endif
                 </div>
             </div>
-        @if(!model.configurationFields().isEmpty())
+        @if(model.loaded() && !model.configurationFields().isEmpty())
             @if("SETUP_REQUIRED".equals(model.lifecycleState()))
                 <p class="notification is-warning" role="status">${model.configurationIssue().isBlank() ? "Review the settings required by this module version." : model.configurationIssue()} Save the configuration before starting the module.</p>
             @endif
-            <form method="post" action="/modules/${model.moduleId()}/configuration" class="module-config-form mt-4" id="configuration">
-                <input type="hidden" name="${csrf.getParameterName()}" value="${csrf.getToken()}">
-                @for(var section : ModuleConfigurationForm.sections(model.configurationFields()))
-                    <fieldset class="mb-5">
-                        <legend class="title is-6">${section.title() != null ? section.title() : "Other settings"}</legend>
-                        @if(section.description() != null)<p class="help mb-3">${section.description()}</p>@endif
-                @for(var field : section.fields())
-                    <div class="field">
-                        <label class="label" for="${field.name()}">${field.label()} <span class="field-requirement">${field.required() ? "(required)" : "(optional)"}</span></label>
-                        @if(field.description() != null)
-                            <p class="help mb-2" id="help-${field.name()}">${field.description()}</p>
-                        @endif
-                        <div class="control">
-                            @if(field.type().equals("json"))
-                                <textarea id="${field.name()}" aria-invalid="${configurationFieldErrors.containsKey(field.name()) ? "true" : null}" aria-describedby="${(field.description() != null ? "help-" + field.name() + " " : "") + (configurationFieldErrors.containsKey(field.name()) ? "error-" + field.name() : "")}" class="textarea is-family-monospace" name="${field.name()}" rows="5" required="${field.required()}">${configurationValues.getOrDefault(field.name(), field.value())}</textarea>
-                            @else
-                                @if(field.type().equals("boolean"))
-                                    <label class="checkbox"><input id="${field.name()}" aria-invalid="${configurationFieldErrors.containsKey(field.name()) ? "true" : null}" aria-describedby="${(field.description() != null ? "help-" + field.name() + " " : "") + (configurationFieldErrors.containsKey(field.name()) ? "error-" + field.name() : "")}" name="${field.name()}" type="checkbox" value="true" checked="${configurationValues.getOrDefault(field.name(), field.value()).equals("true")}"> Enabled</label>
-                                @else
-                                    <input id="${field.name()}" aria-invalid="${configurationFieldErrors.containsKey(field.name()) ? "true" : null}" aria-describedby="${(field.description() != null ? "help-" + field.name() + " " : "") + (field.type().equals("string") && !field.examples().isEmpty() ? "examples-help-" + field.name() + " " : "") + (configurationFieldErrors.containsKey(field.name()) ? "error-" + field.name() : "")}" class="input" name="${field.name()}" type="${field.type().equals("number") || field.type().equals("integer") ? "number" : "text"}" value="${configurationValues.getOrDefault(field.name(), field.value())}" required="${field.required()}" list="${field.type().equals("string") && !field.examples().isEmpty() ? "examples-" + field.name() : null}">
-                                    @if(field.type().equals("string") && !field.examples().isEmpty())
-                                        <datalist id="examples-${field.name()}">
-                                            @for(var example : field.examples())<option value="${example}"></option>@endfor
-                                        </datalist>
-                                        <p class="help" id="examples-help-${field.name()}">Example: @for(var example : field.examples())<span class="is-family-monospace">${example}</span> @if(field.exampleObservations().containsKey(example))<span>— ${field.exampleObservations().get(example)}</span>@else <span>— Not checked.</span>@endif @endfor</p>
-                                    @endif
-                                @endif
-                            @endif
-                        </div>
-                        @if(configurationFieldErrors.containsKey(field.name()))<p class="field-error" id="error-${field.name()}">${configurationFieldErrors.get(field.name())}</p>@endif
-                        @if(field.secretReference())
-                            <div class="control mt-2">
-                                <label class="label is-size-7" for="${field.replacementSecretName()}">Replace stored secret <span class="field-requirement">(optional)</span></label>
-                                <input id="${field.replacementSecretName()}" class="input" name="${field.replacementSecretName()}" type="password" autocomplete="new-password" data-secret-replacement="${field.path()}">
-                                <p class="help">Leave blank to keep stored value. Zalava never renders it.</p>
-                            </div>
-                        @endif
-                    </div>
-                @endfor
-                    </fieldset>
-                @endfor
-                <div class="field is-grouped mt-5">
-                    <div class="control"><button class="button is-primary" type="submit">Save configuration</button></div>
-                    @if(model.candidatePresent())
-                        <div class="control"><button class="button is-light" type="submit" formaction="/modules/${model.moduleId()}/configuration/cancel">Discard pending changes</button></div>
-                    @endif
-                </div>
-            </form>
+            <div id="configuration" class="mt-4" data-zalava-surface-mount="true" data-surface-kind="module-configuration" data-module-id="${model.moduleId()}" data-in-page="true">
+                <p class="zalava-surface-loading" role="status">Loading configuration…</p>
+            </div>
         @else
             @if(model.loaded())
                 <p class="has-text-grey mt-4">No configuration is required.</p>
@@ -335,5 +291,6 @@
         </section>
     </div>
 </main>
+<script type="module" src="/zalava-chat/assets/zalava-chat.js"></script>
 </body>
 </html>

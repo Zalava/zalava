@@ -31,10 +31,14 @@ function A2uiModuleConfigFormAdapter({ props }) {
       surfaceId={props.surfaceId}
       actionId={props.actionId}
       actionToken={props.actionToken}
+      candidatePresent={Boolean(props.candidatePresent)}
+      discardActionId={props.discardActionId}
+      discardActionToken={props.discardActionToken}
       statusMessage={actions?.submitError ? "" : actions?.statusMessage || props.statusMessage || ""}
       fallbackUrl={props.fallbackUrl}
       fields={props.fields}
       embedded={Boolean(actions?.embedded)}
+      inPage={Boolean(actions?.inPage)}
       submitting={Boolean(actions?.submitting)}
       refreshing={Boolean(actions?.refreshing)}
       resetVersion={actions?.resetVersion ?? 0}
@@ -58,6 +62,7 @@ function A2uiModuleListAdapter({ props }) {
       fallbackUrl={props.fallbackUrl}
       modules={props.modules}
       embedded={Boolean(actions?.embedded)}
+      inPage={Boolean(actions?.inPage)}
       submitting={Boolean(actions?.submitting)}
       refreshing={Boolean(actions?.refreshing)}
       submitError={actions?.submitError || ""}
@@ -73,8 +78,18 @@ function A2uiRolePermissionAdapter({ props }) {
     <RolePermissionSurface
       surfaceId={props.surfaceId}
       moduleFilter={props.moduleFilter}
+      subject={props.subject}
+      personSelected={props.personSelected}
+      memberSubject={props.memberSubject}
+      accountEnabled={props.accountEnabled}
+      people={props.people}
       toolActionId={props.toolActionId}
       toolActionToken={props.toolActionToken}
+      confirmationActionId={props.confirmationActionId}
+      confirmationActionToken={props.confirmationActionToken}
+      batchActionId={props.batchActionId}
+      batchActionToken={props.batchActionToken}
+      resetVersion={actions?.resetVersion ?? 0}
       pageActionId={props.pageActionId}
       pageActionToken={props.pageActionToken}
       statusMessage={actions?.submitError ? "" : actions?.statusMessage || props.statusMessage || ""}
@@ -82,11 +97,13 @@ function A2uiRolePermissionAdapter({ props }) {
       tools={props.tools}
       pages={props.pages}
       embedded={Boolean(actions?.embedded)}
+      inPage={Boolean(actions?.inPage)}
       submitting={Boolean(actions?.submitting)}
       refreshing={Boolean(actions?.refreshing)}
       submitError={actions?.submitError || ""}
       onSubmit={actions?.onSubmit}
       onRefresh={actions?.onRefresh}
+      onSelectSubject={actions?.onSelectSubject}
     />
   );
 }
@@ -100,12 +117,16 @@ function A2uiAccountsAdapter({ props }) {
       statusActionToken={props.statusActionToken}
       roleActionId={props.roleActionId}
       roleActionToken={props.roleActionToken}
+      passwordActionId={props.passwordActionId}
+      passwordActionToken={props.passwordActionToken}
       statusMessage={actions?.submitError ? "" : actions?.statusMessage || props.statusMessage || ""}
       fallbackUrl={props.fallbackUrl}
       accounts={props.accounts}
       embedded={Boolean(actions?.embedded)}
+      inPage={Boolean(actions?.inPage)}
       submitting={Boolean(actions?.submitting)}
       refreshing={Boolean(actions?.refreshing)}
+      resetVersion={actions?.resetVersion ?? 0}
       submitError={actions?.submitError || ""}
       onSubmit={actions?.onSubmit}
       onRefresh={actions?.onRefresh}
@@ -193,12 +214,14 @@ function csrfToken() {
   return raw ? decodeURIComponent(raw) : "";
 }
 
-function surfaceEndpoint(kind, moduleId) {
+function surfaceEndpoint(kind, moduleId, subject = "") {
   if (kind === "module-list") return "/api/surfaces/modules";
   if (kind === "role-permissions") {
-    return moduleId
-      ? `/api/surfaces/permissions?moduleId=${encodeURIComponent(moduleId)}`
-      : "/api/surfaces/permissions";
+    const params = new URLSearchParams();
+    if (moduleId) params.set("moduleId", moduleId);
+    if (subject) params.set("subject", subject);
+    const query = params.toString();
+    return query ? `/api/surfaces/permissions?${query}` : "/api/surfaces/permissions";
   }
   if (kind === "accounts") return "/api/surfaces/accounts";
   if (kind === "jobs-overview") return "/api/surfaces/jobs";
@@ -216,7 +239,14 @@ function surfaceEndpoint(kind, moduleId) {
  * Fetches deterministic server-authored A2UI messages, renders through @a2ui/react A2uiSurface,
  * and submits actions directly over CSRF-protected HTTP with zero LLM invocation.
  */
-export function ZalavaA2uiSurface({ kind = "module-configuration", moduleId = "", embedded = false }) {
+export function ZalavaA2uiSurface({
+  kind = "module-configuration",
+  moduleId = "",
+  embedded = false,
+  inPage = false,
+  initialSubject = "",
+}) {
+  const [subject, setSubject] = useState(initialSubject || "");
   const [surface, setSurface] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -225,6 +255,11 @@ export function ZalavaA2uiSurface({ kind = "module-configuration", moduleId = ""
   const [statusMessage, setStatusMessage] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
   const [resetVersion, setResetVersion] = useState(0);
+  const refreshModulePage = inPage && kind === "module-configuration";
+
+  useEffect(() => {
+    setSubject(initialSubject || "");
+  }, [initialSubject]);
 
   const loadSurface = useCallback(async () => {
     setLoading(true);
@@ -233,7 +268,7 @@ export function ZalavaA2uiSurface({ kind = "module-configuration", moduleId = ""
     setStatusMessage("");
     setFieldErrors({});
     try {
-      const response = await fetch(surfaceEndpoint(kind, moduleId), {
+      const response = await fetch(surfaceEndpoint(kind, moduleId, subject), {
         headers: { Accept: "application/json" },
       });
       if (!response.ok) {
@@ -248,6 +283,11 @@ export function ZalavaA2uiSurface({ kind = "module-configuration", moduleId = ""
       const envelope = await response.json();
       const model = buildZalavaSurfaceModel(envelope.messages, ZALAVA_IMPLEMENTATIONS);
       setSurface(model);
+      if (refreshModulePage && window.history.state?.moduleConfigurationStatus) {
+        const { moduleConfigurationStatus, ...historyState } = window.history.state;
+        window.history.replaceState(historyState, "");
+        setStatusMessage(moduleConfigurationStatus);
+      }
       setResetVersion((v) => v + 1);
     } catch (error) {
       const message = error.message || "Management surface could not be loaded.";
@@ -262,11 +302,24 @@ export function ZalavaA2uiSurface({ kind = "module-configuration", moduleId = ""
     } finally {
       setLoading(false);
     }
-  }, [kind, moduleId]);
+  }, [kind, moduleId, subject, refreshModulePage]);
 
   useEffect(() => {
     loadSurface();
   }, [loadSurface]);
+
+  const handleSelectSubject = useCallback(
+    (nextSubject) => {
+      const normalized = nextSubject || "member";
+      setSubject(normalized);
+      if (inPage && typeof window !== "undefined" && window.location.pathname.endsWith("/permissions")) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("subject", normalized);
+        window.history.replaceState(null, "", url.toString());
+      }
+    },
+    [inPage],
+  );
 
   const handleSubmit = useCallback(async (submission) => {
     setSubmitting(true);
@@ -294,18 +347,27 @@ export function ZalavaA2uiSurface({ kind = "module-configuration", moduleId = ""
         setSubmitError(body.message || body.error || "Action could not be completed.");
         return;
       }
-      setStatusMessage(body.message || "Saved.");
+      const message = body.message || "Saved.";
+      if (refreshModulePage) {
+        const url = new URL(window.location.href);
+        url.hash = "configuration";
+        window.history.replaceState({ ...window.history.state, moduleConfigurationStatus: message }, "", url);
+        window.location.reload();
+        return;
+      }
+      setStatusMessage(message);
       setResetVersion((v) => v + 1);
     } catch (error) {
       setSubmitError(error.message || "Action could not be completed.");
     } finally {
       setSubmitting(false);
     }
-  }, []);
+  }, [refreshModulePage]);
 
   const actionValue = useMemo(
     () => ({
       embedded,
+      inPage,
       submitting,
       refreshing: loading && Boolean(surface),
       resetVersion,
@@ -314,8 +376,22 @@ export function ZalavaA2uiSurface({ kind = "module-configuration", moduleId = ""
       fieldErrors,
       onSubmit: handleSubmit,
       onRefresh: loadSurface,
+      onSelectSubject: handleSelectSubject,
     }),
-    [embedded, submitting, loading, surface, resetVersion, submitError, statusMessage, fieldErrors, handleSubmit, loadSurface],
+    [
+      embedded,
+      inPage,
+      submitting,
+      loading,
+      surface,
+      resetVersion,
+      submitError,
+      statusMessage,
+      fieldErrors,
+      handleSubmit,
+      loadSurface,
+      handleSelectSubject,
+    ],
   );
 
   return (

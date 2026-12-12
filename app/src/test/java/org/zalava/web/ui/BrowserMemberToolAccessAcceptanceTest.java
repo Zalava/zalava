@@ -69,20 +69,23 @@ class BrowserMemberToolAccessAcceptanceTest {
       page.locator("[data-account-id='" + member.id() + "']")
           .getByRole(AriaRole.LINK, new Locator.GetByRoleOptions().setName("Manage permissions"))
           .click();
-      assertThat(page.locator("[data-permission-tool='member-clock:current_time']"))
-          .containsText("Not allowed");
-      page.navigate(base() + "/zalava/accounts/" + member.id() + "/tools");
-      var row = page.locator("[data-tool-access='member-clock:current_time']");
-      assertThat(row).containsText("Not allowed");
-      row.locator("select[name=decision]").selectOption("ALLOW");
-      row.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save override"))
+      var permission = page.locator("[data-permission-tool='member-clock:current_time']");
+      assertThat(permission).containsText("Not allowed");
+      var access = permission.getByLabel("Tool access for current_time");
+      access.selectOption("ALLOW");
+      assertThat(page.getByText("1 unsaved change")).isVisible();
+      assertThatThrownBy(() -> invoke(member)).hasMessageContaining("denied");
+      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save permissions"))
           .click();
-      assertThat(page.getByRole(AriaRole.STATUS)).containsText("Tool access granted");
-      assertThat(row).containsText("Allowed");
+      assertThat(page.getByText("Permissions saved.")).isVisible();
+      assertThat(access).hasValue("ALLOW");
       assertThat(invoke(member).status())
           .isEqualTo(ProviderToolOperations.ToolInvocationStatus.EXECUTED);
       assertThatThrownBy(() -> invoke(other)).hasMessageContaining("denied");
       page.reload();
+      assertThat(access).hasValue("ALLOW");
+      page.navigate(base() + "/zalava/accounts/" + member.id() + "/tools");
+      var row = page.locator("[data-tool-access='member-clock:current_time']");
       assertThat(row).containsText("Allowed");
       Files.createDirectories(Path.of("build/browser-acceptance/module-access"));
       for (int width : new int[] {1440, 768, 390}) {

@@ -78,18 +78,30 @@ class BrowserModuleLifecycleAcceptanceTest {
           .doesNotContain("Open module", "lifecycle-fixture");
       assertThat(page.locator("[data-module=lifecycle-fixture] p").allInnerTexts())
           .doesNotContain("Lifecycle fixture");
-      for (int width : new int[] {390, 768, 1440}) {
-        page.setViewportSize(width, 900);
-        page.waitForFunction(
-            "() => innerWidth>1024 || (()=>{const menu=document.querySelector('#zalava-product-navigation');return !menu || (getComputedStyle(menu).visibility==='hidden' && menu.getBoundingClientRect().right<=1);})()");
-        Path screenshot = Path.of("build/browser-acceptance/installed-module-" + width + ".png");
-        try {
-          Files.createDirectories(screenshot.getParent());
-        } catch (IOException exception) {
-          throw new IllegalStateException(exception);
+      for (String theme : new String[] {"light", "dark"}) {
+        page.locator("html").evaluate("(root, theme) => root.dataset.theme = theme", theme);
+        for (int width : new int[] {390, 768, 1440}) {
+          page.setViewportSize(width, width == 390 ? 844 : width == 768 ? 1024 : 900);
+          page.waitForFunction(
+              "() => innerWidth>1024 || (()=>{const menu=document.querySelector('#zalava-product-navigation');return !menu || (getComputedStyle(menu).visibility==='hidden' && menu.getBoundingClientRect().right<=1);})()");
+          Path screenshot =
+              Path.of(
+                  "build/browser-acceptance/a2ui-cutover/installed-module-"
+                      + theme
+                      + "-"
+                      + width
+                      + ".png");
+          try {
+            Files.createDirectories(screenshot.getParent());
+          } catch (IOException exception) {
+            throw new IllegalStateException(exception);
+          }
+          page.waitForFunction(
+              "() => document.getAnimations().every(animation => animation.playState !== 'running')");
+          page.screenshot(new Page.ScreenshotOptions().setPath(screenshot).setFullPage(true));
         }
-        page.screenshot(new Page.ScreenshotOptions().setPath(screenshot).setFullPage(true));
       }
+      page.locator("html").evaluate("root => root.dataset.theme = 'light'");
       moduleLink.focus();
       page.keyboard().press("Enter");
       assertThat(page.locator("[data-runtime-state]").getAttribute("data-runtime-state"))
@@ -110,8 +122,7 @@ class BrowserModuleLifecycleAcceptanceTest {
       page.locator("input[name='configuration.fixture.endpoint']").fill("ready");
       page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save configuration"))
           .click();
-      page.getByText("Configuration applied. Start the module when ready.").waitFor();
-      page.navigate(baseUrl() + "/modules/lifecycle-fixture");
+      page.getByText("Configuration saved and applied. Start the module when ready.").waitFor();
       page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Start module")).click();
       assertThat(page.locator("[data-runtime-state]").getAttribute("data-runtime-state"))
           .isEqualTo("RUNNING");

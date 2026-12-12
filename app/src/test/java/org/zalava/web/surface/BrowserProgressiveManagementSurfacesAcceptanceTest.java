@@ -76,7 +76,7 @@ class BrowserProgressiveManagementSurfacesAcceptanceTest {
       Locator memberRow = accountsCard.locator("[data-account-row='" + targetLogin + "']");
       PlaywrightAssertions.assertThat(memberRow).containsText("MEMBER");
       memberRow
-          .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Promote"))
+          .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Make administrator"))
           .click();
       PlaywrightAssertions.assertThat(memberRow).containsText("ADMIN");
 

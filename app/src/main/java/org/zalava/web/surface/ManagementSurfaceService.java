@@ -1,22 +1,31 @@
 package org.zalava.web.surface;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.zalava.api.ZalavaModule;
+import org.zalava.capabilities.operation.application.port.in.ChatToolConfirmation;
 import org.zalava.capabilities.operation.application.port.in.MemberToolAccess;
+import org.zalava.identity.accounts.application.UnifiedPermissions;
+import org.zalava.identity.accounts.application.UnifiedPermissions.AppAccessChange;
+import org.zalava.identity.accounts.application.UnifiedPermissions.ConfirmationChange;
+import org.zalava.identity.accounts.application.UnifiedPermissions.ToolAccessChange;
+import org.zalava.identity.accounts.domain.AccessDecision;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
 import org.zalava.modules.catalog.FileSystemModuleConfigurationStore;
 import org.zalava.modules.catalog.install.application.port.in.EnabledModuleManagement;
+import org.zalava.modules.catalog.install.application.port.in.ModuleQueries;
 import org.zalava.modules.runtime.ManagedZalavaRuntime;
 import org.zalava.modules.runtime.ZalavaRuntime;
-import org.zalava.modules.web.application.RegisteredWebPage;
-import org.zalava.modules.web.application.port.in.ModulePageAccess;
 
 /**
  * Actor-filtered discovery and deterministic A2UI 1.0 builders/handlers for Zalava's trusted
@@ -28,11 +37,13 @@ public final class ManagementSurfaceService {
   private static final String RESOURCE_MODULES = "modules";
   private static final String RESOURCE_PERMISSIONS = "permissions";
 
+  private static final String DEFAULT_PERMISSION_SUBJECT = "member";
+
   private final ZalavaRuntime runtime;
   private final FileSystemModuleConfigurationStore configurationStore;
   private final EnabledModuleManagement enabledModules;
-  private final MemberToolAccess memberToolAccess;
-  private final ModulePageAccess modulePageAccess;
+  private final ModuleQueries moduleQueries;
+  private final UnifiedPermissions unifiedPermissions;
   private final TrustedSurfaceRegistry registry;
   private final ProgressiveManagementSurfaceService progressiveSurfaces;
   private final ModuleDeclarativeSurfaceService moduleDeclarativeSurfaces;
@@ -41,16 +52,16 @@ public final class ManagementSurfaceService {
       ZalavaRuntime runtime,
       FileSystemModuleConfigurationStore configurationStore,
       EnabledModuleManagement enabledModules,
-      MemberToolAccess memberToolAccess,
-      ModulePageAccess modulePageAccess,
+      ModuleQueries moduleQueries,
+      UnifiedPermissions unifiedPermissions,
       TrustedSurfaceRegistry registry,
       ProgressiveManagementSurfaceService progressiveSurfaces,
       ModuleDeclarativeSurfaceService moduleDeclarativeSurfaces) {
     this.runtime = runtime;
     this.configurationStore = configurationStore;
     this.enabledModules = enabledModules;
-    this.memberToolAccess = memberToolAccess;
-    this.modulePageAccess = modulePageAccess;
+    this.moduleQueries = moduleQueries;
+    this.unifiedPermissions = unifiedPermissions;
     this.registry = registry;
     this.progressiveSurfaces = progressiveSurfaces;
     this.moduleDeclarativeSurfaces = moduleDeclarativeSurfaces;
@@ -162,9 +173,101 @@ public final class ManagementSurfaceService {
 
   public A2uiProtocol.SurfaceEnvelope loadRolePermissions(
       Actor actor, AccountRole role, String moduleFilter) {
+    return loadRolePermissions(actor, role, moduleFilter, DEFAULT_PERMISSION_SUBJECT);
+  }
+
+  public A2uiProtocol.SurfaceEnvelope loadRolePermissions(
+      Actor actor, AccountRole role, String moduleFilter, String subject) {
     requireAdministrator(role);
     String surfaceId = "role-permissions-" + UUID.randomUUID().toString().substring(0, 8);
-    return buildPermissionsEnvelope(actor, surfaceId, normalizeFilter(moduleFilter), "");
+    return buildPermissionsEnvelope(
+        actor, surfaceId, normalizeFilter(moduleFilter), normalizeSubject(subject), "");
+  }
+
+  public ModuleConfigurationSurfaceService.ActionOutcome submitPermissions(
+      Actor actor,
+      AccountRole role,
+      ModuleConfigurationSurfaceService.ActionSubmission submission) {
+    requireAdministrator(role);
+    TrustedSurfaceRegistry.ValidationOutcome tokenOutcome =
+        registry.consume(
+            actor,
+            submission.actionToken(),
+            submission.surfaceId(),
+            RESOURCE_PERMISSIONS,
+            A2uiProtocol.ActionType.SAVE_PERMISSIONS);
+    if (!tokenOutcome.accepted()) {
+      throw new ModuleConfigurationSurfaceService.RejectedTokenException(tokenOutcome.reason());
+    }
+    Map<String, String> values = submission.values() == null ? Map.of() : submission.values();
+    String subject = normalizeSubject(values.get("subject"));
+    String filter = normalizeFilter(values.get("moduleFilter"));
+    String message;
+    ModuleConfigurationSurfaceService.SubmissionStatus status;
+    try {
+      if (submission.permissionEdits() == null || submission.permissionEdits().isEmpty()) {
+        throw new IllegalArgumentException("Select at least one permission change.");
+      }
+      var changes =
+          submission.permissionEdits().stream()
+              .map(ManagementSurfaceService::permissionChange)
+              .toList();
+      unifiedPermissions.saveBatch(actor.accountId().toString(), subject, changes);
+      message = "Permissions saved.";
+      status = ModuleConfigurationSurfaceService.SubmissionStatus.SAVED;
+    } catch (NoSuchElementException missing) {
+      throw new ModuleConfigurationSurfaceService.ModuleNotFoundException(
+          "Unknown permissions subject: " + subject);
+    } catch (IllegalArgumentException invalid) {
+      message = invalid.getMessage();
+      status = ModuleConfigurationSurfaceService.SubmissionStatus.VALIDATION_FAILED;
+    }
+    return new ModuleConfigurationSurfaceService.ActionOutcome(
+        status,
+        message,
+        Map.of(),
+        buildPermissionsEnvelope(actor, submission.surfaceId(), filter, subject, ""));
+  }
+
+  private static UnifiedPermissions.Change permissionChange(
+      ModuleConfigurationSurfaceService.PermissionEdit edit) {
+    if (edit == null
+        || edit.actionId() == null
+        || edit.moduleId() == null
+        || edit.moduleId().isBlank()
+        || edit.target() == null
+        || edit.target().isBlank()) {
+      throw new IllegalArgumentException("Invalid permission change.");
+    }
+    String before = Objects.toString(edit.before(), "");
+    String after = Objects.toString(edit.after(), "");
+    return switch (A2uiProtocol.ActionType.fromWireValue(edit.actionId())) {
+      case UPDATE_TOOL_ACCESS ->
+          new ToolAccessChange(
+              permissionToolKey(edit),
+              AccessDecision.valueOf(before),
+              AccessDecision.valueOf(after));
+      case UPDATE_TOOL_CONFIRMATION ->
+          new ConfirmationChange(
+              permissionToolKey(edit),
+              ChatToolConfirmation.Choice.valueOf(before),
+              ChatToolConfirmation.Choice.valueOf(after));
+      case UPDATE_PAGE_ACCESS ->
+          new AppAccessChange(
+              edit.moduleId(),
+              edit.target(),
+              AccessDecision.valueOf(before),
+              AccessDecision.valueOf(after));
+      case null, default -> throw new IllegalArgumentException("Invalid permission change.");
+    };
+  }
+
+  private static MemberToolAccess.ToolKey permissionToolKey(
+      ModuleConfigurationSurfaceService.PermissionEdit edit) {
+    if (edit.providerId() == null || edit.providerId().isBlank()) {
+      throw new IllegalArgumentException("A provider is required for tool permissions.");
+    }
+    return new MemberToolAccess.ToolKey(edit.moduleId(), edit.providerId(), edit.target());
   }
 
   public ModuleConfigurationSurfaceService.ActionOutcome submitToolAccess(
@@ -186,29 +289,91 @@ public final class ManagementSurfaceService {
     String moduleId = values.getOrDefault("moduleId", "");
     String providerId = values.getOrDefault("providerId", "");
     String toolName = values.getOrDefault("toolName", "");
-    String allowedRaw = values.getOrDefault("allowed", "");
     String filter = normalizeFilter(values.getOrDefault("moduleFilter", ""));
+    String subject = normalizeSubject(values.getOrDefault("subject", DEFAULT_PERMISSION_SUBJECT));
     if (moduleId.isBlank() || providerId.isBlank() || toolName.isBlank()) {
       throw new ModuleConfigurationSurfaceService.InvalidSubmissionException(
           "Tool moduleId, providerId, and toolName are required.", Map.of());
     }
-    boolean allowed = Boolean.parseBoolean(allowedRaw);
-    memberToolAccess.defaultAccess(
-        actor.accountId().toString(),
-        new MemberToolAccess.ToolKey(moduleId, providerId, toolName),
-        allowed);
-    String message =
-        "Updated member default for "
-            + providerId
-            + "/"
-            + toolName
-            + " to "
-            + (allowed ? "Allow" : "Deny")
-            + ".";
-    A2uiProtocol.SurfaceEnvelope refreshed =
-        buildPermissionsEnvelope(actor, submission.surfaceId(), filter, message);
-    return new ModuleConfigurationSurfaceService.ActionOutcome(
-        ModuleConfigurationSurfaceService.SubmissionStatus.SAVED, message, Map.of(), refreshed);
+    try {
+      AccessDecision decision =
+          parseAccessDecision(values.get("decision"), values.getOrDefault("allowed", "false"));
+      unifiedPermissions.setToolAccess(
+          actor.accountId().toString(),
+          subject,
+          new MemberToolAccess.ToolKey(moduleId, providerId, toolName),
+          decision);
+      String message =
+          "Updated tool access for "
+              + providerId
+              + "/"
+              + toolName
+              + " to "
+              + decisionLabel(decision)
+              + ".";
+      A2uiProtocol.SurfaceEnvelope refreshed =
+          buildPermissionsEnvelope(actor, submission.surfaceId(), filter, subject, message);
+      return new ModuleConfigurationSurfaceService.ActionOutcome(
+          ModuleConfigurationSurfaceService.SubmissionStatus.SAVED, message, Map.of(), refreshed);
+    } catch (IllegalArgumentException invalid) {
+      A2uiProtocol.SurfaceEnvelope refreshed =
+          buildPermissionsEnvelope(actor, submission.surfaceId(), filter, subject, "");
+      return new ModuleConfigurationSurfaceService.ActionOutcome(
+          ModuleConfigurationSurfaceService.SubmissionStatus.VALIDATION_FAILED,
+          invalid.getMessage(),
+          Map.of(),
+          refreshed);
+    }
+  }
+
+  public ModuleConfigurationSurfaceService.ActionOutcome submitToolConfirmation(
+      Actor actor,
+      AccountRole role,
+      ModuleConfigurationSurfaceService.ActionSubmission submission) {
+    requireAdministrator(role);
+    TrustedSurfaceRegistry.ValidationOutcome tokenOutcome =
+        registry.consume(
+            actor,
+            submission.actionToken(),
+            submission.surfaceId(),
+            RESOURCE_PERMISSIONS,
+            A2uiProtocol.ActionType.UPDATE_TOOL_CONFIRMATION);
+    if (!tokenOutcome.accepted()) {
+      throw new ModuleConfigurationSurfaceService.RejectedTokenException(tokenOutcome.reason());
+    }
+    Map<String, String> values = submission.values() == null ? Map.of() : submission.values();
+    String moduleId = values.getOrDefault("moduleId", "");
+    String providerId = values.getOrDefault("providerId", "");
+    String toolName = values.getOrDefault("toolName", "");
+    String filter = normalizeFilter(values.getOrDefault("moduleFilter", ""));
+    String subject = normalizeSubject(values.getOrDefault("subject", DEFAULT_PERMISSION_SUBJECT));
+    if (moduleId.isBlank() || providerId.isBlank() || toolName.isBlank()) {
+      throw new ModuleConfigurationSurfaceService.InvalidSubmissionException(
+          "Tool moduleId, providerId, and toolName are required.", Map.of());
+    }
+    try {
+      ChatToolConfirmation.Choice choice =
+          ChatToolConfirmation.Choice.valueOf(
+              values.getOrDefault("choice", "INHERIT").trim().toUpperCase(Locale.ROOT));
+      unifiedPermissions.setConfirmation(
+          actor.accountId().toString(),
+          subject,
+          new MemberToolAccess.ToolKey(moduleId, providerId, toolName),
+          choice);
+      String message = "Updated Chat confirmation for " + providerId + "/" + toolName + ".";
+      A2uiProtocol.SurfaceEnvelope refreshed =
+          buildPermissionsEnvelope(actor, submission.surfaceId(), filter, subject, message);
+      return new ModuleConfigurationSurfaceService.ActionOutcome(
+          ModuleConfigurationSurfaceService.SubmissionStatus.SAVED, message, Map.of(), refreshed);
+    } catch (IllegalArgumentException invalid) {
+      A2uiProtocol.SurfaceEnvelope refreshed =
+          buildPermissionsEnvelope(actor, submission.surfaceId(), filter, subject, "");
+      return new ModuleConfigurationSurfaceService.ActionOutcome(
+          ModuleConfigurationSurfaceService.SubmissionStatus.VALIDATION_FAILED,
+          invalid.getMessage(),
+          Map.of(),
+          refreshed);
+    }
   }
 
   public ModuleConfigurationSurfaceService.ActionOutcome submitPageAccess(
@@ -229,26 +394,38 @@ public final class ManagementSurfaceService {
     Map<String, String> values = submission.values() == null ? Map.of() : submission.values();
     String moduleId = values.getOrDefault("moduleId", "");
     String pageId = values.getOrDefault("pageId", "");
-    String allowedRaw = values.getOrDefault("allowed", "");
     String filter = normalizeFilter(values.getOrDefault("moduleFilter", ""));
+    String subject = normalizeSubject(values.getOrDefault("subject", DEFAULT_PERMISSION_SUBJECT));
     if (moduleId.isBlank() || pageId.isBlank()) {
       throw new ModuleConfigurationSurfaceService.InvalidSubmissionException(
           "Page moduleId and pageId are required.", Map.of());
     }
-    boolean allowed = Boolean.parseBoolean(allowedRaw);
-    modulePageAccess.setDefault(actor.accountId().toString(), moduleId, pageId, allowed);
-    String message =
-        "Updated member default for page "
-            + moduleId
-            + "/"
-            + pageId
-            + " to "
-            + (allowed ? "Allow" : "Deny")
-            + ".";
-    A2uiProtocol.SurfaceEnvelope refreshed =
-        buildPermissionsEnvelope(actor, submission.surfaceId(), filter, message);
-    return new ModuleConfigurationSurfaceService.ActionOutcome(
-        ModuleConfigurationSurfaceService.SubmissionStatus.SAVED, message, Map.of(), refreshed);
+    try {
+      AccessDecision decision =
+          parseAccessDecision(values.get("decision"), values.getOrDefault("allowed", "false"));
+      unifiedPermissions.setAppAccess(
+          actor.accountId().toString(), subject, moduleId, pageId, decision);
+      String message =
+          "Updated app access for "
+              + moduleId
+              + "/"
+              + pageId
+              + " to "
+              + decisionLabel(decision)
+              + ".";
+      A2uiProtocol.SurfaceEnvelope refreshed =
+          buildPermissionsEnvelope(actor, submission.surfaceId(), filter, subject, message);
+      return new ModuleConfigurationSurfaceService.ActionOutcome(
+          ModuleConfigurationSurfaceService.SubmissionStatus.SAVED, message, Map.of(), refreshed);
+    } catch (IllegalArgumentException invalid) {
+      A2uiProtocol.SurfaceEnvelope refreshed =
+          buildPermissionsEnvelope(actor, submission.surfaceId(), filter, subject, "");
+      return new ModuleConfigurationSurfaceService.ActionOutcome(
+          ModuleConfigurationSurfaceService.SubmissionStatus.VALIDATION_FAILED,
+          invalid.getMessage(),
+          Map.of(),
+          refreshed);
+    }
   }
 
   private A2uiProtocol.SurfaceEnvelope buildModuleListEnvelope(
@@ -257,7 +434,12 @@ public final class ManagementSurfaceService {
         registry.issue(
             actor, surfaceId, RESOURCE_MODULES, A2uiProtocol.ActionType.MODULE_LIFECYCLE);
     boolean lifecycleSupported = runtime instanceof ManagedZalavaRuntime;
-    List<Map<String, Object>> items = new ArrayList<>();
+    Map<String, ModuleQueries.EnabledModule> enabledMap = new HashMap<>();
+    for (ModuleQueries.EnabledModule enabled : moduleQueries.enabledModules()) {
+      enabledMap.putIfAbsent(enabled.moduleId(), enabled);
+    }
+
+    Map<String, Map<String, Object>> byModuleId = new LinkedHashMap<>();
     for (ZalavaModule module : runtime.modules()) {
       String moduleId = module.descriptor().moduleId();
       boolean configurable =
@@ -267,6 +449,9 @@ public final class ManagementSurfaceService {
           runtime instanceof ManagedZalavaRuntime managed
               ? managed.state(moduleId).state().name()
               : "LOADED";
+      ModuleQueries.EnabledModule enabled = enabledMap.get(moduleId);
+      boolean installed = enabled != null;
+      boolean external = module.getClass().getClassLoader() != getClass().getClassLoader();
       Map<String, Object> row = new LinkedHashMap<>();
       row.put("moduleId", moduleId);
       row.put("displayName", module.descriptor().displayName());
@@ -279,10 +464,51 @@ public final class ManagementSurfaceService {
           "configurationStatus",
           configurable ? configurationStore.status(moduleId).name() : "NOT_REQUIRED");
       row.put("configurable", configurable);
-      row.put("configureUrl", "/modules/" + moduleId + "/configure-surface");
+      row.put("installed", installed);
+      row.put(
+          "source",
+          installed
+              ? moduleSource(enabled)
+              : external ? "External module (restart to unload)" : "Bundled with Zalava");
+      row.put("permissionCount", installed ? enabled.declaredPermissions().size() : 0);
+      row.put(
+          "providerCount",
+          runtime.loadedProviders().stream()
+              .filter(provider -> provider.module().moduleId().equals(moduleId))
+              .count());
+      row.put("lifecycleControlsEnabled", lifecycleSupported && installed);
+      row.put(
+          "configureUrl",
+          configurable ? "/modules/" + moduleId + "#configuration" : "/modules/" + moduleId);
       row.put("classicUrl", "/modules/" + moduleId);
-      items.add(Map.copyOf(row));
+      byModuleId.put(moduleId, Map.copyOf(row));
     }
+
+    for (ModuleQueries.EnabledModule enabled : enabledMap.values()) {
+      if (byModuleId.containsKey(enabled.moduleId())) continue;
+      String moduleId = enabled.moduleId();
+      Map<String, Object> row = new LinkedHashMap<>();
+      row.put("moduleId", moduleId);
+      row.put("displayName", moduleId);
+      row.put("version", enabled.version() == null ? "" : enabled.version());
+      row.put("description", "");
+      row.put("runtimeState", "INSTALLED_NOT_LOADED");
+      row.put("configurationStatus", "NOT_REQUIRED");
+      row.put("configurable", false);
+      row.put("installed", true);
+      row.put("source", moduleSource(enabled));
+      row.put("permissionCount", enabled.declaredPermissions().size());
+      row.put("lifecycleControlsEnabled", false);
+      row.put("configureUrl", "/modules/" + moduleId);
+      row.put("classicUrl", "/modules/" + moduleId);
+      byModuleId.put(moduleId, Map.copyOf(row));
+    }
+
+    List<Map<String, Object>> items =
+        byModuleId.entrySet().stream()
+            .sorted(Map.Entry.comparingByKey(Comparator.naturalOrder()))
+            .map(Map.Entry::getValue)
+            .toList();
 
     Map<String, Object> rootComponent = new LinkedHashMap<>();
     rootComponent.put("id", A2uiProtocol.ROOT_COMPONENT_ID);
@@ -310,50 +536,96 @@ public final class ManagementSurfaceService {
   }
 
   private A2uiProtocol.SurfaceEnvelope buildPermissionsEnvelope(
-      Actor actor, String surfaceId, String moduleFilter, String statusMessage) {
+      Actor actor, String surfaceId, String moduleFilter, String subject, String statusMessage) {
     String adminId = actor.accountId().toString();
+    UnifiedPermissions.Snapshot snapshot;
+    try {
+      snapshot = unifiedPermissions.snapshot(adminId, subject);
+    } catch (NoSuchElementException missing) {
+      throw new ModuleConfigurationSurfaceService.ModuleNotFoundException(
+          "Unknown permissions subject: " + subject);
+    }
+
     TrustedSurfaceRegistry.IssuedBinding toolBinding =
         registry.issue(
             actor, surfaceId, RESOURCE_PERMISSIONS, A2uiProtocol.ActionType.UPDATE_TOOL_ACCESS);
+    TrustedSurfaceRegistry.IssuedBinding confirmationBinding =
+        registry.issue(
+            actor,
+            surfaceId,
+            RESOURCE_PERMISSIONS,
+            A2uiProtocol.ActionType.UPDATE_TOOL_CONFIRMATION);
+    TrustedSurfaceRegistry.IssuedBinding batchBinding =
+        registry.issue(
+            actor, surfaceId, RESOURCE_PERMISSIONS, A2uiProtocol.ActionType.SAVE_PERMISSIONS);
     TrustedSurfaceRegistry.IssuedBinding pageBinding =
         registry.issue(
             actor, surfaceId, RESOURCE_PERMISSIONS, A2uiProtocol.ActionType.UPDATE_PAGE_ACCESS);
 
-    Map<MemberToolAccess.ToolKey, Boolean> defaultMap =
-        memberToolAccess.defaults(adminId).stream()
-            .collect(
-                Collectors.toMap(
-                    MemberToolAccess.Decision::key,
-                    MemberToolAccess.Decision::allowed,
-                    (first, second) -> second));
+    List<Map<String, Object>> people =
+        snapshot.people().stream()
+            .map(
+                person -> {
+                  Map<String, Object> item = new LinkedHashMap<>();
+                  item.put("id", person.id());
+                  item.put("name", person.name());
+                  item.put("role", person.role().name());
+                  item.put("enabled", person.enabled());
+                  return Map.copyOf(item);
+                })
+            .toList();
 
     List<Map<String, Object>> toolRows = new ArrayList<>();
-    for (MemberToolAccess.ToolChoice choice : memberToolAccess.availableTools(adminId)) {
-      if (!moduleFilter.isBlank() && !choice.key().moduleId().equals(moduleFilter)) continue;
-      Map<String, Object> row = new LinkedHashMap<>();
-      row.put("moduleId", choice.key().moduleId());
-      row.put("providerId", choice.key().providerId());
-      row.put("toolName", choice.key().toolName());
-      row.put(
-          "providerName",
-          choice.providerName() == null ? choice.key().providerId() : choice.providerName());
-      row.put("description", choice.description() == null ? "" : choice.description());
-      row.put("eligible", choice.eligible());
-      row.put("membersAllowed", defaultMap.getOrDefault(choice.key(), false));
-      toolRows.add(Map.copyOf(row));
+    for (UnifiedPermissions.ToolRow row : snapshot.toolRows()) {
+      if (!moduleFilter.isBlank() && !row.key().moduleId().equals(moduleFilter)) continue;
+      boolean membersAllowed =
+          row.accessChoice() == AccessDecision.ALLOW || "Allowed".equals(row.accessEffective());
+      Map<String, Object> item = new LinkedHashMap<>();
+      item.put("moduleId", row.key().moduleId());
+      item.put("providerId", row.key().providerId());
+      item.put("toolName", row.key().toolName());
+      item.put("displayName", row.name());
+      item.put(
+          "providerName", row.providerName() == null ? row.key().providerId() : row.providerName());
+      item.put("description", row.description() == null ? "" : row.description());
+      item.put("eligible", row.eligible());
+      item.put("available", row.available());
+      item.put("membersAllowed", membersAllowed);
+      item.put(
+          "sideEffecting", row.sideEffecting() == null ? "" : String.valueOf(row.sideEffecting()));
+      item.put("hostAccessNote", row.hostAccessNote() == null ? "" : row.hostAccessNote());
+      item.put("accessChoice", row.accessChoice() == null ? "" : row.accessChoice().name());
+      item.put("accessEffective", row.accessEffective() == null ? "" : row.accessEffective());
+      item.put("accessSource", row.accessSource() == null ? "" : row.accessSource());
+      item.put(
+          "confirmationChoice",
+          row.confirmationChoice() == null
+              ? ChatToolConfirmation.Choice.INHERIT.name()
+              : row.confirmationChoice().name());
+      item.put(
+          "confirmationEffective",
+          row.confirmationEffective() == null
+              ? ChatToolConfirmation.Choice.INHERIT.name()
+              : row.confirmationEffective().name());
+      item.put(
+          "confirmationSource", row.confirmationSource() == null ? "" : row.confirmationSource());
+      toolRows.add(Map.copyOf(item));
     }
 
     List<Map<String, Object>> pageRows = new ArrayList<>();
-    for (RegisteredWebPage page : modulePageAccess.pages(adminId)) {
-      if (!moduleFilter.isBlank() && !page.moduleId().equals(moduleFilter)) continue;
-      Map<String, Object> row = new LinkedHashMap<>();
-      row.put("moduleId", page.moduleId());
-      row.put("pageId", page.pageId());
-      row.put("title", page.title() == null ? page.pageId() : page.title());
-      row.put(
-          "membersAllowed",
-          modulePageAccess.memberDefault(adminId, page.moduleId(), page.pageId()));
-      pageRows.add(Map.copyOf(row));
+    for (UnifiedPermissions.PageRow row : snapshot.appRows()) {
+      if (!moduleFilter.isBlank() && !row.page().moduleId().equals(moduleFilter)) continue;
+      boolean available = !row.page().routes().isEmpty();
+      Map<String, Object> item = new LinkedHashMap<>();
+      item.put("moduleId", row.page().moduleId());
+      item.put("pageId", row.page().pageId());
+      item.put("title", row.page().title() == null ? row.page().pageId() : row.page().title());
+      item.put("description", row.page().description() == null ? "" : row.page().description());
+      item.put("membersAllowed", row.allowed());
+      item.put("available", available);
+      item.put("accessChoice", row.choice() == null ? "" : row.choice().name());
+      item.put("accessSource", row.source() == null ? "" : row.source());
+      pageRows.add(Map.copyOf(item));
     }
 
     Map<String, Object> rootComponent = new LinkedHashMap<>();
@@ -361,8 +633,18 @@ public final class ManagementSurfaceService {
     rootComponent.put("component", A2uiProtocol.COMPONENT_ROLE_PERMISSIONS);
     rootComponent.put("surfaceId", surfaceId);
     rootComponent.put("moduleFilter", moduleFilter);
+    rootComponent.put("subject", subject);
+    rootComponent.put("personSelected", snapshot.personSelected());
+    rootComponent.put("memberSubject", snapshot.memberSubject());
+    rootComponent.put("accountEnabled", snapshot.accountEnabled());
+    rootComponent.put("people", people);
     rootComponent.put("toolActionId", A2uiProtocol.ActionType.UPDATE_TOOL_ACCESS.wireValue());
     rootComponent.put("toolActionToken", toolBinding.actionToken());
+    rootComponent.put(
+        "confirmationActionId", A2uiProtocol.ActionType.UPDATE_TOOL_CONFIRMATION.wireValue());
+    rootComponent.put("confirmationActionToken", confirmationBinding.actionToken());
+    rootComponent.put("batchActionId", A2uiProtocol.ActionType.SAVE_PERMISSIONS.wireValue());
+    rootComponent.put("batchActionToken", batchBinding.actionToken());
     rootComponent.put("pageActionId", A2uiProtocol.ActionType.UPDATE_PAGE_ACCESS.wireValue());
     rootComponent.put("pageActionToken", pageBinding.actionToken());
     rootComponent.put("expiresAt", toolBinding.expiresAt().toString());
@@ -384,6 +666,16 @@ public final class ManagementSurfaceService {
         messages);
   }
 
+  private static String moduleSource(ModuleQueries.EnabledModule module) {
+    if (module.sourceRepository() != null && !module.sourceRepository().isBlank()) {
+      return module.sourceRepository();
+    }
+    if (module.binaryRepositoryId() != null && !module.binaryRepositoryId().isBlank()) {
+      return module.binaryRepositoryId();
+    }
+    return "Local artifact";
+  }
+
   private void requireAdministrator(AccountRole role) {
     if (role != AccountRole.ADMIN) {
       throw new ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException(
@@ -393,5 +685,24 @@ public final class ManagementSurfaceService {
 
   private static String normalizeFilter(String value) {
     return value == null ? "" : value.trim();
+  }
+
+  private static String normalizeSubject(String value) {
+    return value == null || value.isBlank() ? DEFAULT_PERMISSION_SUBJECT : value.trim();
+  }
+
+  private static AccessDecision parseAccessDecision(String decisionRaw, String allowedRaw) {
+    if (decisionRaw != null && !decisionRaw.isBlank()) {
+      return AccessDecision.valueOf(decisionRaw.trim().toUpperCase(Locale.ROOT));
+    }
+    return Boolean.parseBoolean(allowedRaw) ? AccessDecision.ALLOW : AccessDecision.DENY;
+  }
+
+  private static String decisionLabel(AccessDecision decision) {
+    return switch (decision) {
+      case ALLOW -> "Allow";
+      case DENY -> "Deny";
+      case INHERIT -> "Inherit role default";
+    };
   }
 }

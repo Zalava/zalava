@@ -13,17 +13,18 @@ export function SurfaceCard({
   subtitle,
   badge,
   embedded = false,
+  inPage = false,
   expandable = false,
   busy = false,
   children,
 }) {
   const [expanded, setExpanded] = useState(false);
-  const HeadingTag = embedded ? "h2" : "h1";
+  const HeadingTag = embedded || inPage ? "h2" : "h1";
   const badgeText = String(badge ?? "").replaceAll("_", " ").trim();
 
   return (
     <section
-      className={`zalava-surface-card ${expanded ? "zalava-surface-card--expanded" : ""}`}
+      className={`zalava-surface-card${inPage ? " zalava-surface-card--in-page" : ""}${expanded ? " zalava-surface-card--expanded" : ""}`}
       aria-label={ariaLabel}
       aria-busy={busy}
       data-trusted-surface="true"
@@ -33,7 +34,7 @@ export function SurfaceCard({
     >
       <header className="zalava-surface-header">
         <div>
-          <span className="zalava-surface-provenance">Zalava trusted surface · A2UI 1.0</span>
+          {!inPage && <span className="zalava-surface-provenance">Zalava trusted surface · A2UI 1.0</span>}
           <HeadingTag className="zalava-surface-title">{title}</HeadingTag>
           {subtitle && <p className="zalava-surface-subtitle">{subtitle}</p>}
         </div>
@@ -80,11 +81,17 @@ export function SurfaceBanner({ kind = "status", message, onRetry, retryLabel = 
   );
 }
 
-export function SurfaceActionBar({ embedded = false, fallbackUrl, fallbackLabel = "Open classic settings", children }) {
+export function SurfaceActionBar({
+  embedded = false,
+  inPage = false,
+  fallbackUrl,
+  fallbackLabel = "Open management page",
+  children,
+}) {
   return (
     <div className="zalava-surface-actions">
       {children}
-      {embedded && fallbackUrl && (
+      {embedded && !inPage && fallbackUrl && (
         <a className="zalava-surface-fallback" href={fallbackUrl}>
           {fallbackLabel}
         </a>

@@ -528,19 +528,45 @@ class BrowserNavigationAcceptanceTest {
       String card = "[data-account-id='" + managed.id().value() + "']";
       page.locator(card)
           .getByRole(
-              AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Disable").setExact(true))
+              AriaRole.BUTTON,
+              new Locator.GetByRoleOptions().setName("Disable " + login).setExact(true))
           .click();
-      page.getByRole(AriaRole.STATUS)
-          .getByText("Account disabled", new Locator.GetByTextOptions().setExact(false))
-          .waitFor();
+      page.locator(card)
+          .getByRole(
+              AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Confirm disable " + login))
+          .click();
+      page.getByText("Account disabled. Existing sessions no longer have access.").waitFor();
       assertThat(accounts.findById(managed.id()).orElseThrow().enabled()).isFalse();
       page.locator(card)
           .getByRole(
-              AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Enable").setExact(true))
+              AriaRole.BUTTON,
+              new Locator.GetByRoleOptions().setName("Enable " + login).setExact(true))
           .click();
-      page.getByRole(AriaRole.STATUS)
-          .getByText("Account enabled.", new Locator.GetByTextOptions().setExact(true))
+      page.getByText("Account enabled.", new Page.GetByTextOptions().setExact(true)).waitFor();
+      page.locator(card)
+          .getByRole(
+              AriaRole.BUTTON,
+              new Locator.GetByRoleOptions().setName("Reset password for " + login))
+          .click();
+      var reset = page.locator(card).locator("form");
+      reset
+          .getByLabel("Temporary password", new Locator.GetByLabelOptions().setExact(true))
+          .fill("NewTemporaryPassword-123");
+      reset.getByLabel("Confirm temporary password").fill("DifferentPassword-123");
+      reset
+          .getByRole(
+              AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save temporary password"))
+          .click();
+      page.getByText("Passwords do not match.").waitFor();
+      reset.getByLabel("Confirm temporary password").fill("NewTemporaryPassword-123");
+      reset
+          .getByRole(
+              AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save temporary password"))
+          .click();
+      page.getByText(
+              "Password reset. The account must change its temporary password at the next sign-in.")
           .waitFor();
+      assertThat(accounts.findById(managed.id()).orElseThrow().passwordChangeRequired()).isTrue();
       assertThat(accounts.findById(managed.id()).orElseThrow().enabled()).isTrue();
       page.locator("#create-login").fill(login);
       page.locator("#create-password").fill("ManagedBrowserPassword-123");

@@ -618,6 +618,8 @@ class BrowserUiStandardsAcceptanceTest {
 
   @Test
   void highTrafficScreensUseCompactWarmCalmLayoutsWithoutOverflow() throws Exception {
+    var member =
+        accounts.create("cutover-member-" + UUID.randomUUID(), PASSWORD, AccountRole.MEMBER);
     Path captureDir = Files.createDirectories(Path.of("build/browser-acceptance/ui-refresh-03"));
     // Desktop (1440x900) Light
     page.setViewportSize(1440, 900);
@@ -685,12 +687,7 @@ class BrowserUiStandardsAcceptanceTest {
     page.navigate(base() + "/zalava/accounts/permissions");
     assertThat(page.locator("main").boundingBox().x)
         .isGreaterThanOrEqualTo(page.locator(".zalava-navbar").boundingBox().width);
-    assertThat(
-            ((Number)
-                    page.locator(".permission-save")
-                        .evaluate("el => parseInt(getComputedStyle(el).zIndex, 10)"))
-                .intValue())
-        .isGreaterThanOrEqualTo(15);
+    page.locator("#permission-subject").waitFor();
     assertThat(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
         .isEqualTo(true);
     assertThat(new AxeBuilder(page).analyze().getViolations()).isEmpty();
@@ -736,10 +733,20 @@ class BrowserUiStandardsAcceptanceTest {
             .setFullPage(true));
 
     page.navigate(base() + "/zalava/accounts");
-    page.locator(".account-password-reset summary").first().click();
-    var firstAccountCard = page.locator(".account-card").first().boundingBox();
-    var resetInput =
-        page.locator(".account-password-reset input[type=password]").first().boundingBox();
+    var accountRow =
+        page.locator("[data-account-id]")
+            .filter(
+                new Locator.FilterOptions()
+                    .setHas(
+                        page.getByRole(
+                            AriaRole.BUTTON,
+                            new Page.GetByRoleOptions().setName("Reset password for"))))
+            .first();
+    accountRow
+        .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Reset password for"))
+        .click();
+    var firstAccountCard = accountRow.boundingBox();
+    var resetInput = accountRow.locator("form input[type=password]").first().boundingBox();
     assertThat(resetInput.x + resetInput.width)
         .isLessThanOrEqualTo(firstAccountCard.x + firstAccountCard.width);
     assertThat(new AxeBuilder(page).analyze().getViolations()).isEmpty();
@@ -799,6 +806,52 @@ class BrowserUiStandardsAcceptanceTest {
         new Page.ScreenshotOptions()
             .setPath(captureDir.resolve("permissions-dark-390.png"))
             .setFullPage(true));
+
+    Path cutoverCaptures =
+        Files.createDirectories(Path.of("build/browser-acceptance/a2ui-cutover"));
+    for (String theme : List.of("light", "dark")) {
+      for (int[] viewport : new int[][] {{1440, 900}, {768, 1024}, {390, 844}}) {
+        page.setViewportSize(viewport[0], viewport[1]);
+        for (String kind : List.of("module-list", "accounts", "role-permissions")) {
+          String route =
+              switch (kind) {
+                case "module-list" -> "/modules";
+                case "accounts" -> "/zalava/accounts";
+                default -> "/zalava/accounts/permissions?subject=" + member.id();
+              };
+          page.navigate(base() + route);
+          page.locator("html").evaluate("(root, theme) => root.dataset.theme = theme", theme);
+          var surface = page.locator("[data-trusted-surface][data-surface-kind='" + kind + "']");
+          surface.waitFor();
+          page.waitForFunction(
+              "() => innerWidth > 1024 || (() => { const menu = document.querySelector('#zalava-product-navigation'); return !menu || (getComputedStyle(menu).visibility === 'hidden' && menu.getBoundingClientRect().right <= 1); })()");
+          assertThat(
+                  (Boolean)
+                      surface.evaluate(
+                          """
+              element => [element, ...element.querySelectorAll('select, input, button, a')].every(control => {
+                const bounds = control.getBoundingClientRect();
+                return bounds.left >= -1 && bounds.right <= innerWidth + 1;
+              }) && document.documentElement.scrollWidth <= innerWidth
+              """))
+              .as("%s remains contained at %spx in %s mode", route, viewport[0], theme)
+              .isTrue();
+          if (kind.equals("accounts")) {
+            page.locator("[data-account-id='" + member.id() + "']")
+                .getByRole(
+                    AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Reset password for"))
+                .click();
+          }
+          page.waitForFunction(
+              "() => document.getAnimations().every(animation => animation.playState !== 'running')");
+          page.screenshot(
+              new Page.ScreenshotOptions()
+                  .setFullPage(true)
+                  .setPath(
+                      cutoverCaptures.resolve(kind + "-" + theme + "-" + viewport[0] + ".png")));
+        }
+      }
+    }
 
     // Login screen in Dark and Light (1440 and 390)
     page.navigate(base() + "/login");

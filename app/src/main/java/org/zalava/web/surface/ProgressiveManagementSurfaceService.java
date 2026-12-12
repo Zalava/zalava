@@ -121,11 +121,63 @@ public final class ProgressiveManagementSurfaceService {
       throw new ModuleConfigurationSurfaceService.InvalidSubmissionException(
           ex.getMessage(), Map.of());
     }
-    String message = enabled ? "Enabled account." : "Disabled account.";
+    String message =
+        enabled ? "Account enabled." : "Account disabled. Existing sessions no longer have access.";
     A2uiProtocol.SurfaceEnvelope refreshed =
         buildAccountsEnvelope(actor, submission.surfaceId(), message);
     return new ModuleConfigurationSurfaceService.ActionOutcome(
         ModuleConfigurationSurfaceService.SubmissionStatus.SAVED, message, Map.of(), refreshed);
+  }
+
+  public ModuleConfigurationSurfaceService.ActionOutcome submitAccountPasswordReset(
+      Actor actor,
+      AccountRole role,
+      ModuleConfigurationSurfaceService.ActionSubmission submission) {
+    requireAdministrator(role);
+    TrustedSurfaceRegistry.ValidationOutcome tokenOutcome =
+        registry.consume(
+            actor,
+            submission.actionToken(),
+            submission.surfaceId(),
+            RESOURCE_ACCOUNTS,
+            A2uiProtocol.ActionType.RESET_ACCOUNT_PASSWORD);
+    if (!tokenOutcome.accepted()) {
+      throw new ModuleConfigurationSurfaceService.RejectedTokenException(tokenOutcome.reason());
+    }
+    Map<String, String> values = submission.values() == null ? Map.of() : submission.values();
+    Map<String, String> secrets =
+        submission.replacementSecrets() == null ? Map.of() : submission.replacementSecrets();
+    AccountId targetId = parseAccountId(values.getOrDefault("accountId", ""));
+    String temporaryPassword = secrets.getOrDefault("temporaryPassword", "");
+    String passwordConfirmation = secrets.getOrDefault("passwordConfirmation", "");
+    if (!temporaryPassword.equals(passwordConfirmation)) {
+      return invalidAccountOutcome(actor, submission.surfaceId(), "Passwords do not match");
+    }
+    if (temporaryPassword.length() < 12 || temporaryPassword.length() > 256) {
+      return invalidAccountOutcome(
+          actor, submission.surfaceId(), "Password must contain between 12 and 256 characters");
+    }
+    try {
+      accounts.resetPassword(targetId, temporaryPassword);
+    } catch (IllegalArgumentException | IllegalStateException ex) {
+      return invalidAccountOutcome(actor, submission.surfaceId(), ex.getMessage());
+    }
+    String message =
+        "Password reset. The account must change its temporary password at the next sign-in.";
+    A2uiProtocol.SurfaceEnvelope refreshed =
+        buildAccountsEnvelope(actor, submission.surfaceId(), message);
+    return new ModuleConfigurationSurfaceService.ActionOutcome(
+        ModuleConfigurationSurfaceService.SubmissionStatus.SAVED, message, Map.of(), refreshed);
+  }
+
+  private ModuleConfigurationSurfaceService.ActionOutcome invalidAccountOutcome(
+      Actor actor, String surfaceId, String errorMessage) {
+    A2uiProtocol.SurfaceEnvelope refreshed = buildAccountsEnvelope(actor, surfaceId, "");
+    return new ModuleConfigurationSurfaceService.ActionOutcome(
+        ModuleConfigurationSurfaceService.SubmissionStatus.VALIDATION_FAILED,
+        errorMessage,
+        Map.of(),
+        refreshed);
   }
 
   public ModuleConfigurationSurfaceService.ActionOutcome submitAccountRole(
@@ -270,6 +322,9 @@ public final class ProgressiveManagementSurfaceService {
     TrustedSurfaceRegistry.IssuedBinding roleBinding =
         registry.issue(
             actor, surfaceId, RESOURCE_ACCOUNTS, A2uiProtocol.ActionType.UPDATE_ACCOUNT_ROLE);
+    TrustedSurfaceRegistry.IssuedBinding passwordBinding =
+        registry.issue(
+            actor, surfaceId, RESOURCE_ACCOUNTS, A2uiProtocol.ActionType.RESET_ACCOUNT_PASSWORD);
 
     List<Map<String, Object>> accountItems =
         accounts.list().stream()
@@ -285,6 +340,8 @@ public final class ProgressiveManagementSurfaceService {
     root.put("statusActionToken", statusBinding.actionToken());
     root.put("roleActionId", A2uiProtocol.ActionType.UPDATE_ACCOUNT_ROLE.wireValue());
     root.put("roleActionToken", roleBinding.actionToken());
+    root.put("passwordActionId", A2uiProtocol.ActionType.RESET_ACCOUNT_PASSWORD.wireValue());
+    root.put("passwordActionToken", passwordBinding.actionToken());
     root.put("statusMessage", statusMessage);
     root.put("fallbackUrl", A2uiProtocol.SurfaceKind.ACCOUNTS.fallbackPath());
     root.put("accounts", accountItems);
@@ -308,6 +365,13 @@ public final class ProgressiveManagementSurfaceService {
     item.put("enabled", account.enabled());
     item.put("passwordChangeRequired", account.passwordChangeRequired());
     item.put("self", actor.accountId().equals(account.id()));
+    boolean isMember = account.role() == AccountRole.MEMBER;
+    String idText = account.id().toString();
+    item.put(
+        "viewPermissionsUrl",
+        isMember ? "/zalava/accounts/permissions/view?subject=" + idText : "");
+    item.put(
+        "managePermissionsUrl", isMember ? "/zalava/accounts/permissions?subject=" + idText : "");
     return Map.copyOf(item);
   }
 

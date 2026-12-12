@@ -250,9 +250,12 @@ class BrowserChatAcceptanceTest {
         page.locator("#message").fill("Line one\nLine two\nLine three\nLine four\nLine five");
         assertThat(page.locator("#message").boundingBox().height).isGreaterThan(70);
         page.locator("#message").focus();
+        PlaywrightAssertions.assertThat(page.locator("#message")).isFocused();
         page.keyboard().press("Tab");
-        assertThat(page.evaluate("document.activeElement.getAttribute('aria-label')"))
-            .isEqualTo("File options");
+        PlaywrightAssertions.assertThat(
+                page.getByRole(
+                    AriaRole.BUTTON, new Page.GetByRoleOptions().setName("File options")))
+            .isFocused();
         page.keyboard().press("Enter");
         var menu = page.locator(".composer-options-menu");
         var bounds = menu.boundingBox();

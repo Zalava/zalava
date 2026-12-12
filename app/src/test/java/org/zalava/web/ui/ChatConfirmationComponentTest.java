@@ -94,7 +94,7 @@ class ChatConfirmationComponentTest {
             .findFirst()
             .orElseThrow();
     try {
-      mvc.perform(get("/zalava/accounts/permissions").with(user(admin.loginName()).roles("ADMIN")))
+      mvc.perform(get("/api/surfaces/permissions").with(user(admin.loginName()).roles("ADMIN")))
           .andExpect(status().isOk())
           .andExpect(content().string(containsString("knowledge.search")))
           .andExpect(content().string(containsString("Governed by document permissions")));
@@ -623,9 +623,11 @@ class ChatConfirmationComponentTest {
         .andExpect(status().isForbidden());
     mvc.perform(get("/zalava/accounts/permissions").with(adminUser))
         .andExpect(status().isOk())
+        .andExpect(content().string(containsString("data-surface-kind=\"role-permissions\"")));
+    mvc.perform(get("/api/surfaces/permissions").with(adminUser).param("moduleId", read.moduleId()))
+        .andExpect(status().isOk())
         .andExpect(content().string(containsString("Read time")))
-        .andExpect(content().string(containsString("Current time")))
-        .andExpect(content().string(containsString("Default: no confirmation")));
+        .andExpect(content().string(containsString("Current time")));
     mvc.perform(
             post("/zalava/accounts/permissions/confirmation")
                 .with(adminUser)
@@ -669,9 +671,9 @@ class ChatConfirmationComponentTest {
                 .param("toolName", read.toolName())
                 .param("decision", "AUTO"))
         .andExpect(status().is3xxRedirection());
-    mvc.perform(get("/zalava/accounts/permissions").with(adminUser).param("subject", id(first)))
+    mvc.perform(get("/api/surfaces/permissions").with(adminUser).param("subject", id(first)))
         .andExpect(status().isOk())
-        .andExpect(content().string(containsString("Run without confirmation")))
+        .andExpect(content().string(containsString("\"confirmationEffective\":\"AUTO\"")))
         .andExpect(content().string(containsString("User override")));
     assertThat(confirmation.effective(id(admin), id(first), read).effective())
         .isEqualTo(Choice.AUTO);
