@@ -25,6 +25,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -698,6 +700,174 @@ class ReleasedModuleDistributableAcceptanceTest {
 
   private record JobEvidenceFixture(String report, String future, Instant due, String output) {}
 
+  @Test
+  @Timeout(value = 5, unit = TimeUnit.MINUTES)
+  void roomUsesReleasedSpeechAndListAfterRestartWithoutAnAccountSession() throws Exception {
+    Files.createDirectories(diagnostics);
+    Path workspace = Files.createDirectories(diagnostics.resolve("workspace"));
+    Files.writeString(workspace.resolve("AGENT.md"), "Disposable voice test");
+    // Only this loopback fixture simulates a TLS terminating reverse proxy.
+    Files.writeString(
+        workspace.resolve("application.properties"),
+        """
+        server.forward-headers-strategy=framework
+        agent.voice.room-commands.list.kind=SHARED_LIST_ADD
+        agent.voice.room-commands.list.phrase=anota en la lista
+        agent.voice.room-commands.list.provider=shopping-list-household
+        agent.voice.room-commands.list.operation=add_item
+        agent.voice.room-commands.list.item-field=name
+        """);
+    var releases =
+        downloadReleases(Set.of("shopping-list", "speech-asr-openai", "speech-tts-openai"));
+    assertThat(releases).hasSize(3);
+    var speech = new WireMockServer(0);
+    speech.start();
+    try (PostgreSQLContainer postgres =
+            PostgreSqlTestDatabase.newContainer()
+                .withDatabaseName("voice_acceptance")
+                .withUsername("voice_acceptance")
+                .withPassword(UUID.randomUUID().toString());
+        Playwright playwright = Playwright.create();
+        Browser browser =
+            playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true));
+        BrowserContext admin = browser.newContext()) {
+      postgres.start();
+      Page page = admin.newPage();
+      start(postgres, workspace, "dev");
+      signIn(page, LOGIN, INITIAL_PASSWORD, true);
+      for (var release : releases) {
+        page.navigate(baseUrl + "/modules");
+        if (page.locator("[data-module-developer-options]").getAttribute("open") == null)
+          page.locator("[data-module-developer-options] summary").click();
+        page.locator("input[name=moduleJar]").setInputFiles(release.path());
+        page.locator("[data-action=upload-module]").click();
+        page.getByText("Uploaded " + release.moduleId() + " " + release.version() + " installed")
+            .waitFor();
+      }
+      stop();
+      start(postgres, workspace, "dev");
+      admin.clearCookies();
+      signIn(page, LOGIN, PASSWORD, false);
+      for (String id :
+          List.of("zalava-module-speech-asr-openai", "zalava-module-speech-tts-openai")) {
+        page.navigate(baseUrl + "/modules/" + id);
+        page.locator("input[name='configuration.services.baseUrl']").fill(speech.baseUrl() + "/v1");
+        if (id.contains("-asr-")) {
+          page.locator("input[name='configuration.services.language']").fill("es");
+          for (int width : List.of(1440, 768, 390)) {
+            page.setViewportSize(width, 900);
+            if (width <= 1024) {
+              page.waitForFunction(
+                  "getComputedStyle(document.querySelector('.zalava-navbar .navbar-menu')).visibility==='hidden' && document.querySelector('.zalava-navbar .navbar-menu').getBoundingClientRect().right<=0");
+            }
+            var language = page.locator("input[name='configuration.services.language']");
+            language.scrollIntoViewIfNeeded();
+            language.focus();
+            assertThat(language.inputValue()).isEqualTo("es");
+            page.screenshot(
+                new Page.ScreenshotOptions()
+                    .setPath(diagnostics.resolve("recognition-" + width + ".png")));
+          }
+          page.setViewportSize(1440, 900);
+        }
+        page.locator("#configuration button[type=submit]").first().click();
+        page.getByText("Configuration saved and applied. Start the module when ready.").waitFor();
+        startModule(page, id);
+      }
+      startModule(page, "zalava-module-shopping-list");
+      var issue =
+          roomAdminPost(
+              admin,
+              page,
+              "issue",
+              Map.of("room", "test-room", "revision", 0, "commands", List.of("list")));
+      assertThat(issue.status()).isEqualTo(200);
+      String token = JSON.readTree(issue.text()).path("token").stringValue();
+      assertThat(token).hasSize(43);
+      stop();
+      start(postgres, workspace, "dev");
+      admin.clearCookies();
+      signIn(page, LOGIN, PASSWORD, false);
+      byte[] silence = new byte[1920];
+      for (int offset = 0; offset < silence.length; offset += 192) {
+        ByteBuffer.wrap(silence).putInt(offset, 0xfff384c4);
+      }
+      speech.stubFor(
+          WireMock.post(urlEqualTo("/v1/audio/transcriptions"))
+              .withRequestBody(containing("name=\"language\"\r\n\r\nes"))
+              .willReturn(okJson("{\"text\":\"Anota en la lista leche de avena.\"}")));
+      speech.stubFor(
+          WireMock.post(urlEqualTo("/v1/audio/speech"))
+              .withRequestBody(containing("La solicitud se ha enviado."))
+              .willReturn(aResponse().withHeader("Content-Type", "audio/mpeg").withBody(silence)));
+      var reply = roomTurn(token);
+      assertThat(reply.statusCode()).isEqualTo(200);
+      assertThat(reply.body()).isEqualTo(silence);
+      page.navigate(baseUrl + "/apps/zalava-module-shopping-list/shopping-list");
+      page.getByText("leche de avena", new Page.GetByTextOptions().setExact(true)).waitFor();
+      assertThat(
+              roomAdminPost(admin, page, "revoke", Map.of("room", "test-room", "revision", 1))
+                  .status())
+          .isEqualTo(204);
+      assertThat(roomTurn(token).statusCode()).isEqualTo(401);
+      speech.verify(1, postRequestedFor(urlEqualTo("/v1/audio/transcriptions")));
+      speech.verify(1, postRequestedFor(urlEqualTo("/v1/audio/speech")));
+    } finally {
+      speech.stop();
+      stop();
+    }
+  }
+
+  private APIResponse roomAdminPost(
+      BrowserContext admin, Page page, String action, Map<String, Object> body) {
+    page.navigate(baseUrl + "/modules");
+    String csrf =
+        admin.cookies(baseUrl).stream()
+            .filter(c -> c.name.equals("XSRF-TOKEN"))
+            .findFirst()
+            .orElseThrow()
+            .value;
+    return admin
+        .request()
+        .post(
+            baseUrl + "/api/voice/rooms/" + action,
+            RequestOptions.create()
+                .setHeader("X-XSRF-TOKEN", csrf)
+                .setHeader("X-Forwarded-Proto", "https")
+                .setMaxRedirects(0)
+                .setData(body));
+  }
+
+  private HttpResponse<byte[]> roomTurn(String token) throws Exception {
+    byte[] wav =
+        ByteBuffer.allocate(5164)
+            .order(ByteOrder.LITTLE_ENDIAN)
+            .put("RIFF".getBytes(StandardCharsets.US_ASCII))
+            .putInt(5156)
+            .put("WAVEfmt ".getBytes(StandardCharsets.US_ASCII))
+            .putInt(16)
+            .putShort((short) 1)
+            .putShort((short) 1)
+            .putInt(16000)
+            .putInt(32000)
+            .putShort((short) 2)
+            .putShort((short) 16)
+            .put("data".getBytes(StandardCharsets.US_ASCII))
+            .putInt(5120)
+            .array();
+    return HttpClient.newHttpClient()
+        .send(
+            HttpRequest.newBuilder(URI.create(baseUrl + "/api/voice/room/turn"))
+                .timeout(Duration.ofSeconds(30))
+                .header("Authorization", "Bearer " + token)
+                .header("X-Zalava-Room", "test-room")
+                .header("X-Forwarded-Proto", "https")
+                .header("Content-Type", "audio/wav")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(wav))
+                .build(),
+            HttpResponse.BodyHandlers.ofByteArray());
+  }
+
   private List<Release> downloadReleases() throws Exception {
     return downloadReleases(Set.of());
   }
@@ -713,7 +883,7 @@ class ReleasedModuleDistributableAcceptanceTest {
       assertThat(input).as("immutable released-module pins").isNotNull();
       pins.load(input);
     }
-    assertThat(pins).hasSize(12);
+    assertThat(pins).hasSize(14);
     List<Release> result = new ArrayList<>();
     for (String name :
         pins.stringPropertyNames().stream()

@@ -3,22 +3,27 @@ package org.zalava.modules.runtime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
 import org.zalava.api.FactorySecretAccess;
 import org.zalava.api.ProviderFactoryContext;
 import org.zalava.api.ZalavaModule;
+import org.zalava.api.ZalavaProvider;
 import org.zalava.api.ZalavaServiceContract;
 import org.zalava.api.ZalavaServiceDescriptor;
 import org.zalava.modules.catalog.ModuleConfigurationSnapshot;
 import org.zalava.modules.catalog.ModuleConfigurationValidator;
 import org.zalava.modules.catalog.application.port.out.ModuleConfigurations;
 import org.zalava.modules.catalog.install.application.port.out.EnabledModuleRegistry;
+import org.zalava.modules.catalog.install.application.port.out.ModuleEnablement.EnabledModule;
 import org.zalava.modules.runtime.application.DefaultRuntimeQueries;
 import org.zalava.modules.runtime.application.port.out.ModuleLifecycleStore;
 import org.zalava.modules.runtime.application.port.out.ModuleLifecycleStore.DesiredState;
@@ -51,8 +56,18 @@ public final class ManagedZalavaRuntime implements ZalavaRuntime {
   private final ScheduledExecutorService retirement =
       Executors.newSingleThreadScheduledExecutor(
           Thread.ofVirtual().name("module-retirement-", 0).factory());
-  private final List<DefaultRuntimeQueries> retired = new ArrayList<>();
-  private volatile DefaultRuntimeQueries current;
+  private final List<Generation> retired = new ArrayList<>();
+  private final Map<ZalavaModule, EnabledModule> installations;
+  private boolean closed;
+
+  private record Generation(DefaultRuntimeQueries queries, Map<String, UUID> bindings)
+      implements AutoCloseable {
+    public void close() {
+      queries.close();
+    }
+  }
+
+  private volatile Generation current;
   private volatile Set<String> activeIds = Set.of();
 
   public ManagedZalavaRuntime(
@@ -62,6 +77,18 @@ public final class ManagedZalavaRuntime implements ZalavaRuntime {
       ModuleLifecycleStore lifecycle,
       ModuleConfigurations configurations,
       ProviderFactoryContext baseContext) {
+    this(registry, builtInModules, enabled, lifecycle, configurations, baseContext, Map.of());
+  }
+
+  public ManagedZalavaRuntime(
+      ZalavaModuleRegistry registry,
+      Set<ZalavaModule> builtInModules,
+      EnabledModuleRegistry enabled,
+      ModuleLifecycleStore lifecycle,
+      ModuleConfigurations configurations,
+      ProviderFactoryContext baseContext,
+      Map<ZalavaModule, EnabledModule> installations) {
+    this.installations = new IdentityHashMap<>(installations);
     this.loaded = List.copyOf(registry.modules());
     this.builtIns =
         builtInModules.stream()
@@ -119,7 +146,7 @@ public final class ManagedZalavaRuntime implements ZalavaRuntime {
     Set<String> next = new HashSet<>(activeIds);
     next.add(moduleId);
     try {
-      DefaultRuntimeQueries candidate = build(next, null, null);
+      Generation candidate = build(next, null, null);
       lifecycle.set(moduleId, DesiredState.RUNNING);
       publish(candidate, next);
       failures.remove(moduleId);
@@ -139,7 +166,7 @@ public final class ManagedZalavaRuntime implements ZalavaRuntime {
     }
     Set<String> next = new HashSet<>(activeIds);
     next.remove(moduleId);
-    DefaultRuntimeQueries candidate = build(next, null, null);
+    Generation candidate = build(next, null, null);
     lifecycle.set(moduleId, DesiredState.STOPPED);
     publish(candidate, next);
     failures.remove(moduleId);
@@ -154,7 +181,7 @@ public final class ManagedZalavaRuntime implements ZalavaRuntime {
             .orElseThrow(
                 () -> new IllegalArgumentException("No candidate configuration for " + moduleId));
     validateConfiguration(requireLoaded(moduleId), candidateConfiguration);
-    DefaultRuntimeQueries candidate = null;
+    Generation candidate = null;
     try {
       if (activeIds.contains(moduleId)) {
         candidate =
@@ -174,7 +201,7 @@ public final class ManagedZalavaRuntime implements ZalavaRuntime {
     }
   }
 
-  private DefaultRuntimeQueries build(
+  private Generation build(
       Set<String> active,
       ModuleConfigurationSnapshot override,
       FactorySecretAccess overrideSecrets) {
@@ -211,14 +238,14 @@ public final class ManagedZalavaRuntime implements ZalavaRuntime {
       original.forEach((key, value) -> modulesConfiguration.put(String.valueOf(key), value));
     }
     Map<String, FactorySecretAccess> secrets = new HashMap<>(baseContext.moduleSecrets());
-    configurations
-        .activeConfigurations()
-        .forEach(
-            (id, snapshot) -> {
-              modulesConfiguration.put(id, Map.of("factories", snapshot.factories()));
-              secrets.put(id, freezeSecrets(snapshot, configurations.secrets(id)));
-            });
+    var snapshots = new HashMap<>(configurations.activeConfigurations());
+    snapshots.forEach(
+        (id, snapshot) -> {
+          modulesConfiguration.put(id, Map.of("factories", snapshot.factories()));
+          secrets.put(id, freezeSecrets(snapshot, configurations.secrets(id)));
+        });
     if (override != null) {
+      snapshots.put(override.moduleId(), override);
       modulesConfiguration.put(override.moduleId(), Map.of("factories", override.factories()));
       secrets.put(override.moduleId(), overrideSecrets);
     }
@@ -228,11 +255,24 @@ public final class ManagedZalavaRuntime implements ZalavaRuntime {
             baseContext.secrets(),
             Map.copyOf(secrets),
             baseContext.moduleServices());
-    return new DefaultRuntimeQueries(new StaticZalavaModuleRegistry(modules), context);
+    var queries = new DefaultRuntimeQueries(new StaticZalavaModuleRegistry(modules), context);
+    Map<String, UUID> bindings = new HashMap<>();
+    for (var module : modules) {
+      var installed = installations.get(module);
+      if (installed == null) continue;
+      String id = installed.moduleId();
+      if (!id.equals(module.descriptor().moduleId())
+          || !installed.version().equals(module.descriptor().version())) continue;
+      if (!snapshots.containsKey(id)
+          && (modulesConfiguration.containsKey(id) || secrets.containsKey(id))) continue;
+      ProviderBinding.compute(installed, snapshots.get(id), secrets.get(id))
+          .ifPresent(pin -> bindings.put(id, pin));
+    }
+    return new Generation(queries, Map.copyOf(bindings));
   }
 
-  private void publish(DefaultRuntimeQueries candidate, Set<String> next) {
-    DefaultRuntimeQueries previous = current;
+  private void publish(Generation candidate, Set<String> next) {
+    Generation previous = current;
     current = candidate;
     activeIds = Set.copyOf(next);
     retired.add(previous);
@@ -302,26 +342,44 @@ public final class ManagedZalavaRuntime implements ZalavaRuntime {
 
   @Override
   public List<LoadedZalavaProvider> loadedProviders() {
-    return current.loadedProviders();
+    return current.queries().loadedProviders();
   }
 
   @Override
   public List<ZalavaServiceDescriptor> loadedServiceDescriptors() {
-    return current.loadedServiceDescriptors();
+    return current.queries().loadedServiceDescriptors();
   }
 
   @Override
   public <T>
       Optional<org.zalava.modules.runtime.application.port.in.RuntimeQueries.LoadedZalavaService<T>>
           findService(ZalavaServiceContract<T> contract) {
-    return current.findService(contract);
+    return current.queries().findService(contract);
+  }
+
+  @Override
+  public synchronized <T> Optional<T> withBoundProvider(
+      String id, BiFunction<UUID, ZalavaProvider, T> operation) {
+    if (closed) return Optional.empty();
+    var matches =
+        current.queries().loadedProviders().stream()
+            .filter(p -> p.provider().descriptor().providerId().equals(id))
+            .toList();
+    if (matches.size() != 1) return Optional.empty();
+    var loadedProvider = matches.getFirst();
+    var provider = loadedProvider.provider();
+    String owner = loadedProvider.module().moduleId();
+    var binding = current.bindings().get(owner);
+    if (binding == null || !owner.equals(provider.descriptor().moduleId())) return Optional.empty();
+    return Optional.of(operation.apply(binding, provider));
   }
 
   @Override
   public synchronized void close() {
+    closed = true;
     retirement.shutdownNow();
     current.close();
-    retired.forEach(DefaultRuntimeQueries::close);
+    retired.forEach(Generation::close);
     retired.clear();
   }
 }

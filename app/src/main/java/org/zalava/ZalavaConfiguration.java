@@ -912,14 +912,16 @@ public class ZalavaConfiguration {
       EnabledModuleRegistry enabledModuleRegistry,
       FileSystemModuleLifecycleStore lifecycle,
       FileSystemModuleConfigurationStore configurations,
-      ProviderFactoryContext zalavaProviderFactoryContext) {
+      ProviderFactoryContext zalavaProviderFactoryContext,
+      ExternalZalavaModuleLoader loader) {
     return new ManagedZalavaRuntime(
         zalavaModuleRegistry,
         zalavaModules,
         enabledModuleRegistry,
         lifecycle,
         configurations,
-        zalavaProviderFactoryContext);
+        zalavaProviderFactoryContext,
+        loader.installations());
   }
 
   @Bean
@@ -1152,7 +1154,9 @@ public class ZalavaConfiguration {
 
   @Bean
   public WorkspaceAgentPrompt agentSystemPrompt(
-      WorkspaceInstructions instructions, @Value("${agent.workspace}") Resource workspace) {
+      WorkspaceInstructions instructions,
+      @Value("${agent.workspace}") Resource workspace,
+      ActorExecutionContext actors) {
     return new WorkspaceAgentPrompt(
         () -> {
           try {
@@ -1160,7 +1164,22 @@ public class ZalavaConfiguration {
                 + System.lineSeparator()
                 + readWorkspaceFile(workspace, "INFO.md", BUILD_TRAINING_ENVIRONMENT_INFO)
                 + System.lineSeparator()
-                + PROVIDER_TOOL_GROUNDING_PROMPT;
+                + PROVIDER_TOOL_GROUNDING_PROMPT
+                + actors
+                    .currentPrincipal()
+                    .filter(principal -> principal.role() == AccountRole.MEMBER)
+                    .map(
+                        principal ->
+                            """
+
+                    This request is from a member. Starting, stopping, installing, removing or
+                    configuring Zalava modules requires an administrator. For those requests
+                    immediately explain the permission limit in the user's language. Do not
+                    search tools, list capabilities, recommend development or try alternatives
+                    for a restricted operation. This restriction concerns module management,
+                    not ordinary use of permitted tools.
+                    """)
+                    .orElse("");
           } catch (IOException exception) {
             throw new IllegalStateException("Unable to read agent environment", exception);
           }

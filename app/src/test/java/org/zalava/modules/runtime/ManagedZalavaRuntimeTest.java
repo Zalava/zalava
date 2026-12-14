@@ -7,11 +7,18 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.zalava.api.ModuleConfigurationDescriptor;
 import org.zalava.api.ModuleDescriptor;
+import org.zalava.api.ProviderCapabilities;
+import org.zalava.api.ProviderDescriptor;
 import org.zalava.api.ProviderFactory;
 import org.zalava.api.ProviderFactoryContext;
 import org.zalava.api.ProviderFactoryDescriptor;
@@ -20,14 +27,106 @@ import org.zalava.api.ZalavaProvider;
 import org.zalava.api.ZalavaServiceContract;
 import org.zalava.api.ZalavaServiceDescriptor;
 import org.zalava.api.ZalavaServiceFactory;
+import org.zalava.api.ZalavaToolDescriptor;
 import org.zalava.modules.catalog.FileSystemModuleConfigurationStore;
 import org.zalava.modules.catalog.ModuleConfigurationSnapshot;
+import org.zalava.modules.catalog.install.application.port.out.ModuleEnablement.EnabledModule;
 import org.zalava.modules.runtime.adapter.out.filesystem.FileSystemModuleLifecycleStore;
 import org.zalava.modules.runtime.application.port.out.ModuleLifecycleStore.DesiredState;
 
 class ManagedZalavaRuntimeTest {
   private static final AtomicInteger SERVICE_FACTORY_CREATIONS = new AtomicInteger();
   @TempDir Path directory;
+
+  @Test
+  void bindingSurvivesRestartButChangesWithArtifactsOrConfiguration() {
+    var lifecycle = new FileSystemModuleLifecycleStore(directory);
+    var configurations = new FileSystemModuleConfigurationStore(directory);
+    configurations.saveCandidate(snapshot("ready"), Map.of());
+    configurations.promoteCandidate("fixture");
+    lifecycle.set("fixture", DesiredState.RUNNING);
+    UUID original;
+    try (var runtime = boundRuntime(lifecycle, configurations, "a")) {
+      original = runtime.withBoundProvider("provider", (pin, p) -> pin).orElseThrow();
+    }
+    try (var runtime = boundRuntime(lifecycle, configurations, "b")) {
+      assertThat(runtime.withBoundProvider("provider", (pin, p) -> pin).orElseThrow())
+          .isNotEqualTo(original);
+    }
+    try (var runtime = boundRuntime(lifecycle, configurations, "a")) {
+      assertThat(runtime.withBoundProvider("provider", (pin, p) -> pin)).contains(original);
+      configurations.saveCandidate(snapshot("changed"), Map.of());
+      runtime.applyCandidate("fixture");
+      assertThat(runtime.withBoundProvider("provider", (pin, p) -> pin).orElseThrow())
+          .isNotEqualTo(original);
+    }
+    try (var runtime = runtime(lifecycle, configurations)) {
+      assertThat(runtime.withBoundProvider("provider", (pin, p) -> pin)).isEmpty();
+    }
+  }
+
+  @Test
+  void stopWaitsForBoundOperationAndPreventsSubsequentCalls() throws Exception {
+    var lifecycle = new FileSystemModuleLifecycleStore(directory);
+    var configurations = new FileSystemModuleConfigurationStore(directory);
+    configurations.saveCandidate(snapshot("ready"), Map.of());
+    configurations.promoteCandidate("fixture");
+    lifecycle.set("fixture", DesiredState.RUNNING);
+    try (var runtime = boundRuntime(lifecycle, configurations, "a");
+        var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+      var entered = new CountDownLatch(1);
+      var release = new CountDownLatch(1);
+      var stopping = new CountDownLatch(1);
+      var invocation =
+          pool.submit(
+              () ->
+                  runtime.withBoundProvider(
+                      "provider",
+                      (pin, p) -> {
+                        entered.countDown();
+                        try {
+                          return release.await(5, TimeUnit.SECONDS);
+                        } catch (InterruptedException e) {
+                          throw new AssertionError(e);
+                        }
+                      }));
+      assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+      var stop =
+          pool.submit(
+              () -> {
+                stopping.countDown();
+                runtime.stop("fixture");
+              });
+      try {
+        assertThat(stopping.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThatThrownBy(() -> stop.get(200, TimeUnit.MILLISECONDS))
+            .isInstanceOf(TimeoutException.class);
+      } finally {
+        release.countDown();
+      }
+      assertThat(invocation.get(5, TimeUnit.SECONDS)).contains(true);
+      stop.get(5, TimeUnit.SECONDS);
+      assertThat(runtime.withBoundProvider("provider", (pin, p) -> pin)).isEmpty();
+    }
+  }
+
+  private ManagedZalavaRuntime boundRuntime(
+      FileSystemModuleLifecycleStore lifecycle,
+      FileSystemModuleConfigurationStore configurations,
+      String digest) {
+    var module = new FixtureModule();
+    var installed =
+        new EnabledModule(
+            "fixture", "1.0.0", "fixture.jar", "sha256:" + digest.repeat(64), "1.0.0");
+    return new ManagedZalavaRuntime(
+        new StaticZalavaModuleRegistry(List.of(module)),
+        Set.of(),
+        () -> List.of(installed),
+        lifecycle,
+        configurations,
+        ProviderFactoryContext.empty(),
+        Map.of(module, installed));
+  }
 
   @Test
   void missingConfigurationDoesNotBlockBootAndCanBeAppliedThenStartedLive() {
@@ -184,7 +283,29 @@ class ManagedZalavaRuntimeTest {
               if (endpoint == null || endpoint.equals("broken")) {
                 throw new IllegalStateException("Fixture requires a working endpoint");
               }
-              return List.of();
+              return List.of(
+                  new ZalavaProvider() {
+                    public ProviderDescriptor descriptor() {
+                      return new ProviderDescriptor(
+                          "provider",
+                          "fixture",
+                          "fixture",
+                          "Fixture",
+                          "Fixture",
+                          "1.0.0",
+                          capabilities(),
+                          List.of(),
+                          Map.of());
+                    }
+
+                    public ProviderCapabilities capabilities() {
+                      return ProviderCapabilities.toolsOnly();
+                    }
+
+                    public List<ZalavaToolDescriptor> listTools() {
+                      return List.of();
+                    }
+                  });
             }
           });
     }

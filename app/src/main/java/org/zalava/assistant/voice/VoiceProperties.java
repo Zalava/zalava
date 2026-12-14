@@ -1,11 +1,23 @@
 package org.zalava.assistant.voice;
 
 import java.time.Duration;
+import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.zalava.assistant.voice.domain.VoiceChannelSettings;
+import org.zalava.assistant.voice.household.application.RoomProvisioning;
 
 @ConfigurationProperties(prefix = "agent.voice")
 public class VoiceProperties {
+
+  private Map<String, RoomProvisioning.Command> roomCommands = Map.of();
+
+  public Map<String, RoomProvisioning.Command> getRoomCommands() {
+    return roomCommands;
+  }
+
+  public void setRoomCommands(Map<String, RoomProvisioning.Command> commands) {
+    roomCommands = Map.copyOf(commands);
+  }
 
   private long maxBytes = 10L * 1024L * 1024L;
   private final Telegram telegram = new Telegram();
