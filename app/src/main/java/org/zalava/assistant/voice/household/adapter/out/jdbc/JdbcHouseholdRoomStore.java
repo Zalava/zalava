@@ -4,7 +4,9 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import javax.sql.DataSource;
@@ -29,6 +31,28 @@ public final class JdbcHouseholdRoomStore implements RoomProvisioning.Store {
 
   public HouseholdActionExecutor.ScopeLeases scopes() {
     return room -> acquire(room).map(lease -> lease);
+  }
+
+  @Override
+  public List<HouseholdScope> list() {
+    try (Connection connection = dataSource.getConnection();
+        PreparedStatement statement =
+            connection.prepareStatement(
+                "select room_id, revision, status, policy from zalava_voice_household_room order by room_id");
+        ResultSet rows = statement.executeQuery()) {
+      List<HouseholdScope> rooms = new ArrayList<>();
+      while (rows.next()) {
+        rooms.add(
+            new HouseholdScope(
+                rows.getString("room_id"),
+                rows.getLong("revision"),
+                HouseholdScope.Status.valueOf(rows.getString("status")),
+                codec.decode(rows.getString("policy"))));
+      }
+      return List.copyOf(rooms);
+    } catch (SQLException failure) {
+      throw new IllegalStateException("Unable to list room authority", failure);
+    }
   }
 
   /** Called only by an authorized provisioning boundary, never by the room credential. */

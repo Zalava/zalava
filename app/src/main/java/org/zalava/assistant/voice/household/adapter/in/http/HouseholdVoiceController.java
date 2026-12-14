@@ -17,6 +17,8 @@ import org.zalava.assistant.voice.household.application.HouseholdVoice;
 
 @RestController
 public final class HouseholdVoiceController {
+  private static final System.Logger LOG =
+      System.getLogger(HouseholdVoiceController.class.getName());
   static final String STATUS = "/api/voice/room/status";
   static final String TURN = "/api/voice/room/turn";
   private static final String BEARER = "Bearer ";
@@ -75,6 +77,10 @@ public final class HouseholdVoiceController {
   public ResponseEntity<Void> failure(RuntimeException failure) {
     if (failure instanceof HouseholdVoice.Revoked) return empty(HttpStatus.UNAUTHORIZED);
     if (failure instanceof HouseholdVoice.InvalidAudio) return empty(HttpStatus.BAD_REQUEST);
+    LOG.log(
+        System.Logger.Level.WARNING,
+        "Room voice request failed with {0}",
+        failure.getClass().getName());
     return empty(HttpStatus.SERVICE_UNAVAILABLE);
   }
 

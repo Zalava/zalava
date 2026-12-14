@@ -52,6 +52,7 @@ import org.jobrunr.jobs.mappers.JobMapper;
 import org.jobrunr.scheduling.JobScheduler;
 import org.jobrunr.storage.sql.postgres.PostgresStorageProvider;
 import org.jobrunr.utils.mapper.JsonMapperFactory;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -95,6 +96,75 @@ class ReleasedModuleDistributableAcceptanceTest {
   private CatalogReleaseProxy catalogProxy;
   private String baseUrl;
   private int generation;
+
+  @Test
+  @Tag("local-linux-voice-module")
+  @Timeout(value = 5, unit = TimeUnit.MINUTES)
+  void localLinuxModuleSetupInPackagedHost() throws Exception {
+    String artifact = System.getenv("ZALAVA_TEST_LINUX_MODULE");
+    Assumptions.assumeTrue(artifact != null && !artifact.isBlank());
+    Files.createDirectories(diagnostics);
+    Path workspace = Files.createDirectories(diagnostics.resolve("workspace"));
+    Files.writeString(workspace.resolve("AGENT.md"), "Disposable Linux voice setup test");
+    Files.writeString(
+        workspace.resolve("application.properties"), "server.forward-headers-strategy=framework\n");
+    try (PostgreSQLContainer postgres =
+            PostgreSqlTestDatabase.newContainer()
+                .withDatabaseName("voice_setup")
+                .withUsername("voice_setup")
+                .withPassword(UUID.randomUUID().toString());
+        Playwright playwright = Playwright.create();
+        Browser browser =
+            playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true));
+        BrowserContext context =
+            browser.newContext(
+                new Browser.NewContextOptions()
+                    .setExtraHTTPHeaders(Map.of("X-Forwarded-Proto", "https")))) {
+      postgres.start();
+      Page page = context.newPage();
+      start(postgres, workspace, "dev");
+      signIn(page, LOGIN, INITIAL_PASSWORD, true);
+      page.navigate(baseUrl + "/modules");
+      if (page.locator("[data-module-developer-options]").getAttribute("open") == null)
+        page.locator("[data-module-developer-options] summary").click();
+      page.locator("input[name=moduleJar]").setInputFiles(Path.of(artifact));
+      page.locator("[data-action=upload-module]").click();
+      page.getByText("Uploaded zalava-module-voice-client-linux 0.1.0-alpha.1 installed").waitFor();
+      stop();
+      start(postgres, workspace, "dev");
+      context.clearCookies();
+      signIn(page, LOGIN, PASSWORD, false);
+      startModule(page, "zalava-module-voice-client-linux");
+      page.navigate(baseUrl + "/apps/zalava-module-voice-client-linux/voice-setup");
+      page.locator("#voice-status")
+          .getByText(
+              "No room commands are configured.", new Locator.GetByTextOptions().setExact(false))
+          .waitFor();
+      page.locator("#voice-origin").fill("https://voice.example");
+      page.locator("#voice-room").fill("lounge");
+      for (int width : List.of(1440, 768, 390)) {
+        page.setViewportSize(width, 900);
+        if (width <= 1024)
+          page.waitForFunction(
+              "getComputedStyle(document.querySelector('.zalava-navbar .navbar-menu')).visibility==='hidden'");
+        page.screenshot(
+            new Page.ScreenshotOptions()
+                .setPath(diagnostics.resolve("linux-setup-" + width + ".png")));
+      }
+      page.locator("#voice-pair button").click();
+      page.locator("#voice-result").waitFor();
+      assertThat(page.locator("#voice-token").inputValue()).hasSize(43);
+      assertThat(page.locator("#voice-endpoint").textContent())
+          .contains("ORIGIN=https://voice.example", "ROOM=lounge");
+      assertThat(page.locator("#voice-rooms").textContent()).contains("lounge", "revision 1");
+      page.onDialog(dialog -> dialog.accept());
+      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Revoke")).click();
+      page.getByText("lounge · revision 2 · REVOKED", new Page.GetByTextOptions().setExact(false))
+          .waitFor();
+    } finally {
+      stop();
+    }
+  }
 
   @Test
   @Timeout(value = 10, unit = TimeUnit.MINUTES)

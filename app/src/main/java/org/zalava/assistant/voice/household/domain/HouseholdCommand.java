@@ -1,5 +1,6 @@
 package org.zalava.assistant.voice.household.domain;
 
+import java.text.Normalizer;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -45,12 +46,15 @@ public record HouseholdCommand(Rule rule, Map<String, Object> arguments) {
     return Optional.of(new HouseholdCommand(rule, Map.copyOf(values)));
   }
 
-  private static String normalize(String value) {
-    return value
+  public static String normalize(String value) {
+    if (value == null) return "";
+    return Normalizer.normalize(value, Normalizer.Form.NFC)
         .strip()
         .toLowerCase(Locale.ROOT)
-        .replaceFirst("[.!]+$", "")
-        .replaceAll(" +", " ")
+        .replaceFirst("^[¡¿.,!?]+", "")
+        .replaceFirst("[¡¿.,!?]+$", "")
+        .replaceAll(",\\s*", " ")
+        .replaceAll("(?U)\\s+", " ")
         .strip();
   }
 }

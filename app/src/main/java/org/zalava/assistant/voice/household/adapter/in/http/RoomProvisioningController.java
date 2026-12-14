@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -33,6 +34,24 @@ public final class RoomProvisioningController {
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
         .body(new Issued(input.room(), input.revision() + 1, issued.token()));
+  }
+
+  @GetMapping("/api/voice/rooms")
+  public ResponseEntity<List<RoomProvisioning.Room>> rooms(
+      Authentication auth, HttpServletRequest request) {
+    if (!request.isSecure()) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .body(provisioning.rooms(actors.actor(auth)));
+  }
+
+  @GetMapping("/api/voice/rooms/options")
+  public ResponseEntity<List<RoomProvisioning.Option>> options(
+      Authentication auth, HttpServletRequest request) {
+    if (!request.isSecure()) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .body(provisioning.options(actors.actor(auth)));
   }
 
   @PostMapping("/api/voice/rooms/revoke")

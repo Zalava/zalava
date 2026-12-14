@@ -29,43 +29,45 @@ public final class RuntimeHouseholdOperations implements Operations {
       String operation,
       Map<String, Object> arguments,
       Predicate<UUID> authorized) {
-    return runtime
-        .withBoundProvider(
-            providerId,
-            (binding, provider) -> {
-              if (!authorized.test(binding)) return Outcome.DENIED;
-              var matches =
-                  provider.listTools().stream()
-                      .filter(tool -> operation.equals(tool.name()))
-                      .toList();
-              if (matches.size() != 1 || !matches.getFirst().sideEffecting()) return Outcome.DENIED;
-              try {
-                DefaultProviderToolOperations.validateActionArguments(
-                    provider, matches.getFirst(), arguments);
-              } catch (ProviderToolOperationException denied) {
-                return Outcome.DENIED;
-              }
-              var context =
-                  new InvocationContext(
-                      "room:" + principal.roomId(),
-                      false,
-                      Map.of(ROOM_REVISION, Long.toString(principal.revision())));
-              Outcome outcome = Outcome.UNKNOWN;
-              try {
-                var result = provider.callTool(operation, arguments, context);
-                if (result.success()) outcome = Outcome.EXECUTED;
-                return outcome;
-              } finally {
-                AUDIT.log(
-                    System.Logger.Level.INFO,
-                    "Room action actor={0} revision={1} provider={2} operation={3} outcome={4}",
-                    context.actorId(),
-                    principal.revision(),
-                    providerId,
-                    operation,
-                    outcome);
-              }
-            })
-        .orElse(Outcome.DENIED);
+    Outcome outcome = Outcome.UNKNOWN;
+    try {
+      outcome =
+          runtime
+              .withBoundProvider(
+                  providerId,
+                  (binding, provider) -> {
+                    if (!authorized.test(binding)) return Outcome.DENIED;
+                    var matches =
+                        provider.listTools().stream()
+                            .filter(tool -> operation.equals(tool.name()))
+                            .toList();
+                    if (matches.size() != 1 || !matches.getFirst().sideEffecting())
+                      return Outcome.DENIED;
+                    try {
+                      DefaultProviderToolOperations.validateActionArguments(
+                          provider, matches.getFirst(), arguments);
+                    } catch (ProviderToolOperationException denied) {
+                      return Outcome.DENIED;
+                    }
+                    var context =
+                        new InvocationContext(
+                            "room:" + principal.roomId(),
+                            false,
+                            Map.of(ROOM_REVISION, Long.toString(principal.revision())));
+                    var result = provider.callTool(operation, arguments, context);
+                    return result.success() ? Outcome.EXECUTED : Outcome.UNKNOWN;
+                  })
+              .orElse(Outcome.DENIED);
+      return outcome;
+    } finally {
+      AUDIT.log(
+          System.Logger.Level.INFO,
+          "Room action actor={0} revision={1} provider={2} operation={3} outcome={4}",
+          "room:" + principal.roomId(),
+          principal.revision(),
+          providerId,
+          operation,
+          outcome);
+    }
   }
 }

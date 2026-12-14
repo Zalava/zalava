@@ -509,6 +509,29 @@ class VoiceChannelControllerComponentTest {
             .getResponse();
     assertThat(response.getHeader("Cache-Control")).contains("no-store");
     String bearer = "Bearer " + extractJsonField(response.getContentAsString(), "token");
+    var listed =
+        mockMvc
+            .perform(get("/api/voice/rooms").secure(true).with(administrator))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+    assertThat(listed.getHeader("Cache-Control")).contains("no-store");
+    assertThat(listed.getContentAsString())
+        .contains(room, "ACTIVE")
+        .doesNotContain(bearer.substring(7));
+    mockMvc
+        .perform(get("/api/voice/rooms").secure(true).with(user(owner.loginName()).roles("MEMBER")))
+        .andExpect(status().isForbidden());
+    mockMvc.perform(get("/api/voice/rooms").with(administrator)).andExpect(status().isForbidden());
+    mockMvc
+        .perform(get("/api/voice/rooms/options").secure(true).with(administrator))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(
+            get("/api/voice/rooms/options")
+                .secure(true)
+                .with(user(owner.loginName()).roles("MEMBER")))
+        .andExpect(status().isForbidden());
     mockMvc
         .perform(
             get(path).secure(true).header("Authorization", bearer).header("X-Zalava-Room", room))

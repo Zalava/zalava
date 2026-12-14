@@ -39,6 +39,8 @@ public final class RoomProvisioning {
     void create(HouseholdScope scope, HouseholdCredential credential);
 
     boolean replace(long revision, HouseholdScope scope, HouseholdCredential credential);
+
+    List<HouseholdScope> list();
   }
 
   public enum Kind {
@@ -60,9 +62,21 @@ public final class RoomProvisioning {
           || kind == Kind.SHARED_LIST_ADD
               && (itemField == null || itemField.isBlank() || fixed.containsKey(itemField)))
         throw new IllegalArgumentException("Invalid room command");
+      fields(kind, phrase, provider, operation, fixed, itemField, new UUID(0, 0));
     }
 
     Rule rule(UUID binding) {
+      return fields(kind, phrase, provider, operation, fixed, itemField, binding);
+    }
+
+    private static Rule fields(
+        Kind kind,
+        String phrase,
+        String provider,
+        String operation,
+        Map<String, String> fixed,
+        String itemField,
+        UUID binding) {
       Map<String, Field> fields = new HashMap<>();
       fixed.forEach((key, value) -> fields.put(key, new Field(true, new Exact(value))));
       if (kind == Kind.SHARED_LIST_ADD) fields.put(itemField, new Field(true, new Text(96)));
@@ -74,6 +88,57 @@ public final class RoomProvisioning {
     return commands.values().stream()
         .anyMatch(command -> command.rule(rule.generation()).equals(rule));
   }
+
+  public List<Room> rooms(Actor actor) {
+    requireAdmin(actor, "inspect", 0);
+    return store.list().stream()
+        .map(
+            scope ->
+                new Room(
+                    scope.roomId(),
+                    scope.revision(),
+                    scope.status(),
+                    scope.rules().stream()
+                        .flatMap(
+                            rule ->
+                                commands.entrySet().stream()
+                                    .filter(
+                                        entry ->
+                                            entry.getValue().rule(rule.generation()).equals(rule))
+                                    .map(Map.Entry::getKey))
+                        .sorted()
+                        .toList()))
+        .toList();
+  }
+
+  public List<Option> options(Actor actor) {
+    requireAdmin(actor, "inspect", 0);
+    return commands.entrySet().stream()
+        .sorted(Map.Entry.comparingByKey())
+        .map(
+            entry ->
+                new Option(
+                    entry.getKey(),
+                    entry.getValue().phrase(),
+                    entry.getValue().provider(),
+                    entry.getValue().operation(),
+                    entry.getValue().fixed(),
+                    entry.getValue().kind(),
+                    entry.getValue().itemField()))
+        .toList();
+  }
+
+  public record Option(
+      String name,
+      String phrase,
+      String provider,
+      String operation,
+      Map<String, String> fixed,
+      Kind kind,
+      String itemField) {}
+
+  public record Room(
+      String room, long revision, HouseholdScope.Status status, List<String> commands) {}
 
   public HouseholdCredential.Issued issue(
       Actor actor, String room, long revision, List<String> selections) {

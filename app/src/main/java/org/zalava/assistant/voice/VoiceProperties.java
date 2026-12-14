@@ -16,7 +16,7 @@ public class VoiceProperties {
   }
 
   public void setRoomCommands(Map<String, RoomProvisioning.Command> commands) {
-    roomCommands = Map.copyOf(commands);
+    roomCommands = commands == null ? Map.of() : Map.copyOf(commands);
   }
 
   private long maxBytes = 10L * 1024L * 1024L;

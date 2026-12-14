@@ -85,6 +85,12 @@ class RoomProvisioningTest {
   @Test
   void deviceCannotUseSpokenTargetsAndListContentCannotOverrideFixedFields() {
     assertThatIllegalArgumentException()
+        .isThrownBy(
+            () -> new Command(Kind.DEVICE, "single", "p", "op", Map.of("target", "lamp"), null));
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () -> new Command(Kind.DEVICE, "switch on", "", "op", Map.of("target", "lamp"), null));
+    assertThatIllegalArgumentException()
         .isThrownBy(() -> new Command(null, "say this", "p", "op", null, null));
     assertThatIllegalArgumentException()
         .isThrownBy(() -> new Command(Kind.DEVICE, "say this", "p", "op", null, null));

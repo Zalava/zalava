@@ -12,6 +12,7 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.BiFunction;
 import org.zalava.api.FactorySecretAccess;
 import org.zalava.api.ProviderFactoryContext;
@@ -59,6 +60,7 @@ public final class ManagedZalavaRuntime implements ZalavaRuntime {
   private final List<Generation> retired = new ArrayList<>();
   private final Map<ZalavaModule, EnabledModule> installations;
   private boolean closed;
+  private final ReentrantReadWriteLock providerLease = new ReentrantReadWriteLock(true);
 
   private record Generation(DefaultRuntimeQueries queries, Map<String, UUID> bindings)
       implements AutoCloseable {
@@ -134,7 +136,18 @@ public final class ManagedZalavaRuntime implements ZalavaRuntime {
     return new ModuleState(State.STOPPED, "");
   }
 
-  public synchronized void start(String moduleId) {
+  public void start(String moduleId) {
+    providerLease.writeLock().lock();
+    try {
+      synchronized (this) {
+        startLocked(moduleId);
+      }
+    } finally {
+      providerLease.writeLock().unlock();
+    }
+  }
+
+  private void startLocked(String moduleId) {
     requireExternal(moduleId);
     if (activeIds.contains(moduleId)) return;
     ZalavaModule module = requireLoaded(moduleId);
@@ -157,7 +170,18 @@ public final class ManagedZalavaRuntime implements ZalavaRuntime {
     }
   }
 
-  public synchronized void stop(String moduleId) {
+  public void stop(String moduleId) {
+    providerLease.writeLock().lock();
+    try {
+      synchronized (this) {
+        stopLocked(moduleId);
+      }
+    } finally {
+      providerLease.writeLock().unlock();
+    }
+  }
+
+  private void stopLocked(String moduleId) {
     requireExternal(moduleId);
     if (!activeIds.contains(moduleId)) {
       lifecycle.set(moduleId, DesiredState.STOPPED);
@@ -173,7 +197,18 @@ public final class ManagedZalavaRuntime implements ZalavaRuntime {
   }
 
   /** Validates a saved candidate against live factories before making it active. */
-  public synchronized void applyCandidate(String moduleId) {
+  public void applyCandidate(String moduleId) {
+    providerLease.writeLock().lock();
+    try {
+      synchronized (this) {
+        applyCandidateLocked(moduleId);
+      }
+    } finally {
+      providerLease.writeLock().unlock();
+    }
+  }
+
+  private void applyCandidateLocked(String moduleId) {
     requireLoaded(moduleId);
     ModuleConfigurationSnapshot candidateConfiguration =
         configurations
@@ -358,28 +393,41 @@ public final class ManagedZalavaRuntime implements ZalavaRuntime {
   }
 
   @Override
-  public synchronized <T> Optional<T> withBoundProvider(
+  public <T> Optional<T> withBoundProvider(
       String id, BiFunction<UUID, ZalavaProvider, T> operation) {
-    if (closed) return Optional.empty();
-    var matches =
-        current.queries().loadedProviders().stream()
-            .filter(p -> p.provider().descriptor().providerId().equals(id))
-            .toList();
-    if (matches.size() != 1) return Optional.empty();
-    var loadedProvider = matches.getFirst();
-    var provider = loadedProvider.provider();
-    String owner = loadedProvider.module().moduleId();
-    var binding = current.bindings().get(owner);
-    if (binding == null || !owner.equals(provider.descriptor().moduleId())) return Optional.empty();
-    return Optional.of(operation.apply(binding, provider));
+    providerLease.readLock().lock();
+    try {
+      if (closed) return Optional.empty();
+      var matches =
+          current.queries().loadedProviders().stream()
+              .filter(p -> p.provider().descriptor().providerId().equals(id))
+              .toList();
+      if (matches.size() != 1) return Optional.empty();
+      var loadedProvider = matches.getFirst();
+      var provider = loadedProvider.provider();
+      String owner = loadedProvider.module().moduleId();
+      var binding = current.bindings().get(owner);
+      if (binding == null || !owner.equals(provider.descriptor().moduleId()))
+        return Optional.empty();
+      return Optional.of(operation.apply(binding, provider));
+    } finally {
+      providerLease.readLock().unlock();
+    }
   }
 
   @Override
-  public synchronized void close() {
-    closed = true;
-    retirement.shutdownNow();
-    current.close();
-    retired.forEach(Generation::close);
-    retired.clear();
+  public void close() {
+    providerLease.writeLock().lock();
+    try {
+      synchronized (this) {
+        closed = true;
+        retirement.shutdownNow();
+        current.close();
+        retired.forEach(Generation::close);
+        retired.clear();
+      }
+    } finally {
+      providerLease.writeLock().unlock();
+    }
   }
 }

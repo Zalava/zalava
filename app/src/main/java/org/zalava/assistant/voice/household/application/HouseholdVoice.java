@@ -121,8 +121,7 @@ public final class HouseholdVoice {
 
   private String answer(RoomPrincipal principal, String transcript) {
     var scope = current(principal);
-    if (transcript.equalsIgnoreCase("Hola") || transcript.equalsIgnoreCase("Hola."))
-      return "Hola. Te escucho.";
+    if (HouseholdCommand.normalize(transcript).equals("hola")) return "Hola. Te escucho.";
     var match = HouseholdCommand.resolve(scope, transcript);
     if (match.isEmpty()) return REFUSAL;
     var command = match.get();

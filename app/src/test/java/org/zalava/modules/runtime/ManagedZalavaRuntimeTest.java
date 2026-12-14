@@ -91,6 +91,8 @@ class ManagedZalavaRuntimeTest {
                         }
                       }));
       assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+      var concurrent = pool.submit(() -> runtime.withBoundProvider("provider", (pin, p) -> true));
+      assertThat(concurrent.get(5, TimeUnit.SECONDS)).contains(true);
       var stop =
           pool.submit(
               () -> {
@@ -107,6 +109,46 @@ class ManagedZalavaRuntimeTest {
       assertThat(invocation.get(5, TimeUnit.SECONDS)).contains(true);
       stop.get(5, TimeUnit.SECONDS);
       assertThat(runtime.withBoundProvider("provider", (pin, p) -> pin)).isEmpty();
+    }
+  }
+
+  @Test
+  void lifecycleWaiterDoesNotPreventBoundCallFromReadingState() throws Exception {
+    var lifecycle = new FileSystemModuleLifecycleStore(directory);
+    var configurations = new FileSystemModuleConfigurationStore(directory);
+    configurations.saveCandidate(snapshot("ready"), Map.of());
+    configurations.promoteCandidate("fixture");
+    lifecycle.set("fixture", DesiredState.RUNNING);
+    try (var runtime = boundRuntime(lifecycle, configurations, "a");
+        var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+      var entered = new CountDownLatch(1);
+      var inspect = new CountDownLatch(1);
+      var invocation =
+          pool.submit(
+              () ->
+                  runtime.withBoundProvider(
+                      "provider",
+                      (pin, provider) -> {
+                        entered.countDown();
+                        try {
+                          if (!inspect.await(5, TimeUnit.SECONDS))
+                            throw new IllegalStateException("timed out");
+                        } catch (InterruptedException interrupted) {
+                          Thread.currentThread().interrupt();
+                          throw new IllegalStateException(interrupted);
+                        }
+                        return runtime.state("fixture").state();
+                      }));
+      assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+      var stop = pool.submit(() -> runtime.stop("fixture"));
+      try {
+        assertThatThrownBy(() -> stop.get(200, TimeUnit.MILLISECONDS))
+            .isInstanceOf(TimeoutException.class);
+      } finally {
+        inspect.countDown();
+      }
+      assertThat(invocation.get(5, TimeUnit.SECONDS)).contains(ManagedZalavaRuntime.State.RUNNING);
+      stop.get(5, TimeUnit.SECONDS);
     }
   }
 

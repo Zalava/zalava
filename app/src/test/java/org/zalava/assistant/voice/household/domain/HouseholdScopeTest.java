@@ -51,6 +51,13 @@ class HouseholdScopeTest {
             Map.of("domain", "light", "target", "light.living_room"));
     assertThat(HouseholdCommand.resolve(scope, "Añade a la lista café.").orElseThrow().arguments())
         .containsExactlyInAnyOrderEntriesOf(Map.of("list", "household", "item", "café"));
+    assertThat(
+            HouseholdCommand.resolve(scope, " ¡Añade\t a la lista, café! ")
+                .orElseThrow()
+                .arguments())
+        .containsExactlyInAnyOrderEntriesOf(Map.of("list", "household", "item", "café"));
+    assertThat(HouseholdCommand.normalize(" ¡Hola! ")).isEqualTo("hola");
+    assertThat(HouseholdCommand.normalize(null)).isEmpty();
     for (String invalid :
         List.of(
             "sí",

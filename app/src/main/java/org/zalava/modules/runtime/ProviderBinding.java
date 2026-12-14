@@ -17,6 +17,7 @@ import org.zalava.modules.catalog.install.application.port.out.ModuleEnablement.
 
 /** Stable identifier for a verified artifact bundle and the configuration used to build it. */
 final class ProviderBinding {
+  private static final System.Logger LOG = System.getLogger(ProviderBinding.class.getName());
   private final MessageDigest digest;
 
   private ProviderBinding() throws NoSuchAlgorithmException {
@@ -53,6 +54,11 @@ final class ProviderBinding {
       return Optional.of(new UUID(result.getLong(), result.getLong()));
     } catch (RuntimeException | NoSuchAlgorithmException unavailable) {
       // Unverifiable configurations are ineligible for persistent grants.
+      LOG.log(
+          System.Logger.Level.WARNING,
+          "Cannot bind module {0}: {1}",
+          module.moduleId(),
+          unavailable.getClass().getSimpleName());
       return Optional.empty();
     }
   }
