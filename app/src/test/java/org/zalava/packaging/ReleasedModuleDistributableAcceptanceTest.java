@@ -875,12 +875,17 @@ class ReleasedModuleDistributableAcceptanceTest {
       assertThat(reply.body()).isEqualTo(silence);
       page.navigate(baseUrl + "/apps/zalava-module-shopping-list/shopping-list");
       page.getByText("leche de avena", new Page.GetByTextOptions().setExact(true)).waitFor();
+      speech.stubFor(
+          WireMock.post(urlEqualTo("/v1/audio/transcriptions"))
+              .withRequestBody(containing("name=\"language\"\r\n\r\nes"))
+              .willReturn(okJson("{\"text\":\"   \"}")));
+      assertThat(roomTurn(token).statusCode()).isEqualTo(204);
       assertThat(
               roomAdminPost(admin, page, "revoke", Map.of("room", "test-room", "revision", 1))
                   .status())
           .isEqualTo(204);
       assertThat(roomTurn(token).statusCode()).isEqualTo(401);
-      speech.verify(1, postRequestedFor(urlEqualTo("/v1/audio/transcriptions")));
+      speech.verify(2, postRequestedFor(urlEqualTo("/v1/audio/transcriptions")));
       speech.verify(1, postRequestedFor(urlEqualTo("/v1/audio/speech")));
     } finally {
       speech.stop();

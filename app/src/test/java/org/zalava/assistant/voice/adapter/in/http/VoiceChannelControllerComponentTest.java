@@ -673,6 +673,17 @@ class VoiceChannelControllerComponentTest {
     }
     assertThat(systemText.get()).isNull();
     assertThat(speechServices.deviceToolExecuted).isFalse();
+    speechServices.nextTranscript.set("  ");
+    mockMvc
+        .perform(
+            post(path)
+                .secure(true)
+                .header("X-Zalava-Room", room)
+                .header("Authorization", bearer)
+                .contentType("audio/wav")
+                .content(roomWav()))
+        .andExpect(status().isNoContent());
+    speechServices.nextTranscript.set("Hola");
     speechServices.onSynthesisSecondChunk.set(
         () ->
             roomStore.replace(
@@ -698,6 +709,30 @@ class VoiceChannelControllerComponentTest {
                 .secure(true)
                 .header("X-Zalava-Room", room)
                 .header("Authorization", bearer))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void revokedRoomDoesNotReceiveSilenceResponseAfterRecognition() throws Exception {
+    var issued = HouseholdCredential.issue(new SecureRandom());
+    String room = "room-" + UUID.randomUUID();
+    roomStore.create(
+        new HouseholdScope(room, 1, HouseholdScope.Status.ACTIVE, List.of()), issued.verifier());
+    speechServices.nextTranscript.set("  ");
+    speechServices.onRecognitionEndInput.set(
+        () ->
+            roomStore.replace(
+                1,
+                new HouseholdScope(room, 2, HouseholdScope.Status.REVOKED, List.of()),
+                issued.verifier()));
+    mockMvc
+        .perform(
+            post("/api/voice/room/turn")
+                .secure(true)
+                .header("X-Zalava-Room", room)
+                .header("Authorization", "Bearer " + issued.token())
+                .contentType("audio/wav")
+                .content(roomWav()))
         .andExpect(status().isUnauthorized());
   }
 

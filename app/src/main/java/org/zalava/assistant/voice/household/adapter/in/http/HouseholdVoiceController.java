@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.zalava.api.extensions.speech.SpeechException;
 import org.zalava.assistant.voice.household.application.HouseholdAuthenticator.RoomPrincipal;
 import org.zalava.assistant.voice.household.application.HouseholdVoice;
 
@@ -75,6 +76,7 @@ public final class HouseholdVoiceController {
 
   @ExceptionHandler(RuntimeException.class)
   public ResponseEntity<Void> failure(RuntimeException failure) {
+    if (failure instanceof SpeechException.NoSpeechException) return empty(HttpStatus.NO_CONTENT);
     if (failure instanceof HouseholdVoice.Revoked) return empty(HttpStatus.UNAUTHORIZED);
     if (failure instanceof HouseholdVoice.InvalidAudio) return empty(HttpStatus.BAD_REQUEST);
     LOG.log(

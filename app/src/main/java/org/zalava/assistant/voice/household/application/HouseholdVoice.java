@@ -6,6 +6,7 @@ import java.nio.ByteOrder;
 import java.util.Optional;
 import java.util.Set;
 import org.zalava.api.extensions.speech.SpeechAudioFormat;
+import org.zalava.api.extensions.speech.SpeechException;
 import org.zalava.api.extensions.speech.SpeechRecognition;
 import org.zalava.api.extensions.speech.SpeechSynthesis;
 import org.zalava.assistant.voice.domain.VoiceAudioNegotiator;
@@ -92,6 +93,9 @@ public final class HouseholdVoice {
                 Set.of(input(recognition).orElseThrow()), limit, settings.recognitionDeadline()))) {
       session.acceptChunk(wav);
       transcript = session.endInput().text();
+    } catch (SpeechException.NoSpeechException silence) {
+      current(principal);
+      throw silence;
     }
     String answer = answer(principal, transcript);
     current(principal);
