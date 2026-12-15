@@ -2,6 +2,8 @@ package org.zalava.modules.runtime.application.port.in;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.function.BiFunction;
 import org.zalava.api.ZalavaModule;
 import org.zalava.api.ZalavaProvider;
 import org.zalava.api.ZalavaServiceContract;
@@ -32,6 +34,12 @@ public interface RuntimeQueries {
 
   default Optional<ZalavaProvider> findProvider(String providerId) {
     return findLoadedProvider(providerId).map(LoadedZalavaProvider::provider);
+  }
+
+  /** Callback runs while the verified provider is current. Do not retain the provider. */
+  default <T> Optional<T> withBoundProvider(
+      String id, BiFunction<UUID, ZalavaProvider, T> operation) {
+    return Optional.empty();
   }
 
   /** Descriptors of instantiated services; this does not grant service access or imply health. */

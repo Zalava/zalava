@@ -32,6 +32,7 @@ import org.zalava.assistant.chat.application.port.in.ActorChatQueries;
 import org.zalava.assistant.chat.application.port.in.ActorChatStreamListener;
 import org.zalava.assistant.chat.application.port.in.ChatProviderStatus;
 import org.zalava.assistant.chat.domain.ActorChatTurn;
+import org.zalava.assistant.chat.domain.ChatMessage;
 import org.zalava.assistant.conversation.application.port.in.ConversationContinuation;
 import org.zalava.assistant.conversation.domain.ConversationReference;
 import org.zalava.assistant.voice.application.port.in.VoiceChannelUseCases;
@@ -80,7 +81,8 @@ class DefaultVoiceChannelUseCasesTest {
             providerStatus,
             accounts,
             new VoiceChannelSettings(
-                64_000, 128_000, Duration.ofSeconds(5), Duration.ofSeconds(5), 240));
+                64_000, 128_000, Duration.ofSeconds(5), Duration.ofSeconds(5), 240),
+            text -> text.replace("secret-value", "[REDACTED]"));
 
     AccountId accountId = AccountId.newId();
     actor = new Actor(accountId);
@@ -99,6 +101,43 @@ class DefaultVoiceChannelUseCasesTest {
 
     when(accounts.findById(accountId)).thenReturn(Optional.of(account));
     when(chatQueries.conversations(actor)).thenReturn(List.of(conversation));
+  }
+
+  @Test
+  void speaksThePersistedReplyForThisRunInsteadOfIntermediateStreamText() {
+    SpeechRecognition recognition = mock(SpeechRecognition.class);
+    SpeechRecognition.RecognitionSession session = mock(SpeechRecognition.RecognitionSession.class);
+    when(recognition.capabilities())
+        .thenReturn(new SpeechCapabilities(Set.of(WAV_16K), false, 64_000));
+    when(recognition.open(any())).thenReturn(session);
+    when(session.endInput()).thenReturn(new SpeechRecognition.Transcript("enciende la luz"));
+    when(runtime.findService(SpeechRecognition.CONTRACT))
+        .thenReturn(
+            Optional.of(
+                new RuntimeQueries.LoadedZalavaService<>(
+                    new ZalavaServiceDescriptor("speech-recognition", "speech-mod", "1"),
+                    recognition)));
+    when(chatCommands.streamChat(eq(actor), eq(conversation), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              var listener = invocation.getArgument(3, ActorChatStreamListener.class);
+              listener.onComplete("Buscando. Luz encendida.", List.of(), "run-1");
+              return new ActorChatTurn("Buscando. Luz encendida.", List.of());
+            });
+    when(chatQueries.history(actor, conversation))
+        .thenReturn(
+            List.of(
+                new ChatMessage(
+                    ChatMessage.Role.ASSISTANT, "Luz encendida. secret-value", List.of(), "run-1"),
+                new ChatMessage(
+                    ChatMessage.Role.ASSISTANT, "Otra respuesta.", List.of(), "run-2")));
+
+    var result =
+        useCases.submitVoiceTurn(
+            actor, conversation, "audio/wav", new byte[] {1}, "turn-1", () -> true);
+
+    assertThat(result.replyText()).isEqualTo("Luz encendida. [REDACTED]");
+    assertThat(result.spokenText()).doesNotContain("secret-value").contains("Luz encendida.");
   }
 
   @Test
@@ -404,7 +443,8 @@ class DefaultVoiceChannelUseCasesTest {
             continuation,
             () -> false,
             accounts,
-            VoiceChannelSettings.defaults());
+            VoiceChannelSettings.defaults(),
+            text -> text);
     assertThatExceptionOfType(VoiceChannelException.class)
         .isThrownBy(
             () ->

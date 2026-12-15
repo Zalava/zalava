@@ -30,7 +30,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
   private final List<ToolInvocationObserver> observers;
   private final MemberProviderCapabilityPolicy memberCapabilities;
   private final ChatToolConfirmation confirmation;
-  private final HomeAssistantActionPolicy homeAssistantPolicy;
+  private final HomeAssistantActionPolicy actionPolicy;
   private final ConversationActorAuthorization conversationActorAuthorization;
   private final ExactApprovalBindingMatcher exactApprovalBindingMatcher;
 
@@ -70,7 +70,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
       ChatToolConfirmation confirmation,
       AccountLifecycle accounts) {
     this.confirmation = confirmation;
-    this.homeAssistantPolicy = accounts == null ? null : new HomeAssistantActionPolicy();
+    this.actionPolicy = accounts == null ? null : new HomeAssistantActionPolicy();
     this.conversationActorAuthorization =
         accounts == null ? null : new ConversationActorAuthorization(accounts);
     this.decoder = Objects.requireNonNull(decoder);
@@ -80,6 +80,13 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
     this.approvalPort = approvalPort;
     this.observers = List.copyOf(observers);
     this.memberCapabilities = memberCapabilities;
+  }
+
+  /** Shared input validation for separately authorized, non-conversation actions. */
+  public static void validateActionArguments(
+      ZalavaProvider provider, ZalavaToolDescriptor tool, Map<String, Object> arguments) {
+    if (HomeAssistantActionPolicy.applies(provider, tool))
+      new HomeAssistantActionPolicy().require(arguments);
   }
 
   @Override
@@ -509,7 +516,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
       Map<String, Object> arguments,
       InvocationContext context) {
     try {
-      if (homeAssistantPolicy == null)
+      if (actionPolicy == null)
         throw new ProviderToolOperationException(
             ProviderToolOperationException.Code.UNSUPPORTED,
             "Home Assistant action policy unavailable");
@@ -526,7 +533,7 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
                           ProviderToolOperationException.Code.UNSUPPORTED,
                           "Provider identity is unavailable"));
       conversationActorAuthorization.require(context);
-      homeAssistantPolicy.require(arguments);
+      actionPolicy.require(arguments);
       return generation;
     } catch (ProviderToolOperationException denied) {
       observe(

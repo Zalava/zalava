@@ -59,9 +59,10 @@ public interface SpeechRecognition {
   record Transcript(String text) {
 
     public Transcript {
-      if (text == null || text.isBlank()) {
+      if (text == null) {
         throw new SpeechException("Recognition produced no transcript");
       }
+      if (text.isBlank()) throw new SpeechException.NoSpeechException();
       text = text.trim();
     }
   }

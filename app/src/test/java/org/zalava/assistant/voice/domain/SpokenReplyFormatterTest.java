@@ -61,7 +61,7 @@ class SpokenReplyFormatterTest {
         """;
 
     assertThat(SpokenReplyFormatter.format(reply, 600))
-        .isEqualTo("He completado la acción. Puedes ver los detalles en la pantalla.");
+        .isEqualTo("Consulta los detalles de la respuesta en la pantalla.");
     assertThat(SpokenReplyFormatter.format("   ", 600)).isEmpty();
   }
 

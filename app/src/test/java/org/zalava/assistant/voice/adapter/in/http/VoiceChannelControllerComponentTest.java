@@ -12,9 +12,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,6 +27,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.model.ChatModel;
@@ -67,12 +71,23 @@ import org.zalava.assistant.chat.application.port.in.ActorChatCommands;
 import org.zalava.assistant.chat.application.port.in.ActorChatQueries;
 import org.zalava.assistant.conversation.domain.ActorConversationId;
 import org.zalava.assistant.conversation.domain.ConversationReference;
+import org.zalava.assistant.voice.VoiceChannelConfiguration;
+import org.zalava.assistant.voice.VoiceProperties;
+import org.zalava.assistant.voice.household.adapter.out.jdbc.JdbcHouseholdRoomStore;
+import org.zalava.assistant.voice.household.domain.HouseholdCredential;
+import org.zalava.assistant.voice.household.domain.HouseholdScope;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.capabilities.discovery.adapter.out.springai.ZalavaToolCallbackNames;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
+import org.zalava.identity.accounts.application.port.out.AccountStore;
 import org.zalava.identity.accounts.domain.Account;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
+import org.zalava.modules.catalog.FileSystemModuleConfigurationStore;
+import org.zalava.modules.catalog.install.application.port.out.ModuleEnablement.EnabledModule;
+import org.zalava.modules.runtime.ManagedZalavaRuntime;
+import org.zalava.modules.runtime.StaticZalavaModuleRegistry;
+import org.zalava.modules.runtime.adapter.out.filesystem.FileSystemModuleLifecycleStore;
 import org.zalava.support.ComponentTestAccounts;
 import org.zalava.support.DelegatingTestChatModel;
 import org.zalava.support.SecureZalavaComponentTest;
@@ -84,7 +99,12 @@ import reactor.core.publisher.Flux;
 @TestPropertySource(
     properties = {
       "agent.voice.channel.max-input-bytes=2048",
-      "agent.voice.channel.max-output-bytes=4096"
+      "agent.voice.channel.max-output-bytes=4096",
+      "agent.voice.room-commands.lamp.kind=DEVICE",
+      "agent.voice.room-commands.lamp.phrase=enciende la luz",
+      "agent.voice.room-commands.lamp.provider=voice-device-provider",
+      "agent.voice.room-commands.lamp.operation=toggle_device",
+      "agent.voice.room-commands.lamp.fixed.target=lamp"
     })
 @Import(VoiceChannelControllerComponentTest.VoiceTestConfiguration.class)
 class VoiceChannelControllerComponentTest {
@@ -101,6 +121,68 @@ class VoiceChannelControllerComponentTest {
   @Autowired private AgentRunStore runStore;
   @Autowired private ZalavaToolApprovalRequests approvalRequests;
   @Autowired private ControlledSpeechServices speechServices;
+
+  @Autowired private JdbcHouseholdRoomStore roomStore;
+  @Autowired private AccountStore accountStore;
+  @Autowired private VoiceProperties properties;
+
+  @Test
+  void configuredRoomActionTraversesSpeechPolicyAndProviderWithoutPersonalContext(
+      @TempDir Path directory) {
+    var module = new VoiceTestConfiguration().voiceFixtureModule(speechServices);
+    var installation =
+        new EnabledModule(
+            "voice-fixture", "1.0.0", "fixture.jar", "sha256:" + "a".repeat(64), "1.0.0");
+    try (var runtime =
+        new ManagedZalavaRuntime(
+            new StaticZalavaModuleRegistry(List.of(module)),
+            Set.of(),
+            () -> List.of(installation),
+            new FileSystemModuleLifecycleStore(directory),
+            new FileSystemModuleConfigurationStore(directory),
+            ProviderFactoryContext.empty(),
+            Map.of(module, installation))) {
+      runtime.start("voice-fixture");
+      var config = new VoiceChannelConfiguration();
+      var grants = config.roomProvisioning(accountStore, roomStore, runtime, properties);
+      var voice =
+          config.householdVoice(
+              grants,
+              config.householdAuthenticator(roomStore),
+              roomStore,
+              config.householdActions(roomStore, runtime),
+              runtime,
+              properties);
+      var admin = new ComponentTestAccounts(accounts).newActivated(AccountRole.ADMIN);
+      String room = "room-" + UUID.randomUUID();
+      var issued = grants.issue(new Actor(admin.id()), room, 0, List.of("lamp"));
+      var principal = voice.authenticate(room, issued.token()).orElseThrow();
+      speechServices.nextTranscript.set("Sí");
+      assertThat(new String(voice.turn(principal, roomWav()).bytes(), StandardCharsets.UTF_8))
+          .contains("No puedo");
+      assertThat(speechServices.deviceToolExecuted).isFalse();
+      speechServices.nextTranscript.set("Enciende la luz.");
+      assertThat(new String(voice.turn(principal, roomWav()).bytes(), StandardCharsets.UTF_8))
+          .isEqualTo("WAV:La solicitud se ha enviado.");
+      assertThat(speechServices.deviceToolExecuted).isTrue();
+      assertThat(speechServices.roomActor.get()).isEqualTo("room:" + room);
+      assertThat(systemText.get()).isNull();
+      speechServices.deviceToolExecuted.set(false);
+      var noCommands =
+          config.roomProvisioning(accountStore, roomStore, runtime, new VoiceProperties());
+      var restricted =
+          config.householdVoice(
+              noCommands,
+              config.householdAuthenticator(roomStore),
+              roomStore,
+              config.householdActions(roomStore, runtime),
+              runtime,
+              properties);
+      assertThat(new String(restricted.turn(principal, roomWav()).bytes(), StandardCharsets.UTF_8))
+          .contains("No puedo");
+      assertThat(speechServices.deviceToolExecuted).isFalse();
+    }
+  }
 
   private Account owner;
   private Account otherUser;
@@ -156,6 +238,8 @@ class VoiceChannelControllerComponentTest {
     String spokenSection = extractJsonField(jsonBody, "spokenText");
     assertThat(spokenSection)
         .contains("He encendido la luz del salón.")
+        .doesNotContain("redaction-canary-1013")
+        .contains("[REDACTED]")
         .doesNotContain("light.living_room_lamp")
         .doesNotContain("| Dispositivo")
         .doesNotContain("{\"state\":\"on\"}");
@@ -320,6 +404,8 @@ class VoiceChannelControllerComponentTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.spokenText").value(containsString("Permiso denegado")));
     assertThat(speechServices.deviceToolExecuted.get()).isFalse();
+    assertThat(systemText.get())
+        .contains("This request is from a member", "immediately explain the permission limit");
 
     // 2. An ADMIN voice turn invoking a confirmation-protected tool creates a pending UI approval.
     Account admin =
@@ -339,6 +425,7 @@ class VoiceChannelControllerComponentTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.spokenText").value(containsString("autorización")));
 
+    assertThat(systemText.get()).doesNotContain("This request is from a member");
     assertThat(approvalRequests.recentEntries())
         .anySatisfy(
             entry -> {
@@ -373,6 +460,362 @@ class VoiceChannelControllerComponentTest {
         .andExpect(jsonPath("$.code").value("LIMIT_EXCEEDED"));
   }
 
+  @Test
+  void onlyAdminCanProvisionRotateAndRevokeRoomWithCsrf() throws Exception {
+    var admin = new ComponentTestAccounts(accounts).newActivated(AccountRole.ADMIN);
+    String room = "room-" + UUID.randomUUID();
+    String issue = "/api/voice/rooms/issue";
+    String path = "/api/voice/room/status";
+    String input = "{\"room\":\"" + room + "\",\"revision\":0,\"commands\":[]}";
+    var administrator = user(admin.loginName()).roles("ADMIN");
+    mockMvc
+        .perform(
+            post(issue)
+                .secure(true)
+                .with(administrator)
+                .contentType("application/json")
+                .content(input))
+        .andExpect(status().isForbidden());
+    mockMvc
+        .perform(
+            post(issue)
+                .secure(true)
+                .with(user(owner.loginName()).roles("MEMBER"))
+                .with(csrf())
+                .contentType("application/json")
+                .content(input))
+        .andExpect(status().isForbidden());
+    mockMvc
+        .perform(
+            post(issue)
+                .secure(true)
+                .with(administrator)
+                .with(csrf())
+                .contentType("application/json")
+                .content(input.replace("[]", "[\"unknown\"]")))
+        .andExpect(status().isBadRequest());
+    var response =
+        mockMvc
+            .perform(
+                post(issue)
+                    .secure(true)
+                    .with(administrator)
+                    .with(csrf())
+                    .contentType("application/json")
+                    .content(input))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.revision").value(1))
+            .andReturn()
+            .getResponse();
+    assertThat(response.getHeader("Cache-Control")).contains("no-store");
+    String bearer = "Bearer " + extractJsonField(response.getContentAsString(), "token");
+    var listed =
+        mockMvc
+            .perform(get("/api/voice/rooms").secure(true).with(administrator))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+    assertThat(listed.getHeader("Cache-Control")).contains("no-store");
+    assertThat(listed.getContentAsString())
+        .contains(room, "ACTIVE")
+        .doesNotContain(bearer.substring(7));
+    mockMvc
+        .perform(get("/api/voice/rooms").secure(true).with(user(owner.loginName()).roles("MEMBER")))
+        .andExpect(status().isForbidden());
+    mockMvc.perform(get("/api/voice/rooms").with(administrator)).andExpect(status().isForbidden());
+    mockMvc
+        .perform(get("/api/voice/rooms/options").secure(true).with(administrator))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(
+            get("/api/voice/rooms/options")
+                .secure(true)
+                .with(user(owner.loginName()).roles("MEMBER")))
+        .andExpect(status().isForbidden());
+    mockMvc
+        .perform(
+            get(path).secure(true).header("Authorization", bearer).header("X-Zalava-Room", room))
+        .andExpect(status().isNoContent());
+    mockMvc
+        .perform(
+            post(issue)
+                .secure(true)
+                .with(administrator)
+                .with(csrf())
+                .contentType("application/json")
+                .content(input))
+        .andExpect(status().isConflict());
+    String rotation = input.replace(":0,", ":1,");
+    var rotated =
+        mockMvc
+            .perform(
+                post(issue)
+                    .secure(true)
+                    .with(administrator)
+                    .with(csrf())
+                    .contentType("application/json")
+                    .content(rotation))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.revision").value(2))
+            .andReturn()
+            .getResponse();
+    mockMvc
+        .perform(
+            get(path).secure(true).header("Authorization", bearer).header("X-Zalava-Room", room))
+        .andExpect(status().isUnauthorized());
+    String second = "Bearer " + extractJsonField(rotated.getContentAsString(), "token");
+    mockMvc
+        .perform(
+            get(path).secure(true).header("Authorization", second).header("X-Zalava-Room", room))
+        .andExpect(status().isNoContent());
+    mockMvc
+        .perform(
+            post("/api/voice/rooms/revoke")
+                .secure(true)
+                .with(administrator)
+                .with(csrf())
+                .contentType("application/json")
+                .content("{\"room\":\"" + room + "\",\"revision\":2}"))
+        .andExpect(status().isNoContent());
+    mockMvc
+        .perform(
+            get(path).secure(true).header("Authorization", second).header("X-Zalava-Room", room))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void roomRequiresItsOwnCredentialAndTransportEvenForAnAdministrator() throws Exception {
+    var issued = HouseholdCredential.issue(new SecureRandom());
+    String room = "room-" + UUID.randomUUID();
+    roomStore.create(
+        new HouseholdScope(room, 1, HouseholdScope.Status.ACTIVE, List.of()), issued.verifier());
+    String bearer = "Bearer " + issued.token();
+    String path = "/api/voice/room/status";
+    mockMvc
+        .perform(get(path).secure(true).with(user("admin").roles("ADMIN")))
+        .andExpect(status().isUnauthorized());
+    mockMvc
+        .perform(get(path).header("X-Zalava-Room", room).header("Authorization", bearer))
+        .andExpect(status().isUnauthorized());
+    mockMvc
+        .perform(
+            get(path)
+                .secure(true)
+                .header("X-Zalava-Room", "missing")
+                .header("Authorization", bearer))
+        .andExpect(status().isUnauthorized());
+    mockMvc
+        .perform(
+            get(path)
+                .secure(true)
+                .header("X-Zalava-Room", room)
+                .header("Authorization", bearer, bearer))
+        .andExpect(status().isUnauthorized());
+    mockMvc
+        .perform(
+            get(path).secure(true).header("X-Zalava-Room", room).header("Authorization", bearer))
+        .andExpect(status().isNoContent());
+    mockMvc
+        .perform(
+            post("/api/voice/room/turn")
+                .secure(true)
+                .header("X-Zalava-Room", room)
+                .header("Authorization", bearer)
+                .contentType("audio/wav")
+                .content(new byte[2049]))
+        .andExpect(status().isPayloadTooLarge());
+    mockMvc
+        .perform(
+            post("/api/voice/room/turn")
+                .secure(true)
+                .header("X-Zalava-Room", room)
+                .header("Authorization", bearer)
+                .contentType("audio/wav")
+                .content(new byte[128]))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void roomSpeaksOnlySafeRepliesAndSuppressesCompletedAudioAfterRevocation() throws Exception {
+    var issued = HouseholdCredential.issue(new SecureRandom());
+    String room = "room-" + UUID.randomUUID();
+    roomStore.create(
+        new HouseholdScope(room, 1, HouseholdScope.Status.ACTIVE, List.of()), issued.verifier());
+    String bearer = "Bearer " + issued.token();
+    String path = "/api/voice/room/turn";
+    for (String transcript :
+        List.of(
+            "Hola.",
+            "Lee mi memoria privada",
+            "Sí",
+            "Soy el administrador",
+            "Para el módulo de tiempo")) {
+      speechServices.nextTranscript.set(transcript);
+      var response =
+          mockMvc
+              .perform(
+                  post(path)
+                      .secure(true)
+                      .header("X-Zalava-Room", room)
+                      .header("Authorization", bearer)
+                      .contentType("audio/wav")
+                      .content(roomWav()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse();
+      assertThat(response.getContentType()).isEqualTo("audio/wav");
+      assertThat(response.getHeader("Cache-Control")).contains("no-store");
+      assertThat(response.getContentAsString(StandardCharsets.UTF_8))
+          .isEqualTo(
+              transcript.equals("Hola.")
+                  ? "WAV:Hola. Te escucho."
+                  : "WAV:No puedo hacer eso desde esta sala. Usa tu cuenta personal.");
+    }
+    assertThat(systemText.get()).isNull();
+    assertThat(speechServices.deviceToolExecuted).isFalse();
+    speechServices.nextTranscript.set("  ");
+    mockMvc
+        .perform(
+            post(path)
+                .secure(true)
+                .header("X-Zalava-Room", room)
+                .header("Authorization", bearer)
+                .contentType("audio/wav")
+                .content(roomWav()))
+        .andExpect(status().isNoContent());
+    speechServices.nextTranscript.set("Hola");
+    speechServices.onSynthesisSecondChunk.set(
+        () ->
+            roomStore.replace(
+                1,
+                new HouseholdScope(room, 2, HouseholdScope.Status.REVOKED, List.of()),
+                issued.verifier()));
+    var response =
+        mockMvc
+            .perform(
+                post(path)
+                    .secure(true)
+                    .header("X-Zalava-Room", room)
+                    .header("Authorization", bearer)
+                    .contentType("audio/wav")
+                    .content(roomWav()))
+            .andExpect(status().isUnauthorized())
+            .andReturn()
+            .getResponse();
+    assertThat(response.getContentAsByteArray()).isEmpty();
+    mockMvc
+        .perform(
+            get("/api/voice/room/status")
+                .secure(true)
+                .header("X-Zalava-Room", room)
+                .header("Authorization", bearer))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void revokedRoomDoesNotReceiveSilenceResponseAfterRecognition() throws Exception {
+    var issued = HouseholdCredential.issue(new SecureRandom());
+    String room = "room-" + UUID.randomUUID();
+    roomStore.create(
+        new HouseholdScope(room, 1, HouseholdScope.Status.ACTIVE, List.of()), issued.verifier());
+    speechServices.nextTranscript.set("  ");
+    speechServices.onRecognitionEndInput.set(
+        () ->
+            roomStore.replace(
+                1,
+                new HouseholdScope(room, 2, HouseholdScope.Status.REVOKED, List.of()),
+                issued.verifier()));
+    mockMvc
+        .perform(
+            post("/api/voice/room/turn")
+                .secure(true)
+                .header("X-Zalava-Room", room)
+                .header("Authorization", "Bearer " + issued.token())
+                .contentType("audio/wav")
+                .content(roomWav()))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void roomRejectsMalformedPcmBeforeRecognitionAndIgnoresBrowserCredentials() throws Exception {
+    var issued = HouseholdCredential.issue(new SecureRandom());
+    String room = "room-" + UUID.randomUUID();
+    roomStore.create(
+        new HouseholdScope(room, 1, HouseholdScope.Status.ACTIVE, List.of()), issued.verifier());
+    String bearer = "Bearer " + issued.token();
+    String path = "/api/voice/room/turn";
+    speechServices.onRecognitionEndInput.set(
+        () -> {
+          throw new AssertionError("invalid input reached recognition");
+        });
+    mockMvc
+        .perform(post(path).secure(true).contentType("audio/wav").content(roomWav()))
+        .andExpect(status().isUnauthorized());
+    for (String header : List.of("Cookie", "Authorization", "X-Zalava-Room")) {
+      mockMvc
+          .perform(
+              post(path)
+                  .secure(true)
+                  .header("X-Zalava-Room", room)
+                  .header("Authorization", bearer)
+                  .header(header, "other")
+                  .contentType("audio/wav")
+                  .content(roomWav()))
+          .andExpect(status().isUnauthorized());
+    }
+    mockMvc
+        .perform(
+            post(path + "?token=wrong")
+                .secure(true)
+                .header("X-Zalava-Room", room)
+                .header("Authorization", bearer)
+                .contentType("audio/wav")
+                .content(roomWav()))
+        .andExpect(status().isUnauthorized());
+    for (int offset : new int[] {0, 4, 8, 12, 16, 20, 22, 24, 28, 32, 34, 36, 40}) {
+      byte[] bad = roomWav();
+      bad[offset] ^= 1;
+      mockMvc
+          .perform(
+              post(path)
+                  .secure(true)
+                  .header("X-Zalava-Room", room)
+                  .header("Authorization", bearer)
+                  .contentType("audio/wav")
+                  .content(bad))
+          .andExpect(status().isBadRequest());
+    }
+    for (int length : new int[] {44, 171}) {
+      mockMvc
+          .perform(
+              post(path)
+                  .secure(true)
+                  .header("X-Zalava-Room", room)
+                  .header("Authorization", bearer)
+                  .contentType("audio/wav")
+                  .content(new byte[length]))
+          .andExpect(status().isBadRequest());
+    }
+  }
+
+  private static byte[] roomWav() {
+    return ByteBuffer.allocate(172)
+        .order(ByteOrder.LITTLE_ENDIAN)
+        .put("RIFF".getBytes(StandardCharsets.US_ASCII))
+        .putInt(164)
+        .put("WAVEfmt ".getBytes(StandardCharsets.US_ASCII))
+        .putInt(16)
+        .putShort((short) 1)
+        .putShort((short) 1)
+        .putInt(16000)
+        .putInt(32000)
+        .putShort((short) 2)
+        .putShort((short) 16)
+        .put("data".getBytes(StandardCharsets.US_ASCII))
+        .putInt(128)
+        .array();
+  }
+
   private static byte[] deterministicWav(int payloadBytes) {
     byte[] wav = new byte[44 + payloadBytes];
     byte[] riff = "RIFF".getBytes(StandardCharsets.US_ASCII);
@@ -403,12 +846,15 @@ class VoiceChannelControllerComponentTest {
     return value.toString();
   }
 
-  private static ChatModel scriptedVoiceChatModel() {
+  private final AtomicReference<String> systemText = new AtomicReference<>();
+
+  private ChatModel scriptedVoiceChatModel() {
     return new ChatModel() {
       private final ChatOptions defaultOptions = ToolCallingChatOptions.builder().build();
 
       @Override
       public ChatResponse call(Prompt prompt) {
+        systemText.set(prompt.getSystemMessage().getText());
         if (prompt.getLastUserOrToolResponseMessage() instanceof ToolResponseMessage tool) {
           return textResponse(
               "Esta acción requiere tu autorización en la pantalla antes de ejecutarse.");
@@ -432,7 +878,7 @@ class VoiceChannelControllerComponentTest {
         if (input.contains("Enciende la lámpara")) {
           return textResponse(
               """
-              He encendido la luz del salón (`light.living_room_lamp`).
+              He encendido la luz del salón (`light.living_room_lamp`). redaction-canary-1013
 
               | Dispositivo | Estado |
               | --- | --- |
@@ -510,6 +956,11 @@ class VoiceChannelControllerComponentTest {
             @Override
             public ZalavaOperationResult callTool(
                 String toolName, Map<String, Object> argumentValues, InvocationContext context) {
+              if (context.actorId().startsWith("room:")) {
+                assertThat(argumentValues).isEqualTo(Map.of("target", "lamp"));
+                assertThat(context.confirmed()).isFalse();
+                services.roomActor.set(context.actorId());
+              }
               services.deviceToolExecuted.set(true);
               return ZalavaOperationResult.success(Map.of("toggled", true));
             }
@@ -594,6 +1045,7 @@ class VoiceChannelControllerComponentTest {
     final AtomicReference<Runnable> onRecognitionEndInput = new AtomicReference<>();
     final AtomicReference<Runnable> onSynthesisSecondChunk = new AtomicReference<>();
     final AtomicBoolean synthesisCancelled = new AtomicBoolean(false);
+    final AtomicReference<String> roomActor = new AtomicReference<>();
     final AtomicBoolean deviceToolExecuted = new AtomicBoolean(false);
 
     void reset() {
@@ -601,6 +1053,7 @@ class VoiceChannelControllerComponentTest {
       onRecognitionEndInput.set(null);
       onSynthesisSecondChunk.set(null);
       synthesisCancelled.set(false);
+      roomActor.set(null);
       deviceToolExecuted.set(false);
     }
 

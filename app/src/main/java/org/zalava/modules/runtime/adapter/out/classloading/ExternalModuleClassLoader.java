@@ -6,8 +6,10 @@ import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceConfigurationError;
@@ -23,6 +25,7 @@ import org.zalava.api.ZalavaModule;
 import org.zalava.api.ZalavaProvider;
 import org.zalava.modules.catalog.install.application.port.out.EnabledModuleRegistry;
 import org.zalava.modules.catalog.install.application.port.out.ModuleEnablement;
+import org.zalava.modules.catalog.install.application.port.out.ModuleEnablement.EnabledModule;
 import org.zalava.modules.runtime.ExternalZalavaModuleLoadingException;
 import org.zalava.modules.runtime.application.port.in.ExternalModuleLoading;
 import org.zalava.modules.runtime.domain.RuntimeCompatibility;
@@ -54,6 +57,11 @@ public final class ExternalModuleClassLoader implements ExternalModuleLoading {
   private final ProviderFactoryContext providerFactoryContext;
   private final List<URLClassLoader> classLoaders = new ArrayList<>();
   private boolean loaded;
+  private final Map<ZalavaModule, EnabledModule> installations = new IdentityHashMap<>();
+
+  public synchronized Map<ZalavaModule, EnabledModule> installations() {
+    return Collections.unmodifiableMap(new IdentityHashMap<>(installations));
+  }
 
   public ExternalModuleClassLoader(EnabledModuleRegistry enabledModuleRegistry) {
     this(enabledModuleRegistry, ProviderFactoryContext.empty());
@@ -106,6 +114,9 @@ public final class ExternalModuleClassLoader implements ExternalModuleLoading {
               .map(ServiceLoader.Provider::get)
               .toList();
       validateLoadedModules(List.of(enabled), modules, false);
+      modules.stream()
+          .filter(module -> module.getClass().getClassLoader() == classLoader)
+          .forEach(module -> installations.put(module, enabled));
       return modules;
     } catch (ServiceConfigurationError | RuntimeException exception) {
       close(classLoader);
@@ -134,6 +145,7 @@ public final class ExternalModuleClassLoader implements ExternalModuleLoading {
       }
     }
     classLoaders.clear();
+    installations.clear();
     if (failure != null) throw failure;
   }
 

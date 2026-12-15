@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.UnaryOperator;
 import org.zalava.api.extensions.speech.SpeechAudioFormat;
 import org.zalava.api.extensions.speech.SpeechCapabilities;
 import org.zalava.api.extensions.speech.SpeechException;
@@ -21,6 +22,7 @@ import org.zalava.assistant.chat.application.port.in.ActorChatQueries;
 import org.zalava.assistant.chat.application.port.in.ActorChatStreamListener;
 import org.zalava.assistant.chat.application.port.in.ChatProviderStatus;
 import org.zalava.assistant.chat.domain.ActorChatTurn;
+import org.zalava.assistant.chat.domain.ChatMessage;
 import org.zalava.assistant.conversation.application.port.in.ConversationContinuation;
 import org.zalava.assistant.conversation.domain.ConversationReference;
 import org.zalava.assistant.voice.application.port.in.VoiceChannelUseCases;
@@ -41,6 +43,8 @@ import org.zalava.tasks.domain.ActorTaskReference;
  * formatting, session re-verification, cancellation, and streaming speech synthesis.
  */
 public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
+  private static final System.Logger TIMING =
+      System.getLogger(DefaultVoiceChannelUseCases.class.getName());
   private static final int INPUT_CHUNK_BYTES = 16 * 1024;
   private static final BooleanSupplier ALWAYS_ACTIVE = () -> true;
 
@@ -51,6 +55,7 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
   private final ChatProviderStatus providerStatus;
   private final AccountStore accounts;
   private final VoiceChannelSettings settings;
+  private final UnaryOperator<String> replyRedactor;
   private final ConcurrentMap<TurnKey, CancelHandle> activeTurns = new ConcurrentHashMap<>();
 
   public DefaultVoiceChannelUseCases(
@@ -60,7 +65,8 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
       ConversationContinuation continuation,
       ChatProviderStatus providerStatus,
       AccountStore accounts,
-      VoiceChannelSettings settings) {
+      VoiceChannelSettings settings,
+      UnaryOperator<String> replyRedactor) {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.chatCommands = Objects.requireNonNull(chatCommands, "chatCommands");
     this.chatQueries = Objects.requireNonNull(chatQueries, "chatQueries");
@@ -68,6 +74,7 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
     this.providerStatus = Objects.requireNonNull(providerStatus, "providerStatus");
     this.accounts = Objects.requireNonNull(accounts, "accounts");
     this.settings = Objects.requireNonNull(settings, "settings");
+    this.replyRedactor = Objects.requireNonNull(replyRedactor, "replyRedactor");
   }
 
   @Override
@@ -146,19 +153,25 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
     }
     SpeechAudioFormat negotiated = VoiceAudioNegotiator.negotiateInput(contentType, capabilities);
 
+    long started = System.nanoTime();
     String transcript =
         transcribe(actor, turnId, recognition, negotiated, audioBytes, maxBytes, activeCheck);
 
+    long recognized = System.nanoTime();
     // Re-check session & account validity before invoking agent tools.
     requireActiveSession(actor, activeCheck);
 
     ChatTurnCollector collector = new ChatTurnCollector();
     ActorChatTurn turn = chatCommands.streamChat(actor, conversation, transcript, collector);
 
+    long answered = System.nanoTime();
     // Re-check after pending chat work so revoked sessions fail closed without delivering a reply.
     requireActiveSession(actor, activeCheck);
 
-    String replyText = collector.fullText(turn.text());
+    String replyText =
+        replyRedactor.apply(
+            persistedReply(actor, conversation, collector.runId())
+                .orElseGet(() -> collector.fullText(turn.text())));
     List<String> jobIds = turn.taskReferences().stream().map(ActorTaskReference::value).toList();
     String spokenText = SpokenReplyFormatter.format(replyText, settings.maxSpokenChars());
 
@@ -170,6 +183,13 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
     VoiceTurnStatus turnStatus =
         synthesisAvailable ? VoiceTurnStatus.COMPLETED : VoiceTurnStatus.SYNTHESIS_UNAVAILABLE;
 
+    TIMING.log(
+        System.Logger.Level.INFO,
+        "Voice turn run={0} recognitionMs={1} chatMs={2} replyPreparationMs={3}",
+        collector.runId(),
+        (recognized - started) / 1_000_000,
+        (answered - recognized) / 1_000_000,
+        (System.nanoTime() - answered) / 1_000_000);
     return new VoiceTurnResult(
         conversation.value(),
         transcript,
@@ -336,6 +356,22 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
         // Provider cleanup errors must not mask primary outcome or exception.
       }
     }
+  }
+
+  private Optional<String> persistedReply(
+      Actor actor, ConversationReference conversation, String runId) {
+    if (runId == null || runId.isBlank()) return Optional.empty();
+    List<ChatMessage> history = chatQueries.history(actor, conversation);
+    for (int index = history.size() - 1; index >= 0; index--) {
+      ChatMessage message = history.get(index);
+      if (message.role() == ChatMessage.Role.ASSISTANT
+          && runId.equals(message.runId())
+          && message.text() != null
+          && !message.text().isBlank()) {
+        return Optional.of(message.text());
+      }
+    }
+    return Optional.empty();
   }
 
   private Optional<SpeechRecognition> findRecognition() {

@@ -166,3 +166,9 @@ function waitForMediaEvent(target, event, signal, start) {
     }
   });
 }
+
+// /speak formats the source just as it does for manual playback. Only use
+// the preformatted preview when the full reply exceeds the HTTP input limit.
+export function automaticPlaybackText({ replyText, spokenText }) {
+  return replyText?.trim() && replyText.length <= 64_000 ? replyText : spokenText;
+}

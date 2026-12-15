@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
  */
 public final class SpokenReplyFormatter {
   private static final String NON_SPEAKABLE_FALLBACK =
-      "He completado la acción. Puedes ver los detalles en la pantalla.";
+      "Consulta los detalles de la respuesta en la pantalla.";
 
   private static final Pattern FENCED_CODE_BLOCK =
       Pattern.compile("```[^\\n]*\\n[\\s\\S]*?```|```[\\s\\S]*?```");

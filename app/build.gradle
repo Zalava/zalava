@@ -287,10 +287,25 @@ tasks.register('releasedModuleAcceptanceTest', Test) {
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
     maxParallelForks = 1
-    useJUnitPlatform { includeTags 'released-module-distributable' }
+    useJUnitPlatform {
+        includeTags 'released-module-distributable'
+        excludeTags 'local-linux-voice-module'
+    }
     systemProperty 'zalava.test.boot-jar', tasks.named('bootJar').flatMap { it.archiveFile }.get().asFile
     reports.html.required = true
     reports.junitXml.required = true
+    outputs.cacheIf { false }
+}
+
+tasks.register('localLinuxVoiceModuleAcceptanceTest', Test) {
+    group = 'verification'
+    description = 'Tests a locally built Linux voice module against a packaged host.'
+    dependsOn tasks.named('testClasses'), tasks.named('bootJar'), installPlaywrightChromium
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    maxParallelForks = 1
+    useJUnitPlatform { includeTags 'local-linux-voice-module' }
+    systemProperty 'zalava.test.boot-jar', tasks.named('bootJar').flatMap { it.archiveFile }.get().asFile
     outputs.cacheIf { false }
 }
 
