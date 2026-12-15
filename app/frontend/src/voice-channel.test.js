@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   isVoiceInputReady,
+  automaticPlaybackText,
   preferredRecorderMimeType,
   voiceErrorMessage,
   voiceStatusLabel,
@@ -58,4 +59,12 @@ test("voiceStatusLabel maps active voice states", () => {
   assert.match(voiceStatusLabel("processing"), /Transcribing/);
   assert.match(voiceStatusLabel("speaking"), /Speaking/);
   assert.equal(voiceStatusLabel("idle"), "");
+});
+
+test("automatic playback sends the same source as replay for a single formatting pass", () => {
+  const replyText = "**1.** No tengo permiso para detener el módulo.";
+  const spokenText = "1. No tengo permiso para detener el módulo.";
+  assert.equal(automaticPlaybackText({ replyText, spokenText }), replyText);
+  assert.equal(automaticPlaybackText({ replyText: "a".repeat(64_001), spokenText }), spokenText);
+  assert.equal(automaticPlaybackText({ spokenText }), spokenText);
 });

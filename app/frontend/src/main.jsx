@@ -26,6 +26,7 @@ import { registerHtmxSurfaceLifecycle } from "./surfaces/surface-mount.jsx";
 import { ZalavaA2uiSurface } from "./surfaces/ZalavaA2uiSurface.jsx";
 import {
   isVoiceInputReady,
+  automaticPlaybackText,
   openStreamingAudio,
   preferredRecorderMimeType,
   voiceErrorMessage,
@@ -757,7 +758,7 @@ function ZalavaRuntime({ children }) {
       }
       if (result.synthesisAvailable && !voiceMutedRef.current && result.spokenText) {
         await synthesizeAndPlay(
-          result.spokenText,
+          automaticPlaybackText(result),
           result.conversationId || targetConversationId,
           turnId,
           null,

@@ -95,7 +95,7 @@ class SpeechContractsTest {
 
     assertThat(new SpeechRecognition.Transcript("  hello  ").text()).isEqualTo("hello");
     assertThatThrownBy(() -> new SpeechRecognition.Transcript(" "))
-        .isInstanceOf(SpeechException.class);
+        .isInstanceOf(SpeechException.NoSpeechException.class);
     assertThatThrownBy(() -> new SpeechRecognition.Transcript(null))
         .isInstanceOf(SpeechException.class);
   }

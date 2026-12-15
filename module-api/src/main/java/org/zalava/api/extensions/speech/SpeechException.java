@@ -11,6 +11,13 @@ public class SpeechException extends RuntimeException {
     super(message, cause);
   }
 
+  /** Raised when recognition completes without any spoken text. */
+  public static final class NoSpeechException extends SpeechException {
+    public NoSpeechException() {
+      super("Recognition produced no speech");
+    }
+  }
+
   /** Raised when a session is used after closure. */
   public static final class ClosedSessionException extends SpeechException {
 

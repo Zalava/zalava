@@ -2,10 +2,12 @@ package org.zalava.modules.runtime;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import org.zalava.api.ProviderFactoryContext;
 import org.zalava.api.ZalavaModule;
 import org.zalava.modules.catalog.install.application.port.out.EnabledModuleRegistry;
 import org.zalava.modules.catalog.install.application.port.out.ModuleEnablement;
+import org.zalava.modules.catalog.install.application.port.out.ModuleEnablement.EnabledModule;
 import org.zalava.modules.runtime.adapter.out.classloading.ExternalModuleClassLoader;
 
 /** Compatibility facade for the external-module loading port. */
@@ -26,6 +28,10 @@ public final class ExternalZalavaModuleLoader
   @Override
   public List<ZalavaModule> loadModules() {
     return delegate.loadModules();
+  }
+
+  public Map<ZalavaModule, EnabledModule> installations() {
+    return delegate.installations();
   }
 
   /** Retained for runtime-package characterization tests during the compatibility period. */
