@@ -53,7 +53,13 @@ public class VoiceChannelConfiguration {
       RuntimeQueries runtime,
       VoiceProperties properties) {
     return new HouseholdVoice(
-        provisioning, auth, rooms.scopes(), actions, runtime, properties.toChannelSettings());
+        provisioning,
+        auth,
+        rooms.scopes(),
+        actions,
+        runtime,
+        properties.toChannelSettings(),
+        properties.getRoomLanguage());
   }
 
   @Bean

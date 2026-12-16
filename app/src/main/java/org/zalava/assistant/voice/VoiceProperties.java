@@ -2,14 +2,25 @@ package org.zalava.assistant.voice;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Objects;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.zalava.assistant.voice.domain.VoiceChannelSettings;
+import org.zalava.assistant.voice.household.application.HouseholdVoice.Language;
 import org.zalava.assistant.voice.household.application.RoomProvisioning;
 
 @ConfigurationProperties(prefix = "agent.voice")
 public class VoiceProperties {
 
   private Map<String, RoomProvisioning.Command> roomCommands = Map.of();
+  private Language roomLanguage = Language.EN;
+
+  public Language getRoomLanguage() {
+    return roomLanguage;
+  }
+
+  public void setRoomLanguage(Language roomLanguage) {
+    this.roomLanguage = Objects.requireNonNull(roomLanguage);
+  }
 
   public Map<String, RoomProvisioning.Command> getRoomCommands() {
     return roomCommands;

@@ -781,6 +781,7 @@ class ReleasedModuleDistributableAcceptanceTest {
         workspace.resolve("application.properties"),
         """
         server.forward-headers-strategy=framework
+        agent.voice.room-language=es
         agent.voice.room-commands.list.kind=SHARED_LIST_ADD
         agent.voice.room-commands.list.phrase=anota en la lista
         agent.voice.room-commands.list.provider=shopping-list-household
