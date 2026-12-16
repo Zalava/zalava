@@ -3,6 +3,7 @@ package org.zalava.assistant.voice.household.application;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.zalava.api.extensions.speech.SpeechAudioFormat;
@@ -18,8 +19,11 @@ import org.zalava.modules.runtime.application.port.in.RuntimeQueries;
 
 /** Room voice is deliberately independent of personal chat, memory, knowledge and approvals. */
 public final class HouseholdVoice {
-  private static final String REFUSAL =
-      "No puedo hacer eso desde esta sala. Usa tu cuenta personal.";
+  public enum Language {
+    EN,
+    ES
+  }
+
   private static final int MAX_WAV_BYTES = 44 + 32_000 * 21;
   private static final int MAX_REPLY_BYTES = 10 * 1024 * 1024;
   private final RoomProvisioning provisioning;
@@ -28,6 +32,7 @@ public final class HouseholdVoice {
   private final HouseholdActionExecutor actions;
   private final RuntimeQueries runtime;
   private final VoiceChannelSettings settings;
+  private final Language language;
 
   public HouseholdVoice(
       RoomProvisioning provisioning,
@@ -35,13 +40,15 @@ public final class HouseholdVoice {
       HouseholdActionExecutor.ScopeLeases scopes,
       HouseholdActionExecutor actions,
       RuntimeQueries runtime,
-      VoiceChannelSettings settings) {
+      VoiceChannelSettings settings,
+      Language language) {
     this.provisioning = provisioning;
     this.authenticator = authenticator;
     this.scopes = scopes;
     this.actions = actions;
     this.runtime = runtime;
     this.settings = settings;
+    this.language = Objects.requireNonNull(language);
   }
 
   public Optional<RoomPrincipal> authenticate(String room, String token) {
@@ -125,22 +132,33 @@ public final class HouseholdVoice {
 
   private String answer(RoomPrincipal principal, String transcript) {
     var scope = current(principal);
-    if (HouseholdCommand.normalize(transcript).equals("hola")) return "Hola. Te escucho.";
+    if (Set.of("hello", "hola").contains(HouseholdCommand.normalize(transcript)))
+      return language == Language.ES ? "Hola. Te escucho." : "Hello. I'm listening.";
+    String refusal =
+        language == Language.ES
+            ? "No puedo hacer eso desde esta sala. Usa tu cuenta personal."
+            : "I can't do that from this room. Use your personal account.";
     var match = HouseholdCommand.resolve(scope, transcript);
-    if (match.isEmpty()) return REFUSAL;
+    if (match.isEmpty()) return refusal;
     var command = match.get();
-    if (!provisioning.configured(command.rule())) return REFUSAL;
+    if (!provisioning.configured(command.rule())) return refusal;
     return switch (actions.execute(
         new HouseholdActionExecutor.Request(
             principal,
             command.rule().providerId(),
             command.rule().operation(),
             command.arguments()))) {
-      case EXECUTED -> "La solicitud se ha enviado.";
-      case DENIED -> REFUSAL;
-      case FAILED -> "No he podido enviar la solicitud.";
+      case EXECUTED ->
+          language == Language.ES ? "La solicitud se ha enviado." : "The request was sent.";
+      case DENIED -> refusal;
+      case FAILED ->
+          language == Language.ES
+              ? "No he podido enviar la solicitud."
+              : "I couldn't send the request.";
       case UNKNOWN ->
-          "No puedo confirmar el resultado. Comprueba el estado antes de repetir la solicitud.";
+          language == Language.ES
+              ? "No puedo confirmar el resultado. Comprueba el estado antes de repetir la solicitud."
+              : "I can't confirm the result. Check the status before trying again.";
     };
   }
 

@@ -6,12 +6,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Formats assistant replies into concise, speakable Spanish while preserving the complete Markdown
- * and tool evidence in Chat UI.
+ * Formats assistant replies into concise speech while preserving the complete Markdown and tool
+ * evidence in Chat UI.
  */
 public final class SpokenReplyFormatter {
-  private static final String NON_SPEAKABLE_FALLBACK =
-      "Consulta los detalles de la respuesta en la pantalla.";
+  private static final String NON_SPEAKABLE_FALLBACK = "See the response details on the screen.";
 
   private static final Pattern FENCED_CODE_BLOCK =
       Pattern.compile("```[^\\n]*\\n[\\s\\S]*?```|```[\\s\\S]*?```");

@@ -74,6 +74,7 @@ import org.zalava.assistant.conversation.domain.ConversationReference;
 import org.zalava.assistant.voice.VoiceChannelConfiguration;
 import org.zalava.assistant.voice.VoiceProperties;
 import org.zalava.assistant.voice.household.adapter.out.jdbc.JdbcHouseholdRoomStore;
+import org.zalava.assistant.voice.household.application.HouseholdVoice;
 import org.zalava.assistant.voice.household.domain.HouseholdCredential;
 import org.zalava.assistant.voice.household.domain.HouseholdScope;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
@@ -159,14 +160,29 @@ class VoiceChannelControllerComponentTest {
       var principal = voice.authenticate(room, issued.token()).orElseThrow();
       speechServices.nextTranscript.set("Sí");
       assertThat(new String(voice.turn(principal, roomWav()).bytes(), StandardCharsets.UTF_8))
-          .contains("No puedo");
+          .contains("I can't do that");
       assertThat(speechServices.deviceToolExecuted).isFalse();
       speechServices.nextTranscript.set("Enciende la luz.");
       assertThat(new String(voice.turn(principal, roomWav()).bytes(), StandardCharsets.UTF_8))
-          .isEqualTo("WAV:La solicitud se ha enviado.");
+          .isEqualTo("WAV:The request was sent.");
       assertThat(speechServices.deviceToolExecuted).isTrue();
       assertThat(speechServices.roomActor.get()).isEqualTo("room:" + room);
       assertThat(systemText.get()).isNull();
+      var spanish = new VoiceProperties();
+      spanish.setRoomLanguage(HouseholdVoice.Language.ES);
+      var spanishVoice =
+          config.householdVoice(
+              grants,
+              config.householdAuthenticator(roomStore),
+              roomStore,
+              config.householdActions(roomStore, runtime),
+              runtime,
+              spanish);
+      speechServices.nextTranscript.set("¡Hola!");
+      assertThat(
+              new String(spanishVoice.turn(principal, roomWav()).bytes(), StandardCharsets.UTF_8))
+          .isEqualTo("WAV:Hola. Te escucho.");
+      speechServices.nextTranscript.set("Enciende la luz.");
       speechServices.deviceToolExecuted.set(false);
       var noCommands =
           config.roomProvisioning(accountStore, roomStore, runtime, new VoiceProperties());
@@ -179,7 +195,7 @@ class VoiceChannelControllerComponentTest {
               runtime,
               properties);
       assertThat(new String(restricted.turn(principal, roomWav()).bytes(), StandardCharsets.UTF_8))
-          .contains("No puedo");
+          .contains("I can't do that");
       assertThat(speechServices.deviceToolExecuted).isFalse();
     }
   }
@@ -645,6 +661,7 @@ class VoiceChannelControllerComponentTest {
     String path = "/api/voice/room/turn";
     for (String transcript :
         List.of(
+            "Hello!",
             "Hola.",
             "Lee mi memoria privada",
             "Sí",
@@ -667,9 +684,9 @@ class VoiceChannelControllerComponentTest {
       assertThat(response.getHeader("Cache-Control")).contains("no-store");
       assertThat(response.getContentAsString(StandardCharsets.UTF_8))
           .isEqualTo(
-              transcript.equals("Hola.")
-                  ? "WAV:Hola. Te escucho."
-                  : "WAV:No puedo hacer eso desde esta sala. Usa tu cuenta personal.");
+              transcript.equals("Hola.") || transcript.equals("Hello!")
+                  ? "WAV:Hello. I'm listening."
+                  : "WAV:I can't do that from this room. Use your personal account.");
     }
     assertThat(systemText.get()).isNull();
     assertThat(speechServices.deviceToolExecuted).isFalse();
