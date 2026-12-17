@@ -9,8 +9,24 @@ public final class InvocationChannelContext {
   private static final ThreadLocal<String> CURRENT = new ThreadLocal<>();
   private static final ThreadLocal<String> CONVERSATION = new ThreadLocal<>();
   private static final ThreadLocal<String> RUN = new ThreadLocal<>();
+  private static final ThreadLocal<Boolean> VOICE = new ThreadLocal<>();
 
   private InvocationChannelContext() {}
+
+  public static <T> T callVoice(Supplier<T> operation) {
+    Boolean previous = VOICE.get();
+    VOICE.set(Boolean.TRUE);
+    try {
+      return operation.get();
+    } finally {
+      if (previous == null) VOICE.remove();
+      else VOICE.set(previous);
+    }
+  }
+
+  public static boolean isVoice() {
+    return Boolean.TRUE.equals(VOICE.get()) || "voice".equals(CURRENT.get());
+  }
 
   public static <T> T call(String channel, Supplier<T> operation) {
     String previous = CURRENT.get();

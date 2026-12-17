@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import org.zalava.api.extensions.speech.SpeechAudioFormat;
 import org.zalava.api.extensions.speech.SpeechCapabilities;
@@ -35,6 +36,7 @@ import org.zalava.assistant.voice.domain.VoiceTurnResult;
 import org.zalava.assistant.voice.domain.VoiceTurnStatus;
 import org.zalava.identity.accounts.application.port.out.AccountStore;
 import org.zalava.identity.accounts.domain.Actor;
+import org.zalava.identity.channels.application.InvocationChannelContext;
 import org.zalava.modules.runtime.application.port.in.RuntimeQueries;
 import org.zalava.tasks.domain.ActorTaskReference;
 
@@ -56,6 +58,7 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
   private final AccountStore accounts;
   private final VoiceChannelSettings settings;
   private final UnaryOperator<String> replyRedactor;
+  private final Supplier<String> primaryLanguage;
   private final ConcurrentMap<TurnKey, CancelHandle> activeTurns = new ConcurrentHashMap<>();
 
   public DefaultVoiceChannelUseCases(
@@ -67,6 +70,28 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
       AccountStore accounts,
       VoiceChannelSettings settings,
       UnaryOperator<String> replyRedactor) {
+    this(
+        runtime,
+        chatCommands,
+        chatQueries,
+        continuation,
+        providerStatus,
+        accounts,
+        settings,
+        replyRedactor,
+        () -> "en");
+  }
+
+  public DefaultVoiceChannelUseCases(
+      RuntimeQueries runtime,
+      ActorChatCommands chatCommands,
+      ActorChatQueries chatQueries,
+      ConversationContinuation continuation,
+      ChatProviderStatus providerStatus,
+      AccountStore accounts,
+      VoiceChannelSettings settings,
+      UnaryOperator<String> replyRedactor,
+      Supplier<String> primaryLanguage) {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.chatCommands = Objects.requireNonNull(chatCommands, "chatCommands");
     this.chatQueries = Objects.requireNonNull(chatQueries, "chatQueries");
@@ -75,6 +100,7 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
     this.accounts = Objects.requireNonNull(accounts, "accounts");
     this.settings = Objects.requireNonNull(settings, "settings");
     this.replyRedactor = Objects.requireNonNull(replyRedactor, "replyRedactor");
+    this.primaryLanguage = Objects.requireNonNull(primaryLanguage, "primaryLanguage");
   }
 
   @Override
@@ -162,7 +188,9 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
     requireActiveSession(actor, activeCheck);
 
     ChatTurnCollector collector = new ChatTurnCollector();
-    ActorChatTurn turn = chatCommands.streamChat(actor, conversation, transcript, collector);
+    ActorChatTurn turn =
+        InvocationChannelContext.callVoice(
+            () -> chatCommands.streamChat(actor, conversation, transcript, collector));
 
     long answered = System.nanoTime();
     // Re-check after pending chat work so revoked sessions fail closed without delivering a reply.
@@ -173,7 +201,8 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
             persistedReply(actor, conversation, collector.runId())
                 .orElseGet(() -> collector.fullText(turn.text())));
     List<String> jobIds = turn.taskReferences().stream().map(ActorTaskReference::value).toList();
-    String spokenText = SpokenReplyFormatter.format(replyText, settings.maxSpokenChars());
+    String spokenText =
+        SpokenReplyFormatter.format(replyText, settings.maxSpokenChars(), primaryLanguage.get());
 
     Optional<SpeechAudioFormat> outputFormat =
         findSynthesis()
@@ -229,7 +258,8 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
                         VoiceChannelException.Reason.SYNTHESIS_UNAVAILABLE,
                         "Speech synthesis provider declared no playable audio format."));
 
-    String spokenText = SpokenReplyFormatter.format(text, settings.maxSpokenChars());
+    String spokenText =
+        SpokenReplyFormatter.format(text, settings.maxSpokenChars(), primaryLanguage.get());
     if (spokenText.isBlank()) {
       throw new VoiceChannelException(
           VoiceChannelException.Reason.INVALID_AUDIO, "There is no speakable reply text.");
