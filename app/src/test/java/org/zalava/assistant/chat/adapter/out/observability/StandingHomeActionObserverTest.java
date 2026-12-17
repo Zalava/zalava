@@ -211,6 +211,65 @@ class StandingHomeActionObserverTest {
     assertThat(captured.getValue().success()).isFalse();
   }
 
+  @Test
+  void recordsChatConfirmationSettingExecutionsWithValidProvenance() {
+    var store = mock(StandingHomeActionEvidenceStore.class);
+    var observer = new StandingHomeActionObserver(store);
+    Actor actor = new Actor(new AccountId(UUID.randomUUID()));
+    String owned =
+        new ActorConversationId(actor, new ConversationReference(UUID.randomUUID().toString()))
+            .value();
+    observer.observe(
+        observation(
+            actor,
+            Map.of(
+                "approvalPolicy",
+                "chat-confirmation-setting",
+                "zalavaAuditHomeModuleId",
+                "zalava-module-home-assistant",
+                "permissionPolicyChannel",
+                "web",
+                "conversationId",
+                owned,
+                "zalavaAuditHomeExecutionId",
+                UUID.randomUUID().toString(),
+                InvocationChannelContext.RUN_ID,
+                UUID.randomUUID().toString()),
+            Map.of("domain", "light", "action", "turn_on", "entityId", "light.room"),
+            ZalavaOperationResult.success(Map.of("accepted", true))));
+    var captured = ArgumentCaptor.forClass(Evidence.class);
+    verify(store).record(any(), captured.capture());
+    assertThat(captured.getValue().success()).isTrue();
+  }
+
+  @Test
+  void ignoresObservationsWithoutApprovalPolicyWithoutThrowing() {
+    var store = mock(StandingHomeActionEvidenceStore.class);
+    var observer = new StandingHomeActionObserver(store);
+    Actor actor = new Actor(new AccountId(UUID.randomUUID()));
+    String owned =
+        new ActorConversationId(actor, new ConversationReference(UUID.randomUUID().toString()))
+            .value();
+    assertThatCode(
+            () ->
+                observer.observe(
+                    observation(
+                        actor,
+                        Map.of(
+                            "zalavaAuditHomeModuleId",
+                            "zalava-module-home-assistant",
+                            "permissionPolicyChannel",
+                            "web",
+                            "conversationId",
+                            owned,
+                            "zalavaAuditHomeExecutionId",
+                            UUID.randomUUID().toString()),
+                        Map.of("domain", "light", "action", "turn_on", "entityId", "light.room"),
+                        ZalavaOperationResult.success(Map.of("accepted", true)))))
+        .doesNotThrowAnyException();
+    verifyNoInteractions(store);
+  }
+
   private static ToolInvocationObservation observation(
       Actor actor,
       Map<String, String> attributes,

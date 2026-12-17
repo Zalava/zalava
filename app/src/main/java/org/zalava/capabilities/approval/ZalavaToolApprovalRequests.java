@@ -150,6 +150,33 @@ public class ZalavaToolApprovalRequests {
   }
 
   public static final String EXECUTION_OUTCOME = "approvalExecutionOutcome";
+  public static final String DECISION_FEEDBACK = "approvalDecisionFeedback";
+
+  public synchronized void recordDecisionFeedback(String requestId, String feedback) {
+    if (feedback == null || feedback.isBlank()) return;
+    Entry existing = find(requestId);
+    Map<String, String> attributes = new LinkedHashMap<>(existing.attributes());
+    attributes.put(DECISION_FEEDBACK, feedback);
+    replace(
+        existing,
+        existing.withPolicy(existing.scope(), Map.copyOf(attributes), existing.decidedAt()));
+  }
+
+  public synchronized boolean hasDirectApprovalForRun(String runId) {
+    if (runId == null || runId.isBlank()) return false;
+    return entries.stream()
+        .anyMatch(
+            entry ->
+                entry.taskReference() == null
+                    && !entry.attributes().containsKey(ACTOR_TASK_REFERENCE)
+                    && runId.equals(runIdOf(entry.attributes())));
+  }
+
+  public static String runIdOf(Map<String, String> attributes) {
+    if (attributes == null) return "";
+    String runId = attributes.getOrDefault(InvocationChannelContext.RUN_ID, "");
+    return !runId.isBlank() ? runId : attributes.getOrDefault("agentRunId", "");
+  }
 
   public synchronized void recordExecutionOutcome(String requestId, boolean succeeded) {
     Entry existing = find(requestId);
@@ -433,9 +460,9 @@ public class ZalavaToolApprovalRequests {
     if (!"web".equals(context.attributes().get("permissionPolicyChannel"))
         || context.attributes().containsKey(ACTOR_TASK_REFERENCE)
         || context.attributes().getOrDefault("conversationId", "").isBlank()) return true;
-    String runId = context.attributes().getOrDefault(InvocationChannelContext.RUN_ID, "");
+    String runId = runIdOf(context.attributes());
     return !runId.isBlank()
-        && runId.equals(entry.attributes().get(InvocationChannelContext.RUN_ID))
+        && runId.equals(runIdOf(entry.attributes()))
         && context
             .attributes()
             .get("conversationId")
@@ -661,8 +688,21 @@ public class ZalavaToolApprovalRequests {
   }
 
   private Entry replace(Entry existing, Entry replacement) {
-    entries.remove(existing);
-    entries.addFirst(replacement);
+    List<Entry> updated = new ArrayList<>(entries.size());
+    boolean replaced = false;
+    for (Entry item : entries) {
+      if (!replaced && item == existing) {
+        updated.add(replacement);
+        replaced = true;
+      } else {
+        updated.add(item);
+      }
+    }
+    if (!replaced) {
+      updated.addFirst(replacement);
+    }
+    entries.clear();
+    entries.addAll(updated);
     persist(replacement);
     return replacement;
   }
