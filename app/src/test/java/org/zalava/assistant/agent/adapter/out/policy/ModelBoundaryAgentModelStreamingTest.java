@@ -189,6 +189,39 @@ class ModelBoundaryAgentModelStreamingTest {
     assertThat(String.join("", deltas)).isEqualTo(streamed);
   }
 
+  @Test
+  void longConfiguredSecretDoesNotHoldBackShortNonMatchingPrefixChunk() {
+    String longSecret = "s".repeat(120);
+    ModelBoundary boundary = new ModelBoundary(1000, longSecret);
+    List<String> emittedDuringChunk1 = new ArrayList<>();
+    SpringAiAgentModel delegate = mock(SpringAiAgentModel.class);
+    when(delegate.conversational(anyString(), anyString(), anyList(), any()))
+        .thenAnswer(
+            invocation -> {
+              Consumer<String> deltas = invocation.getArgument(3);
+              deltas.accept("Encendida.");
+              emittedDuringChunk1.addAll(List.of("checked"));
+              deltas.accept(" Lista.");
+              return "Encendida. Lista.";
+            });
+    ModelBoundaryAgentModel model = new ModelBoundaryAgentModel(delegate, boundary);
+
+    List<String> deltas = new ArrayList<>();
+    String result =
+        model.conversational(
+            "c1",
+            "p",
+            List.of(),
+            delta -> {
+              if (emittedDuringChunk1.isEmpty()) {
+                deltas.add(delta);
+              }
+            });
+
+    assertThat(result).isEqualTo("Encendida. Lista.");
+    assertThat(deltas).containsExactly("Encendida.");
+  }
+
   /**
    * A boundary whose {@code redact} is the given function; identity input, no secrets, and the
    * given reported maximum secret length (drives the streaming hold-back window).

@@ -20,5 +20,7 @@ public interface OperationalMetrics {
 
   default void knowledgeLifecycle(String operation, String outcome) {}
 
+  default void agentStage(String stage, long durationMillis) {}
+
   record ContextUse(String sourceCategory, int charactersUsed) {}
 }

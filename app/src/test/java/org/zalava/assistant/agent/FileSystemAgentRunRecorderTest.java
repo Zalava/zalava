@@ -150,6 +150,31 @@ class FileSystemAgentRunRecorderTest {
     assertThat(recorder.recent(second)).isEmpty();
   }
 
+  @Test
+  void cachedDirectoryIndexInvalidatesOnRecordAndExternalDeletion() throws IOException {
+    FileSystemAgentRunRecorder recorder =
+        new FileSystemAgentRunRecorder(new FileSystemResource(workspaceDir));
+    AgentRun first = record("run-1", "conversation-1", Instant.parse("2026-06-20T10:00:00Z"));
+    AgentRun second = record("run-2", "conversation-1", Instant.parse("2026-06-20T10:00:05Z"));
+
+    recorder.record(first);
+    List<AgentRun> cachedRead = recorder.recent();
+    assertThat(recorder.recent()).isSameAs(cachedRead).containsExactly(first);
+
+    recorder.record(second);
+    assertThat(recorder.recent()).containsExactly(first, second);
+
+    try (var paths = Files.list(workspaceDir.resolve("agent-runs"))) {
+      Path secondFile =
+          paths
+              .filter(path -> path.getFileName().toString().contains("run-2"))
+              .findFirst()
+              .orElseThrow();
+      Files.delete(secondFile);
+    }
+    assertThat(recorder.recent()).containsExactly(first);
+  }
+
   private static AgentRun record(String id, String conversationId, Instant startedAt) {
     return new AgentRun(
         id,

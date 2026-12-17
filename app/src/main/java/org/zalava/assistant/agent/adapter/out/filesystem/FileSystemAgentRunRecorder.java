@@ -5,9 +5,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +32,9 @@ public class FileSystemAgentRunRecorder implements AgentRunStore, ActorRunStore 
 
   private final Path recordsDir;
   private final ActorScopedPaths actorPaths;
+  private final Map<Path, CachedDirectory> directoryCache = new HashMap<>();
+
+  private record CachedDirectory(FileTime lastModified, int fileCount, List<AgentRun> runs) {}
 
   public FileSystemAgentRunRecorder(@Value("${agent.workspace:Unknown}") Resource workspaceDir)
       throws IOException {
@@ -46,6 +51,7 @@ public class FileSystemAgentRunRecorder implements AgentRunStore, ActorRunStore 
           YamlParser.serialize(new YamlDocument(frontmatter(record), null)),
           StandardOpenOption.CREATE,
           StandardOpenOption.TRUNCATE_EXISTING);
+      directoryCache.remove(recordsDir);
     } catch (IOException ex) {
       throw new RuntimeException("Failed to save agent run record: " + record.id(), ex);
     }
@@ -58,8 +64,10 @@ public class FileSystemAgentRunRecorder implements AgentRunStore, ActorRunStore 
 
   @Override
   public synchronized void record(Actor actor, AgentRun record) {
+    Path directory = actorPaths.directory(actor, "agent-runs");
     Path file = actorPaths.file(actor, "agent-runs", fileName(record));
     write(file, record);
+    directoryCache.remove(directory);
   }
 
   @Override
@@ -75,16 +83,35 @@ public class FileSystemAgentRunRecorder implements AgentRunStore, ActorRunStore 
   private static final String KEY_MODEL = "model";
   private static final String KEY_PROVIDER = "provider";
 
-  private static List<AgentRun> recent(Path directory) {
-    if (!Files.exists(directory)) return List.of();
-    try (Stream<Path> files = Files.list(directory)) {
-      return files
-          .filter(Files::isRegularFile)
-          .filter(path -> path.getFileName().toString().endsWith(".yaml"))
-          .map(FileSystemAgentRunRecorder::readRecord)
-          .flatMap(Optional::stream)
-          .sorted(Comparator.comparing(AgentRun::startedAt).thenComparing(AgentRun::id))
-          .toList();
+  private List<AgentRun> recent(Path directory) {
+    if (!Files.exists(directory)) {
+      directoryCache.remove(directory);
+      return List.of();
+    }
+    try {
+      FileTime lastModified = Files.getLastModifiedTime(directory);
+      List<Path> yamlFiles;
+      try (Stream<Path> files = Files.list(directory)) {
+        yamlFiles =
+            files
+                .filter(Files::isRegularFile)
+                .filter(path -> path.getFileName().toString().endsWith(".yaml"))
+                .toList();
+      }
+      CachedDirectory cached = directoryCache.get(directory);
+      if (cached != null
+          && cached.fileCount() == yamlFiles.size()
+          && cached.lastModified().equals(lastModified)) {
+        return cached.runs();
+      }
+      List<AgentRun> runs =
+          yamlFiles.stream()
+              .map(FileSystemAgentRunRecorder::readRecord)
+              .flatMap(Optional::stream)
+              .sorted(Comparator.comparing(AgentRun::startedAt).thenComparing(AgentRun::id))
+              .toList();
+      directoryCache.put(directory, new CachedDirectory(lastModified, yamlFiles.size(), runs));
+      return runs;
     } catch (IOException ex) {
       throw new RuntimeException("Failed to list agent run records", ex);
     }
