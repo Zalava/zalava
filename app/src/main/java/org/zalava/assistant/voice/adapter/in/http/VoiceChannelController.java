@@ -132,6 +132,7 @@ public final class VoiceChannelController {
           case CONVERSATION_NOT_FOUND -> HttpStatus.NOT_FOUND;
           case CONVERSATION_READ_ONLY, CANCELLED -> HttpStatus.CONFLICT;
           case INVALID_AUDIO, UNSUPPORTED_FORMAT -> HttpStatus.BAD_REQUEST;
+          case NO_SPEECH -> HttpStatus.UNPROCESSABLE_ENTITY;
           case LIMIT_EXCEEDED -> HttpStatus.PAYLOAD_TOO_LARGE;
           case RECOGNITION_UNAVAILABLE, SYNTHESIS_UNAVAILABLE, MODEL_NOT_CONFIGURED ->
               HttpStatus.SERVICE_UNAVAILABLE;

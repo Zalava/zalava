@@ -75,6 +75,34 @@ class HouseholdScopeTest {
   }
 
   @Test
+  void matchesPhrasesAccentInsensitivelyWhilePreservingFreeTextAccents() {
+    var lounge =
+        new Rule(
+            "enciende la luz del salón",
+            "provider",
+            generation,
+            "action",
+            new ObjectFields(
+                Map.of(
+                    "domain", new Field(true, new Exact("light")),
+                    "target", new Field(true, new Exact("light.living_room")))));
+    var accentedScope =
+        new HouseholdScope("living-room", 1, Status.ACTIVE, List.of(lounge, shopping));
+
+    assertThat(
+            HouseholdCommand.resolve(accentedScope, "Enciende la luz del salon.")
+                .orElseThrow()
+                .arguments())
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.of("domain", "light", "target", "light.living_room"));
+    assertThat(
+            HouseholdCommand.resolve(accentedScope, "Anade a la lista café.")
+                .orElseThrow()
+                .arguments())
+        .containsExactlyInAnyOrderEntriesOf(Map.of("list", "household", "item", "café"));
+  }
+
+  @Test
   void permitsOnlyTheConfiguredProviderGenerationOperationTargetAndArguments() {
     var args =
         Map.of("domain", "light", "target", "light.living_room", "data", Map.of("brightness", 50L));

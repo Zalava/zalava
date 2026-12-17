@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   isVoiceInputReady,
+  MICROPHONE_CONSTRAINTS,
   automaticPlaybackText,
   preferredRecorderMimeType,
   voiceErrorMessage,
@@ -28,6 +29,7 @@ test("preferredRecorderMimeType respects provider accepted types and browser sup
 
 test("voiceErrorMessage maps server codes into clear recovery messages", () => {
   assert.match(voiceErrorMessage(401, { code: "SESSION_REVOKED" }), /Sign in again/);
+  assert.match(voiceErrorMessage(422, { code: "NO_SPEECH" }), /didn't catch any speech/);
   assert.match(voiceErrorMessage(413, { code: "LIMIT_EXCEEDED" }), /shorter message/);
   assert.match(voiceErrorMessage(503, { code: "RECOGNITION_UNAVAILABLE" }), /speech recognition/);
   assert.equal(
@@ -67,4 +69,14 @@ test("automatic playback sends the same source as replay for a single formatting
   assert.equal(automaticPlaybackText({ replyText, spokenText }), replyText);
   assert.equal(automaticPlaybackText({ replyText: "a".repeat(64_001), spokenText }), spokenText);
   assert.equal(automaticPlaybackText({ spokenText }), spokenText);
+});
+
+test("MICROPHONE_CONSTRAINTS enables browser echo cancellation, noise suppression, and AGC", () => {
+  assert.deepEqual(MICROPHONE_CONSTRAINTS, {
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  });
 });

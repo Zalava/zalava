@@ -71,6 +71,7 @@ class VoiceChannelControllerTest {
     assertErrorStatus(VoiceChannelException.Reason.CANCELLED, HttpStatus.CONFLICT);
     assertErrorStatus(VoiceChannelException.Reason.INVALID_AUDIO, HttpStatus.BAD_REQUEST);
     assertErrorStatus(VoiceChannelException.Reason.UNSUPPORTED_FORMAT, HttpStatus.BAD_REQUEST);
+    assertErrorStatus(VoiceChannelException.Reason.NO_SPEECH, HttpStatus.UNPROCESSABLE_ENTITY);
     assertErrorStatus(VoiceChannelException.Reason.LIMIT_EXCEEDED, HttpStatus.PAYLOAD_TOO_LARGE);
     assertErrorStatus(
         VoiceChannelException.Reason.RECOGNITION_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);

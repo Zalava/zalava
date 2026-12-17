@@ -26,6 +26,7 @@ import { registerHtmxSurfaceLifecycle } from "./surfaces/surface-mount.jsx";
 import { ZalavaA2uiSurface } from "./surfaces/ZalavaA2uiSurface.jsx";
 import {
   isVoiceInputReady,
+  MICROPHONE_CONSTRAINTS,
   automaticPlaybackText,
   openStreamingAudio,
   preferredRecorderMimeType,
@@ -903,7 +904,7 @@ function ZalavaRuntime({ children }) {
           mediaRecorderRef.current?.recorder?.stop();
           return;
         }
-        if (voicePreparingRef.current || voiceState !== "idle") return;
+        if (voicePreparingRef.current || (voiceState !== "idle" && voiceState !== "speaking")) return;
         const activeConversation = conversationIdRef.current;
         if (!activeConversation || !providerConfigured || !canSend) return;
         if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
@@ -919,7 +920,15 @@ function ZalavaRuntime({ children }) {
         setVoiceState("preparing");
         let stream;
         try {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          try {
+            stream = await navigator.mediaDevices.getUserMedia(MICROPHONE_CONSTRAINTS);
+          } catch (constraintError) {
+            if (constraintError?.name === "OverconstrainedError" || constraintError?.name === "TypeError") {
+              stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            } else {
+              throw constraintError;
+            }
+          }
         } catch {
           voicePreparingRef.current = false;
           setVoiceState("idle");
@@ -1316,7 +1325,7 @@ function Chat() {
     continuing,
     pending,
     conversationAction,
-    voiceBusy: voiceBusy || voiceState === "speaking",
+    voiceBusy,
   });
   const activeVoiceLabel = voiceStatusLabel(voiceState);
 

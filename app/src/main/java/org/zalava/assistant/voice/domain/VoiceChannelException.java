@@ -30,6 +30,7 @@ public final class VoiceChannelException extends RuntimeException {
     INVALID_AUDIO,
     UNSUPPORTED_FORMAT,
     LIMIT_EXCEEDED,
+    NO_SPEECH,
     CANCELLED,
     DEADLINE_EXCEEDED,
     PROVIDER_FAILED

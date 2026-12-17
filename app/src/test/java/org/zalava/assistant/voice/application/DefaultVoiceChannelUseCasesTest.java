@@ -501,6 +501,15 @@ class DefaultVoiceChannelUseCasesTest {
         .extracting(VoiceChannelException::reason)
         .isEqualTo(VoiceChannelException.Reason.DEADLINE_EXCEEDED);
 
+    doThrow(new SpeechException.NoSpeechException()).when(failingOpen).open(any());
+    assertThatExceptionOfType(VoiceChannelException.class)
+        .isThrownBy(
+            () ->
+                useCases.submitVoiceTurn(
+                    actor, conversation, "audio/wav", new byte[] {1, 2}, "t-nospeech", () -> true))
+        .extracting(VoiceChannelException::reason)
+        .isEqualTo(VoiceChannelException.Reason.NO_SPEECH);
+
     doThrow(new SpeechException.UnsupportedFormatException("Bad format"))
         .when(failingOpen)
         .open(any());

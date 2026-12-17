@@ -429,6 +429,12 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
 
   private static VoiceChannelException mapSpeechException(
       SpeechException exception, String fallbackMessage) {
+    if (exception instanceof SpeechException.NoSpeechException) {
+      return new VoiceChannelException(
+          VoiceChannelException.Reason.NO_SPEECH,
+          "No speech was detected. Try speaking again.",
+          exception);
+    }
     if (exception instanceof SpeechException.UnsupportedFormatException) {
       return new VoiceChannelException(
           VoiceChannelException.Reason.UNSUPPORTED_FORMAT, exception.getMessage(), exception);
