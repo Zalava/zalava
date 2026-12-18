@@ -2,6 +2,7 @@ package org.zalava.assistant.chat.ws;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -89,6 +90,7 @@ final class UiApprovalDecisions {
     AccountRole role = actors.roleForLogin(loginName);
     Instant now = Instant.now();
     return directApprovals.recent(actor, role).stream()
+        .sorted(CHRONOLOGICAL_ORDER)
         .map(entry -> toDirectPermission(entry, actor, now))
         .filter(
             permission ->
@@ -97,11 +99,29 @@ final class UiApprovalDecisions {
         .toList();
   }
 
+  private static final Comparator<ZalavaToolApprovalRequests.Entry> CHRONOLOGICAL_ORDER =
+      Comparator.comparing(
+              (ZalavaToolApprovalRequests.Entry entry) -> parseCreatedAt(entry.createdAt()),
+              Comparator.nullsLast(Comparator.naturalOrder()))
+          .thenComparing(
+              entry -> entry.createdAt() == null ? "" : entry.createdAt(),
+              Comparator.naturalOrder())
+          .thenComparing(ZalavaToolApprovalRequests.Entry::requestId);
+
+  private static Instant parseCreatedAt(String raw) {
+    if (raw == null || raw.isBlank()) return null;
+    try {
+      return Instant.parse(raw);
+    } catch (DateTimeParseException ignored) {
+      return null;
+    }
+  }
+
   private UiEvent.DirectPermission toDirectPermission(
       ZalavaToolApprovalRequests.Entry entry, Actor actor, Instant now) {
     UiApprovalStatus status = approvalStatus(entry, now);
     String conversationId = publicConversationId(entry, actor);
-    String runId = entry.attributes().getOrDefault("agentRunId", "");
+    String runId = ZalavaToolApprovalRequests.runIdOf(entry.attributes());
     String actionLabel = boundary.redact(entry.toolName());
     String targetLabel = boundary.redact(entry.providerId());
     String impactLabel =
@@ -109,6 +129,11 @@ final class UiApprovalDecisions {
             ? "Modifies state (requires approval)"
             : "Read-only access (requires confirmation)";
     String expiresAt = entry.attributes().getOrDefault("permissionPolicyExpiresAt", "");
+    String rawFeedback = entry.attributes().get(ZalavaToolApprovalRequests.DECISION_FEEDBACK);
+    String outcomeMessage =
+        rawFeedback != null && !rawFeedback.isBlank()
+            ? boundary.redact(rawFeedback)
+            : status.outcomeMessage();
     return new UiEvent.DirectPermission(
         entry.requestId(),
         entry.providerId() + "/" + entry.toolName(),
@@ -120,7 +145,7 @@ final class UiApprovalDecisions {
         targetLabel,
         impactLabel,
         expiresAt,
-        status.outcomeMessage());
+        outcomeMessage);
   }
 
   private static UiApprovalStatus approvalStatus(

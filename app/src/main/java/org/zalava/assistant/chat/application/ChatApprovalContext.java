@@ -10,7 +10,6 @@ import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests.Entry;
 import org.zalava.identity.accounts.application.ActorExecutionContext;
 import org.zalava.identity.accounts.domain.AccountRole;
-import org.zalava.identity.channels.application.InvocationChannelContext;
 
 /** Projects scoped decisions with bounded request context and allowlisted action identifiers. */
 public final class ChatApprovalContext implements ApprovalContext {
@@ -95,7 +94,7 @@ public final class ChatApprovalContext implements ApprovalContext {
   }
 
   private String originatingRequest(Entry entry, String conversation) {
-    String runId = entry.attributes().getOrDefault(InvocationChannelContext.RUN_ID, "");
+    String runId = ZalavaToolApprovalRequests.runIdOf(entry.attributes());
     if (runs == null || runId.isBlank()) return "";
     return runs.recent().stream()
         .filter(run -> runId.equals(run.id()) && conversation.equals(run.conversationId()))

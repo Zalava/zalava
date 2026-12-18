@@ -1906,6 +1906,10 @@ class ReleasedModuleDistributableAcceptanceTest {
           page.getByRole(
               AriaRole.REGION, new Page.GetByRoleOptions().setName("Pending permission"));
       PlaywrightAssertions.assertThat(cards).hasCount(3);
+      PlaywrightAssertions.assertThat(
+              page.locator(".message.assistant").last().locator("[data-trusted-approval='true']"))
+          .hasCount(3);
+      PlaywrightAssertions.assertThat(page.locator(".inline-approval-group--thread")).hasCount(0);
       var approved = cards.filter(new Locator.FilterOptions().setHasText("light.room"));
       var denied = cards.filter(new Locator.FilterOptions().setHasText("light.denied"));
       var offline = cards.filter(new Locator.FilterOptions().setHasText("light.offline"));
@@ -2042,6 +2046,7 @@ class ReleasedModuleDistributableAcceptanceTest {
       }
       page.setViewportSize(1440, 900);
       proveStandingHomeActionHistory(page, browser, modelServer, ha, postgres, workspace);
+      proveMemberAutoHomeActionExecution(page, browser, modelServer, ha);
       startModule(page, "zalava-module-time");
       startModule(page, "zalava-module-shopping-list");
     } catch (Throwable failure) {
@@ -2245,6 +2250,75 @@ class ReleasedModuleDistributableAcceptanceTest {
               .setPath(diagnostics.resolve("home-assistant-standing-history-" + width + ".png")));
     }
     page.setViewportSize(1440, 900);
+  }
+
+  private void proveMemberAutoHomeActionExecution(
+      Page adminPage, Browser browser, WireMockServer modelServer, HomeAssistantDiscoveryFixture ha)
+      throws Exception {
+    ha.setRoomState("off");
+    adminPage.navigate(baseUrl + "/zalava/accounts/permissions");
+    adminPage.locator("#permission-subject").selectOption("member");
+    var executeRow =
+        adminPage.locator("[data-permission-tool='home-assistant:home_assistant_execute_action']");
+    executeRow.getByLabel("Tool access for home_assistant_execute_action").selectOption("ALLOW");
+    executeRow
+        .getByLabel("Chat confirmation for home_assistant_execute_action")
+        .selectOption("AUTO");
+    adminPage
+        .getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save permissions"))
+        .click();
+    adminPage.getByText("Permissions saved.").waitFor();
+
+    try (var memberContext = browser.newContext()) {
+      Page memberPage = memberContext.newPage();
+      memberPage.setViewportSize(1440, 900);
+      signIn(memberPage, "released-clock-member", INITIAL_PASSWORD + "-changed", false);
+      String marker = "Member turn on light.room without confirmation";
+      String callback =
+          ZalavaToolCallbackNames.forTool("home-assistant", "home_assistant_execute_action");
+      String actionCall =
+          homeAssistantToolCall(
+              callback,
+              Map.of(
+                  "domain",
+                  "light",
+                  "action",
+                  "turn_on",
+                  "entityId",
+                  "light.room",
+                  "serviceData",
+                  Map.of("effect", "warm")));
+      stubHomeActionTurn(
+          modelServer, marker, -30, actionCall, "Turned on the living room light automatically.");
+      int beforeRequests = ha.actionRequests().size();
+      memberPage.navigate(baseUrl + "/chat");
+      memberPage.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
+      memberPage.locator("#message").fill(marker);
+      memberPage
+          .getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
+          .click();
+      memberPage.getByText("Turned on the living room light automatically.").waitFor();
+      assertThat(ha.actionRequests()).hasSize(beforeRequests + 1);
+      PlaywrightAssertions.assertThat(
+              memberPage.locator("[data-trusted-approval='true'][data-approval-status='pending']"))
+          .hasCount(0);
+    } finally {
+      adminPage.navigate(baseUrl + "/zalava/accounts/permissions");
+      adminPage.locator("#permission-subject").selectOption("member");
+      var executeRowReset =
+          adminPage.locator(
+              "[data-permission-tool='home-assistant:home_assistant_execute_action']");
+      executeRowReset
+          .getByLabel("Tool access for home_assistant_execute_action")
+          .selectOption("DENY");
+      executeRowReset
+          .getByLabel("Chat confirmation for home_assistant_execute_action")
+          .selectOption("INHERIT");
+      adminPage
+          .getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save permissions"))
+          .click();
+      adminPage.getByText("Permissions saved.").waitFor();
+    }
   }
 
   private static String homeAssistantToolCall(String callback, Map<String, Object> arguments) {

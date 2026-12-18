@@ -10,6 +10,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -24,16 +25,22 @@ import org.zalava.api.ProviderDescriptor;
 import org.zalava.api.ZalavaOperationResult;
 import org.zalava.api.ZalavaProvider;
 import org.zalava.api.ZalavaToolDescriptor;
+import org.zalava.assistant.conversation.domain.ActorConversationId;
+import org.zalava.assistant.conversation.domain.ConversationReference;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.capabilities.operation.adapter.out.approval.ZalavaToolApprovalAdapter;
 import org.zalava.capabilities.operation.adapter.out.json.JacksonToolArgumentDecoder;
+import org.zalava.capabilities.operation.application.port.in.ChatToolConfirmation;
 import org.zalava.capabilities.operation.application.port.in.MemberToolAccess;
 import org.zalava.capabilities.operation.application.port.in.ProviderToolOperations;
 import org.zalava.capabilities.operation.application.port.out.ProviderCatalog;
+import org.zalava.capabilities.operation.application.port.out.ToolInvocationObservation;
+import org.zalava.capabilities.operation.application.port.out.ToolInvocationObserver;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.Account;
 import org.zalava.identity.accounts.domain.AccountId;
 import org.zalava.identity.accounts.domain.AccountRole;
+import org.zalava.identity.accounts.domain.Actor;
 
 class HomeAssistantApprovalIntegrationTest {
   private static final String TOOL = "home_assistant_execute_action";
@@ -425,5 +432,114 @@ class HomeAssistantApprovalIntegrationTest {
     var request = operations.invoke(spaced).approval();
     assertThat(approvals.get(request.requestId()).summary().argumentsPreview()).contains("a  b");
     assertThat(calls).hasValue(0);
+  }
+
+  @Test
+  void honorsChatToolConfirmationAutoForAuthorizedMemberAndAdminWhileRetainingHostValidation() {
+    var id = new AccountId(actorId);
+    Account memberAccount =
+        new Account(
+            id, "member", "hash", true, AccountRole.MEMBER, false, Instant.EPOCH, Instant.EPOCH, 0);
+    Account adminAccount =
+        new Account(
+            id, "admin", "hash", true, AccountRole.ADMIN, false, Instant.EPOCH, Instant.EPOCH, 0);
+    when(accounts.findById(id)).thenReturn(Optional.of(memberAccount));
+
+    var access = mock(MemberToolAccess.class);
+    when(access.allowed(anyString(), any())).thenReturn(true);
+    var confirmation = mock(ChatToolConfirmation.class);
+    var observations = new ArrayList<ToolInvocationObservation>();
+    ToolInvocationObserver observer = observations::add;
+    var guarded =
+        new DefaultProviderToolOperations(
+            catalog,
+            new ZalavaToolApprovalAdapter(approvals),
+            List.of(observer),
+            new MemberProviderCapabilityPolicy(access),
+            new JacksonToolArgumentDecoder(),
+            confirmation,
+            accounts);
+
+    String actorConv =
+        new ActorConversationId(new Actor(id), ConversationReference.newReference()).value();
+    var memberContext =
+        new InvocationContext(
+            actorId.toString(),
+            false,
+            Map.of(
+                "accountRole",
+                "MEMBER",
+                "permissionPolicyChannel",
+                "web",
+                "source",
+                "spring-ai-callback",
+                "conversationId",
+                actorConv,
+                "zalava.runId",
+                "run-ha-auto"));
+    var memberCommand =
+        ProviderToolOperations.ToolInvocationCommand.task(
+            "ha",
+            TOOL,
+            "{\"domain\":\"light\",\"action\":\"turn_on\",\"entityId\":\"light.living_room\"}",
+            memberContext,
+            null);
+
+    // INHERIT still requires exact-invocation approval
+    when(confirmation.requireFor(any(), any(), any())).thenReturn(Optional.empty());
+    assertThat(guarded.invoke(memberCommand).status())
+        .isEqualTo(ProviderToolOperations.ToolInvocationStatus.PENDING_APPROVAL);
+    assertThat(calls).hasValue(0);
+
+    // AUTO (Choice.AUTO -> requireFor = Optional.of(false)) executes immediately
+    when(confirmation.requireFor(any(), any(), any())).thenReturn(Optional.of(false));
+    var executed = guarded.invoke(memberCommand);
+    assertThat(executed.status()).isEqualTo(ProviderToolOperations.ToolInvocationStatus.EXECUTED);
+    assertThat(calls).hasValue(1);
+    assertThat(observations)
+        .anySatisfy(
+            obs -> {
+              assertThat(obs.confirmed()).isTrue();
+              assertThat(obs.attributes())
+                  .containsEntry("approvalPolicy", "chat-confirmation-setting");
+              assertThat(obs.approvalProvenance()).isNotNull();
+              assertThat(obs.approvalProvenance().moduleId())
+                  .isEqualTo("zalava-module-home-assistant");
+            });
+
+    // Host HomeAssistantActionPolicy still blocks unsupported domains even under AUTO
+    var blockedDomain =
+        ProviderToolOperations.ToolInvocationCommand.task(
+            "ha",
+            TOOL,
+            "{\"domain\":\"lock\",\"action\":\"unlock\",\"entityId\":\"lock.front_door\"}",
+            memberContext,
+            null);
+    assertThatThrownBy(() -> guarded.invoke(blockedDomain)).hasMessageContaining("denied");
+
+    // Revoking member access blocks execution even under AUTO
+    when(access.allowed(anyString(), any())).thenReturn(false);
+    assertThatThrownBy(() -> guarded.invoke(memberCommand)).hasMessageContaining("denied");
+    when(access.allowed(anyString(), any())).thenReturn(true);
+
+    // REQUIRE forces confirmation
+    when(confirmation.requireFor(any(), any(), any())).thenReturn(Optional.of(true));
+    assertThat(guarded.invoke(memberCommand).status())
+        .isEqualTo(ProviderToolOperations.ToolInvocationStatus.PENDING_APPROVAL);
+    assertThat(calls).hasValue(1);
+
+    // ADMIN with AUTO also executes immediately
+    when(accounts.findById(id)).thenReturn(Optional.of(adminAccount));
+    when(confirmation.requireFor(any(), any(), any())).thenReturn(Optional.of(false));
+    var adminCommand =
+        ProviderToolOperations.ToolInvocationCommand.task(
+            "ha",
+            TOOL,
+            "{\"domain\":\"light\",\"action\":\"turn_off\",\"entityId\":\"light.living_room\"}",
+            actor,
+            null);
+    assertThat(guarded.invoke(adminCommand).status())
+        .isEqualTo(ProviderToolOperations.ToolInvocationStatus.EXECUTED);
+    assertThat(calls).hasValue(2);
   }
 }

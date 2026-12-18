@@ -2,6 +2,7 @@ package org.zalava.assistant.chat.application;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Stream;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.capabilities.management.application.port.in.ManagementApprovedExecution;
 import org.zalava.capabilities.operation.application.port.in.ProviderToolOperationException;
@@ -36,18 +37,37 @@ public final class DirectChatApprovals {
         .toList();
   }
 
-  /** Recent direct approvals (pending and resolved/expired) for authoritative UI restoration. */
+  /** Recent direct approvals (all pending plus bounded resolved/expired) for UI restoration. */
   public List<ZalavaToolApprovalRequests.Entry> recent(Actor actor, AccountRole role) {
-    return approvals.recentEntries().stream()
-        .filter(entry -> directFor(entry, actor, role))
-        .limit(20)
-        .toList();
+    List<ZalavaToolApprovalRequests.Entry> matching =
+        approvals.recentEntries().stream().filter(entry -> directFor(entry, actor, role)).toList();
+    List<ZalavaToolApprovalRequests.Entry> pending =
+        matching.stream()
+            .filter(entry -> entry.decision() == ZalavaToolApprovalRequests.Decision.PENDING)
+            .toList();
+    List<ZalavaToolApprovalRequests.Entry> resolved =
+        matching.stream()
+            .filter(entry -> entry.decision() != ZalavaToolApprovalRequests.Decision.PENDING)
+            .limit(20)
+            .toList();
+    return Stream.concat(pending.stream(), resolved.stream()).toList();
   }
 
   public String decide(Actor actor, AccountRole role, String requestId, boolean allow) {
     var entry = approvals.get(requestId);
     if (!directFor(entry, actor, role))
       throw new ZalavaToolApprovalRequests.NotFoundException(requestId);
+    String feedback = applyDecision(actor, role, entry, requestId, allow);
+    approvals.recordDecisionFeedback(requestId, feedback);
+    return feedback;
+  }
+
+  private String applyDecision(
+      Actor actor,
+      AccountRole role,
+      ZalavaToolApprovalRequests.Entry entry,
+      String requestId,
+      boolean allow) {
     if (!allow) {
       if (managementExecution.handles(requestId)) {
         approvals.denyUnscoped(requestId);

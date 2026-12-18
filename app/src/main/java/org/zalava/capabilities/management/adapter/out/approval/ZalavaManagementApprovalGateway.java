@@ -16,6 +16,7 @@ import org.zalava.assistant.agent.AgentRunContext;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.capabilities.management.application.port.out.ManagementApprovalGateway;
 import org.zalava.identity.accounts.domain.Actor;
+import org.zalava.identity.channels.application.InvocationChannelContext;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -53,7 +54,11 @@ public final class ZalavaManagementApprovalGateway implements ManagementApproval
     }
     AgentRunContext.current()
         .filter(runId -> !runId.isBlank())
-        .ifPresent(runId -> attributes.put("agentRunId", runId));
+        .ifPresent(
+            runId -> {
+              attributes.put(InvocationChannelContext.RUN_ID, runId);
+              attributes.put("agentRunId", runId);
+            });
     InvocationContext context =
         new InvocationContext(actor.accountId().toString(), false, attributes);
     ZalavaProvider provider = managementProvider();
