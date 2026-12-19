@@ -12,6 +12,7 @@ import org.zalava.assistant.agent.application.port.out.AgentClock;
 import org.zalava.assistant.agent.application.port.out.AgentContextAssembler;
 import org.zalava.assistant.agent.application.port.out.AgentModel;
 import org.zalava.assistant.agent.application.port.out.AgentModelInput;
+import org.zalava.assistant.agent.application.port.out.AgentModelUsageContext;
 import org.zalava.assistant.agent.application.port.out.AgentRunIdGenerator;
 import org.zalava.assistant.agent.application.port.out.AgentRunStore;
 import org.zalava.assistant.agent.application.port.out.AgentToolSelector;
@@ -241,6 +242,8 @@ public final class DefaultAgentExecution implements AgentExecution {
       Invocation<T> invocation,
       AgentRequest request) {
     Instant startedAt = clock.now();
+    long startedNanos = System.nanoTime();
+    AgentModelUsageContext.clear();
     AgentToolSelection selection =
         ConversationChannelContext.call(
             conversationId, () -> toolSelector.select(conversationId, input));
@@ -249,10 +252,14 @@ public final class DefaultAgentExecution implements AgentExecution {
             ConversationChannelContext.call(
                 conversationId, () -> contextAssembler.assemble(input, selection)),
             request);
+    long preLlmMillis = Math.max(0L, (System.nanoTime() - startedNanos) / 1_000_000L);
+    long llmStartedNanos = System.nanoTime();
     try {
       T result =
           ConversationChannelContext.call(
               conversationId, () -> invocation.call(context, selection));
+      long llmTotalMillis = Math.max(0L, (System.nanoTime() - llmStartedNanos) / 1_000_000L);
+      AgentModelUsageContext.UsageSnapshot usage = AgentModelUsageContext.consume().orElse(null);
       record(
           conversationId,
           input,
@@ -262,10 +269,14 @@ public final class DefaultAgentExecution implements AgentExecution {
           startedAt,
           AgentRun.Status.SUCCEEDED,
           result,
-          null);
+          null,
+          usage);
+      emitStageMetrics(preLlmMillis, llmTotalMillis, usage);
       if (listener != null && result instanceof String text) listener.onComplete(text);
       return result;
     } catch (RuntimeException failure) {
+      long llmTotalMillis = Math.max(0L, (System.nanoTime() - llmStartedNanos) / 1_000_000L);
+      AgentModelUsageContext.UsageSnapshot usage = AgentModelUsageContext.consume().orElse(null);
       record(
           conversationId,
           input,
@@ -275,7 +286,9 @@ public final class DefaultAgentExecution implements AgentExecution {
           startedAt,
           AgentRun.Status.FAILED,
           null,
-          failure);
+          failure,
+          usage);
+      emitStageMetrics(preLlmMillis, llmTotalMillis, usage);
       if (listener != null) listener.onError(failure);
       throw failure;
     }
@@ -290,7 +303,8 @@ public final class DefaultAgentExecution implements AgentExecution {
       Instant startedAt,
       AgentRun.Status status,
       Object result,
-      RuntimeException failure) {
+      RuntimeException failure,
+      AgentModelUsageContext.UsageSnapshot usage) {
     Instant completedAt = clock.now();
     runStore.record(
         new AgentRun(
@@ -323,9 +337,9 @@ public final class DefaultAgentExecution implements AgentExecution {
             new AgentRun.UsageMetrics(
                 (input == null ? 0 : input.length()) + context.charactersUsed(),
                 result == null ? null : String.valueOf(result).length(),
-                null,
-                null,
-                null,
+                usage == null ? null : usage.promptTokens(),
+                usage == null ? null : usage.completionTokens(),
+                usage == null ? null : usage.totalTokens(),
                 safeModelInfo().model(),
                 safeModelInfo().provider())));
     try {
@@ -338,6 +352,19 @@ public final class DefaultAgentExecution implements AgentExecution {
                       new OperationalMetrics.ContextUse(
                           metric.sourceType(), metric.charactersUsed()))
               .toList());
+    } catch (RuntimeException ignored) {
+      // Observability cannot change an agent result.
+    }
+  }
+
+  private void emitStageMetrics(
+      long preLlmMillis, long llmTotalMillis, AgentModelUsageContext.UsageSnapshot usage) {
+    try {
+      metrics.agentStage("pre_llm", preLlmMillis);
+      metrics.agentStage("llm_total", llmTotalMillis);
+      if (usage != null && usage.ttftMillis() != null) {
+        metrics.agentStage("llm_ttft", usage.ttftMillis());
+      }
     } catch (RuntimeException ignored) {
       // Observability cannot change an agent result.
     }

@@ -47,4 +47,33 @@ class MicrometerOperationalMetricsTest {
     metrics.knowledgeLifecycle("register", "succeeded");
     metrics.taskExecution("failed", "todo", 1);
   }
+
+  @Test
+  void recordsLatencyStageTimersUnderBoundedStageTags() {
+    var registry = new SimpleMeterRegistry();
+    var metrics = new MicrometerOperationalMetrics(registry);
+    metrics.agentStage("pre_llm", 12);
+    metrics.agentStage("llm_ttft", 45);
+    metrics.agentStage("llm_total", 120);
+    metrics.agentStage("voice_asr", 80);
+    metrics.agentStage("voice_tts_ttfa", 35);
+
+    assertThat(registry.get("zalava.agent.stage.duration").tag("stage", "pre_llm").timer().count())
+        .isEqualTo(1);
+    assertThat(registry.get("zalava.agent.stage.duration").tag("stage", "llm_ttft").timer().count())
+        .isEqualTo(1);
+    assertThat(
+            registry.get("zalava.agent.stage.duration").tag("stage", "llm_total").timer().count())
+        .isEqualTo(1);
+    assertThat(
+            registry.get("zalava.agent.stage.duration").tag("stage", "voice_asr").timer().count())
+        .isEqualTo(1);
+    assertThat(
+            registry
+                .get("zalava.agent.stage.duration")
+                .tag("stage", "voice_tts_ttfa")
+                .timer()
+                .count())
+        .isEqualTo(1);
+  }
 }

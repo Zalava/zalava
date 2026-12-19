@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,7 +63,20 @@ class ModelProviderConfigurationTest {
     var properties = ModelProviderConfiguration.runtimeProperties(store.read());
     assertThat(properties).containsEntry("spring.ai.model.chat", provider.runtimeId());
     for (var field : provider.fields()) {
-      assertThat(properties).containsEntry(field.property(), values.get(field.name()));
+      boolean generationOption =
+          Set.of(
+                  "reasoningEffort",
+                  "maxCompletionTokens",
+                  "maxTokens",
+                  "maxOutputTokens",
+                  "numPredict",
+                  "temperature")
+              .contains(field.name());
+      if (generationOption && values.get(field.name()).isBlank()) {
+        assertThat(properties).doesNotContainKey(field.property());
+      } else {
+        assertThat(properties).containsEntry(field.property(), values.get(field.name()));
+      }
       var display =
           settings.display(null).fields().stream()
               .filter(f -> f.name().equals(field.name()))
@@ -237,5 +251,58 @@ class ModelProviderConfigurationTest {
     Files.createSymbolicLink(store().path().getParent(), target);
     assertThatThrownBy(() -> store().read()).isInstanceOf(IOException.class);
     assertThatThrownBy(() -> store().write(Map.of())).isInstanceOf(IOException.class);
+  }
+
+  @Test
+  void appliesAndValidatesOptionalGenerationControlsAndOmitsBlanks() throws Exception {
+    var settings = new ModelProviderConfiguration(store(), environment()::getProperty);
+    var openai = new LinkedHashMap<>(valid(ChatProviderCatalog.require("openai")));
+    openai.put("reasoningEffort", "LOW");
+    openai.put("maxCompletionTokens", "256");
+    openai.put("temperature", "0.2");
+    settings.save("openai", openai);
+    var props = ModelProviderConfiguration.runtimeProperties(store().read());
+    assertThat(props)
+        .containsEntry("spring.ai.openai.chat.reasoning-effort", "low")
+        .containsEntry("spring.ai.openai.chat.max-completion-tokens", "256")
+        .containsEntry("spring.ai.openai.chat.temperature", "0.2");
+
+    var badReasoning = new LinkedHashMap<>(openai);
+    badReasoning.put("reasoningEffort", "ultra");
+    assertThatThrownBy(() -> settings.save("openai", badReasoning))
+        .hasMessageContaining("reasoning effort");
+
+    var badTokens = new LinkedHashMap<>(openai);
+    badTokens.put("maxCompletionTokens", "0");
+    assertThatThrownBy(() -> settings.save("openai", badTokens))
+        .hasMessageContaining("positive integer");
+
+    var badTemp = new LinkedHashMap<>(openai);
+    badTemp.put("temperature", "2.5");
+    assertThatThrownBy(() -> settings.save("openai", badTemp))
+        .hasMessageContaining("temperature between 0 and 2");
+
+    // Pre-existing saved provider config without new optional fields loads cleanly.
+    store()
+        .write(
+            Map.of(
+                "provider",
+                "openai",
+                "configurations",
+                Map.of(
+                    "openai",
+                    Map.of(
+                        "model",
+                        "gpt-5-mini",
+                        "apiKey",
+                        "sk-test",
+                        "baseUrl",
+                        "https://api.openai.com/v1"))));
+    assertThat(ModelProviderConfiguration.runtimeProperties(store().read()))
+        .containsEntry("spring.ai.openai.chat.model", "gpt-5-mini")
+        .doesNotContainKeys(
+            "spring.ai.openai.chat.reasoning-effort",
+            "spring.ai.openai.chat.max-completion-tokens",
+            "spring.ai.openai.chat.temperature");
   }
 }

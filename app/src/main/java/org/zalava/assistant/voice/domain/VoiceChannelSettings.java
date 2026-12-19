@@ -15,7 +15,7 @@ public record VoiceChannelSettings(
   public static final long DEFAULT_MAX_OUTPUT_BYTES = 10L * 1024L * 1024L;
   public static final Duration DEFAULT_RECOGNITION_DEADLINE = Duration.ofSeconds(30);
   public static final Duration DEFAULT_SYNTHESIS_DEADLINE = Duration.ofSeconds(30);
-  public static final int DEFAULT_MAX_SPOKEN_CHARS = 600;
+  public static final int DEFAULT_MAX_SPOKEN_CHARS = 320;
 
   public VoiceChannelSettings {
     if (maxInputBytes < 1) {
