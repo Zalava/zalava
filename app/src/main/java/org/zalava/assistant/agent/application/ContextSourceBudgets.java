@@ -7,13 +7,23 @@ package org.zalava.assistant.agent.application;
  * the pre-CTX-02 behavior.
  */
 public record ContextSourceBudgets(
-    int toolSummaries, int toolDefinitions, int memories, int knowledgeEvidence, int skills) {
+    int toolSummaries,
+    int toolDefinitions,
+    int memories,
+    int knowledgeEvidence,
+    int skills,
+    int providerGuidance) {
 
-  public static final ContextSourceBudgets UNBOUNDED = new ContextSourceBudgets(0, 0, 0, 0, 0);
+  public static final ContextSourceBudgets UNBOUNDED = new ContextSourceBudgets(0, 0, 0, 0, 0, 0);
 
   public ContextSourceBudgets(
       int toolSummaries, int toolDefinitions, int memories, int knowledgeEvidence) {
-    this(toolSummaries, toolDefinitions, memories, knowledgeEvidence, 0);
+    this(toolSummaries, toolDefinitions, memories, knowledgeEvidence, 0, 0);
+  }
+
+  public ContextSourceBudgets(
+      int toolSummaries, int toolDefinitions, int memories, int knowledgeEvidence, int skills) {
+    this(toolSummaries, toolDefinitions, memories, knowledgeEvidence, skills, 0);
   }
 
   public ContextSourceBudgets {
@@ -21,7 +31,8 @@ public record ContextSourceBudgets(
         || toolDefinitions < 0
         || memories < 0
         || knowledgeEvidence < 0
-        || skills < 0) {
+        || skills < 0
+        || providerGuidance < 0) {
       throw new IllegalArgumentException("Context source budgets must not be negative");
     }
   }

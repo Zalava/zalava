@@ -406,6 +406,7 @@ public class ZalavaConfiguration {
       @Value("${agent.context.memory-budget:0}") int memoryBudget,
       @Value("${agent.context.knowledge-budget:0}") int knowledgeBudget,
       @Value("${agent.context.skill-budget:0}") int skillBudget,
+      @Value("${agent.context.provider-guidance-budget:2400}") int providerGuidanceBudget,
       MemoryQueries memoryQueries,
       org.zalava.knowledge.application.KnowledgeEvidenceQueries knowledgeEvidenceQueries,
       SkillActivations skillActivations,
@@ -440,7 +441,12 @@ public class ZalavaConfiguration {
                 chatToolConfirmation,
                 approvalRequests)),
         new ContextSourceBudgets(
-            toolSummaryBudget, toolDefinitionBudget, memoryBudget, knowledgeBudget, skillBudget),
+            toolSummaryBudget,
+            toolDefinitionBudget,
+            memoryBudget,
+            knowledgeBudget,
+            skillBudget,
+            providerGuidanceBudget),
         new ChatApprovalContext(approvalRequests, actorExecutionContext, modelBoundary, runStore));
   }
 

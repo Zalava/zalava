@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.zalava.api.extensions.tasks.RecurringTaskSummary;
 import org.zalava.api.extensions.tasks.TaskReference;
@@ -369,5 +370,40 @@ class ModuleApiContractsTest {
     assertThat(factory.create(new ZalavaServiceFactoryContext("module", null, null)))
         .isEqualTo("module");
     factory.close();
+  }
+
+  @Test
+  void defaultsProviderUsageGuidanceToEmptyWithBoundedMaximum() {
+    ProviderDescriptor descriptor =
+        new ProviderDescriptor(
+            "provider",
+            "module",
+            "type",
+            "Provider",
+            "Description",
+            "v1",
+            ProviderCapabilities.toolsOnly(),
+            List.of(),
+            Map.of());
+    ZalavaProvider provider =
+        new ZalavaProvider() {
+          @Override
+          public ProviderDescriptor descriptor() {
+            return descriptor;
+          }
+
+          @Override
+          public ProviderCapabilities capabilities() {
+            return ProviderCapabilities.toolsOnly();
+          }
+
+          @Override
+          public List<ZalavaToolDescriptor> listTools() {
+            return List.of();
+          }
+        };
+
+    assertThat(ZalavaProvider.MAX_USAGE_GUIDANCE_CHARS).isEqualTo(800);
+    assertThat(provider.usageGuidance()).isEqualTo(Optional.empty());
   }
 }

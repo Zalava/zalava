@@ -95,6 +95,12 @@ public final class DefaultAgent implements Agent {
                         value.scope(),
                         value.inputSchema(),
                         value.available()))
+            .toList(),
+        selection.providerGuidance().stream()
+            .map(
+                value ->
+                    new AgentToolSelection.ProviderGuidance(
+                        value.providerId(), value.displayName(), value.guidance()))
             .toList());
   }
 
@@ -139,6 +145,12 @@ public final class DefaultAgent implements Agent {
                         value.scope(),
                         value.inputSchema(),
                         value.available()))
+            .toList(),
+        selection.providerGuidance().stream()
+            .map(
+                value ->
+                    new AgentRequestTools.ProviderGuidance(
+                        value.providerId(), value.displayName(), value.guidance()))
             .toList());
   }
 
