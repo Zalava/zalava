@@ -12,6 +12,7 @@ import org.zalava.assistant.agent.ConversationChannelContext;
 import org.zalava.assistant.agent.application.port.out.AgentClock;
 import org.zalava.assistant.agent.application.port.out.AgentContextAssembler;
 import org.zalava.assistant.agent.application.port.out.AgentModel;
+import org.zalava.assistant.agent.application.port.out.AgentModelUsageContext;
 import org.zalava.assistant.agent.application.port.out.AgentRunIdGenerator;
 import org.zalava.assistant.agent.application.port.out.AgentRunStore;
 import org.zalava.assistant.agent.application.port.out.AgentToolSelector;
@@ -20,6 +21,7 @@ import org.zalava.assistant.agent.application.port.out.StructuredRunEvidence;
 import org.zalava.assistant.agent.domain.AgentContext;
 import org.zalava.assistant.agent.domain.AgentRun;
 import org.zalava.assistant.agent.domain.AgentToolSelection;
+import org.zalava.platform.observability.application.port.out.OperationalMetrics;
 
 class DefaultAgentExecutionTest {
 
@@ -258,6 +260,78 @@ class DefaultAgentExecutionTest {
               assertThat(run.usage().provider()).isEqualTo("Google Gemini");
               assertThat(run.usage().model()).isEqualTo("gemini-2.5-flash");
             });
+  }
+
+  @Test
+  void capturesRealModelTokenUsageAndEmitsStageTimers() {
+    List<AgentRun> runs = new ArrayList<>();
+    List<String> recordedStages = new ArrayList<>();
+    AgentModel model =
+        new AgentModel() {
+          @Override
+          public String conversational(String conversationId, String prompt, List<Object> tools) {
+            AgentModelUsageContext.record(120, 45, 165, 30L);
+            return "concise answer";
+          }
+
+          @Override
+          public <T> T structured(
+              String conversationId, String prompt, List<Object> tools, Class<T> resultType) {
+            throw new UnsupportedOperationException();
+          }
+        };
+    AgentToolSelector selector =
+        (conversationId, input) ->
+            new AgentToolSelection(List.of(new Object()), List.of(), List.of());
+    AgentContextAssembler assembler =
+        (input, selection) ->
+            new AgentContext(
+                input,
+                1,
+                100,
+                input.length(),
+                List.of(
+                    new AgentContext.SourceMetric("user_prompt", input.length(), input.length())));
+    AgentRunStore store =
+        new AgentRunStore() {
+          @Override
+          public void record(AgentRun run) {
+            runs.add(run);
+          }
+
+          @Override
+          public List<AgentRun> recent() {
+            return List.copyOf(runs);
+          }
+        };
+    OperationalMetrics metrics =
+        new OperationalMetrics() {
+          @Override
+          public void agentStage(String stage, long durationMillis) {
+            recordedStages.add(stage);
+          }
+        };
+    DefaultAgentExecution execution =
+        new DefaultAgentExecution(
+            model,
+            selector,
+            assembler,
+            store,
+            () -> Instant.parse("2026-08-06T10:00:00Z"),
+            () -> "run-usage",
+            null,
+            metrics);
+
+    assertThat(execution.respondTo("conversation-1", "question")).isEqualTo("concise answer");
+    assertThat(runs)
+        .singleElement()
+        .satisfies(
+            run -> {
+              assertThat(run.usage().inputTokens()).isEqualTo(120);
+              assertThat(run.usage().outputTokens()).isEqualTo(45);
+              assertThat(run.usage().totalTokens()).isEqualTo(165);
+            });
+    assertThat(recordedStages).containsExactly("pre_llm", "llm_total", "llm_ttft");
   }
 
   private static DefaultAgentExecution execution(List<AgentRun> runs, ConversationalResult result) {

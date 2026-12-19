@@ -1,7 +1,8 @@
 package org.zalava.assistant.agent.adapter.out.system;
 
 import java.io.File;
-import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 
 public class AgentEnvironment {
 
@@ -35,7 +36,10 @@ public class AgentEnvironment {
     sb.append("Platform: ").append(platform).append(System.lineSeparator());
     sb.append("OS Version: ").append(osVersion).append(System.lineSeparator());
     sb.append("Timezone: ").append(timezone).append(System.lineSeparator());
-    sb.append("Current time: ").append(Instant.now()).append(System.lineSeparator());
+    sb.append("Current time: ")
+        .append(LocalDate.now(ZoneOffset.UTC))
+        .append(" (UTC)")
+        .append(System.lineSeparator());
 
     return sb.toString();
   }

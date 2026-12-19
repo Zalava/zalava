@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -26,6 +27,8 @@ import org.springframework.ai.chat.client.ChatClientAttributes;
 import org.springframework.ai.chat.client.advisor.StructuredOutputValidationAdvisor;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -35,6 +38,7 @@ import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.tool.metadata.ToolMetadata;
+import org.zalava.assistant.agent.application.port.out.AgentModelUsageContext;
 import org.zalava.assistant.agent.application.port.out.StructuredOutputSchemaException;
 import org.zalava.assistant.agent.application.port.out.StructuredRunEvidence;
 import org.zalava.tasks.application.port.out.TaskAgent;
@@ -261,6 +265,68 @@ class SpringAiAgentModelTest {
     } finally {
       Thread.interrupted();
     }
+  }
+
+  @Test
+  void streamingCapturesUsageTokensAndTtftWhenReportedByProvider() {
+    AgentModelUsageContext.clear();
+    var usage =
+        new Usage() {
+          @Override
+          public Integer getPromptTokens() {
+            return 42;
+          }
+
+          @Override
+          public Integer getCompletionTokens() {
+            return 11;
+          }
+
+          @Override
+          public Integer getTotalTokens() {
+            return 53;
+          }
+
+          @Override
+          public Object getNativeUsage() {
+            return null;
+          }
+        };
+    ChatModel streamingModel =
+        new ChatModel() {
+          @Override
+          public ChatResponse call(Prompt prompt) {
+            throw new UnsupportedOperationException();
+          }
+
+          @Override
+          public Flux<ChatResponse> stream(Prompt prompt) {
+            ChatResponse first =
+                new ChatResponse(List.of(new Generation(new AssistantMessage("Hola "))));
+            ChatResponse second =
+                new ChatResponse(
+                    List.of(new Generation(new AssistantMessage("mundo"))),
+                    ChatResponseMetadata.builder().usage(usage).build());
+            return Flux.just(first, second);
+          }
+
+          @Override
+          public ChatOptions getOptions() {
+            return ChatOptions.builder().build();
+          }
+        };
+    SpringAiAgentModel model = new SpringAiAgentModel(ChatClient.builder(streamingModel).build());
+    List<String> deltas = new ArrayList<>();
+
+    String result = model.conversational("conversation", "prompt", List.of(), deltas::add);
+
+    assertThat(result).isEqualTo("Hola mundo");
+    assertThat(deltas).containsExactly("Hola ", "mundo");
+    var snapshot = AgentModelUsageContext.consume().orElseThrow();
+    assertThat(snapshot.promptTokens()).isEqualTo(42);
+    assertThat(snapshot.completionTokens()).isEqualTo(11);
+    assertThat(snapshot.totalTokens()).isEqualTo(53);
+    assertThat(snapshot.ttftMillis()).isNotNull();
   }
 
   private record Result(String value) {}

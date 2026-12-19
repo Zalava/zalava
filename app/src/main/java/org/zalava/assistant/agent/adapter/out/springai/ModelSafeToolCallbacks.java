@@ -4,8 +4,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.regex.Pattern;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
@@ -18,6 +21,8 @@ import org.springframework.ai.tool.method.MethodToolCallbackProvider;
 final class ModelSafeToolCallbacks {
   private static final Pattern MODEL_SAFE_NAME = Pattern.compile("[A-Za-z0-9_-]+");
   private static final int MAX_READABLE_LENGTH = 36;
+  private static final Map<Object, List<ToolCallback>> REFLECTION_CACHE =
+      Collections.synchronizedMap(new WeakHashMap<>());
 
   private ModelSafeToolCallbacks() {}
 
@@ -31,13 +36,25 @@ final class ModelSafeToolCallbacks {
           callbacks.add(modelSafe(callback));
         }
       } else {
-        for (ToolCallback callback :
-            MethodToolCallbackProvider.builder().toolObjects(tool).build().getToolCallbacks()) {
-          callbacks.add(modelSafe(callback));
-        }
+        callbacks.addAll(reflectedCallbacks(tool));
       }
     }
     return callbacks;
+  }
+
+  private static List<ToolCallback> reflectedCallbacks(Object tool) {
+    List<ToolCallback> cached = REFLECTION_CACHE.get(tool);
+    if (cached != null) {
+      return cached;
+    }
+    List<ToolCallback> built = new ArrayList<>();
+    for (ToolCallback callback :
+        MethodToolCallbackProvider.builder().toolObjects(tool).build().getToolCallbacks()) {
+      built.add(modelSafe(callback));
+    }
+    List<ToolCallback> immutable = List.copyOf(built);
+    REFLECTION_CACHE.put(tool, immutable);
+    return immutable;
   }
 
   private static ToolCallback modelSafe(ToolCallback callback) {

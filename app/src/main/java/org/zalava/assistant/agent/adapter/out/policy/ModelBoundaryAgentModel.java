@@ -72,8 +72,18 @@ public final class ModelBoundaryAgentModel implements AgentModel {
 
   private String stream(Function<Consumer<String>, String> invoke, Consumer<String> deltas) {
     StreamState state = new StreamState();
-    state.holdBack = Math.max(0, boundary.maximumSecretLength() - 1);
+    state.secrets = boundary.secrets();
+    state.fixedHoldBack =
+        state.secrets.isEmpty() ? Math.max(0, boundary.maximumSecretLength() - 1) : 0;
     String result = invoke.apply(chunk -> onChunk(state, chunk, deltas));
+    if (!state.secrets.isEmpty() && state.raw.toString().equals(result)) {
+      String tail = boundary.redact(state.raw.substring(state.rawBoundary));
+      if (!tail.isEmpty()) {
+        state.emitted.append(tail);
+        deltas.accept(tail);
+      }
+      return state.emitted.toString();
+    }
     String full = boundary.redact(result);
     if (!full.startsWith(state.emitted.toString())) {
       throw new IllegalStateException(
@@ -91,7 +101,11 @@ public final class ModelBoundaryAgentModel implements AgentModel {
       return;
     }
     state.raw.append(chunk);
-    int limit = Math.max(0, state.raw.length() - state.holdBack);
+    int holdBack =
+        state.secrets.isEmpty()
+            ? state.fixedHoldBack
+            : longestSecretPrefixMatchingSuffix(state.raw, state.secrets);
+    int limit = Math.max(0, state.raw.length() - holdBack);
     limit = pullBackToVisibleOccurrenceStart(state.raw, limit);
     if (limit > state.rawBoundary) {
       emitUpTo(state, limit, deltas);
@@ -99,6 +113,15 @@ public final class ModelBoundaryAgentModel implements AgentModel {
   }
 
   private void emitUpTo(StreamState state, int limit, Consumer<String> deltas) {
+    if (!state.secrets.isEmpty()) {
+      String redactedDelta = boundary.redact(state.raw.substring(state.rawBoundary, limit));
+      if (!redactedDelta.isEmpty()) {
+        state.emitted.append(redactedDelta);
+        deltas.accept(redactedDelta);
+      }
+      state.rawBoundary = limit;
+      return;
+    }
     String prefixRedacted = boundary.redact(state.raw.substring(0, limit));
     if (!prefixRedacted.startsWith(state.emitted.toString())) {
       throw new IllegalStateException(
@@ -110,6 +133,34 @@ public final class ModelBoundaryAgentModel implements AgentModel {
       deltas.accept(addition);
     }
     state.rawBoundary = limit;
+  }
+
+  private static int longestSecretPrefixMatchingSuffix(StringBuilder raw, List<String> secrets) {
+    int rawLength = raw.length();
+    if (rawLength == 0) {
+      return 0;
+    }
+    int best = 0;
+    for (String secret : secrets) {
+      int maxPrefix = Math.min(rawLength, secret.length() - 1);
+      for (int length = maxPrefix; length > best; length--) {
+        if (matchesSuffixPrefix(raw, rawLength - length, secret, length)) {
+          best = length;
+          break;
+        }
+      }
+    }
+    return best;
+  }
+
+  private static boolean matchesSuffixPrefix(
+      StringBuilder raw, int rawStart, String secret, int length) {
+    for (int index = 0; index < length; index++) {
+      if (raw.charAt(rawStart + index) != secret.charAt(index)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -169,7 +220,8 @@ public final class ModelBoundaryAgentModel implements AgentModel {
   private static final class StreamState {
     private final StringBuilder raw = new StringBuilder();
     private final StringBuilder emitted = new StringBuilder();
-    private int holdBack;
+    private List<String> secrets = List.of();
+    private int fixedHoldBack;
     private int rawBoundary;
   }
 }

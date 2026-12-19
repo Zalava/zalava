@@ -23,6 +23,7 @@ import org.zalava.assistant.voice.household.application.HouseholdVoice;
 import org.zalava.assistant.voice.household.application.RoomProvisioning;
 import org.zalava.identity.accounts.application.port.out.AccountStore;
 import org.zalava.modules.runtime.application.port.in.RuntimeQueries;
+import org.zalava.platform.observability.application.port.out.OperationalMetrics;
 
 @Configuration
 public class VoiceChannelConfiguration {
@@ -107,6 +108,7 @@ public class VoiceChannelConfiguration {
       AccountStore accounts,
       VoiceProperties properties,
       ModelBoundary modelBoundary,
+      ObjectProvider<OperationalMetrics> metrics,
       WorkspaceLanguageSettings languageSettings) {
     return new DefaultVoiceChannelUseCases(
         runtime,
@@ -117,6 +119,7 @@ public class VoiceChannelConfiguration {
         accounts,
         properties.toChannelSettings(),
         modelBoundary::redact,
+        metrics.getIfAvailable(() -> OperationalMetrics.NOOP),
         languageSettings::current);
   }
 }

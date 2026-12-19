@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -38,6 +39,7 @@ import org.zalava.identity.accounts.application.port.out.AccountStore;
 import org.zalava.identity.accounts.domain.Actor;
 import org.zalava.identity.channels.application.InvocationChannelContext;
 import org.zalava.modules.runtime.application.port.in.RuntimeQueries;
+import org.zalava.platform.observability.application.port.out.OperationalMetrics;
 import org.zalava.tasks.domain.ActorTaskReference;
 
 /**
@@ -48,6 +50,7 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
   private static final System.Logger TIMING =
       System.getLogger(DefaultVoiceChannelUseCases.class.getName());
   private static final int INPUT_CHUNK_BYTES = 16 * 1024;
+  private static final long ACCOUNT_RECHECK_INTERVAL_NANOS = 250_000_000L;
   private static final BooleanSupplier ALWAYS_ACTIVE = () -> true;
 
   private final RuntimeQueries runtime;
@@ -58,6 +61,7 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
   private final AccountStore accounts;
   private final VoiceChannelSettings settings;
   private final UnaryOperator<String> replyRedactor;
+  private final OperationalMetrics metrics;
   private final Supplier<String> primaryLanguage;
   private final ConcurrentMap<TurnKey, CancelHandle> activeTurns = new ConcurrentHashMap<>();
 
@@ -79,6 +83,30 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
         accounts,
         settings,
         replyRedactor,
+        OperationalMetrics.NOOP,
+        () -> "en");
+  }
+
+  public DefaultVoiceChannelUseCases(
+      RuntimeQueries runtime,
+      ActorChatCommands chatCommands,
+      ActorChatQueries chatQueries,
+      ConversationContinuation continuation,
+      ChatProviderStatus providerStatus,
+      AccountStore accounts,
+      VoiceChannelSettings settings,
+      UnaryOperator<String> replyRedactor,
+      OperationalMetrics metrics) {
+    this(
+        runtime,
+        chatCommands,
+        chatQueries,
+        continuation,
+        providerStatus,
+        accounts,
+        settings,
+        replyRedactor,
+        metrics,
         () -> "en");
   }
 
@@ -92,6 +120,30 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
       VoiceChannelSettings settings,
       UnaryOperator<String> replyRedactor,
       Supplier<String> primaryLanguage) {
+    this(
+        runtime,
+        chatCommands,
+        chatQueries,
+        continuation,
+        providerStatus,
+        accounts,
+        settings,
+        replyRedactor,
+        OperationalMetrics.NOOP,
+        primaryLanguage);
+  }
+
+  public DefaultVoiceChannelUseCases(
+      RuntimeQueries runtime,
+      ActorChatCommands chatCommands,
+      ActorChatQueries chatQueries,
+      ConversationContinuation continuation,
+      ChatProviderStatus providerStatus,
+      AccountStore accounts,
+      VoiceChannelSettings settings,
+      UnaryOperator<String> replyRedactor,
+      OperationalMetrics metrics,
+      Supplier<String> primaryLanguage) {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.chatCommands = Objects.requireNonNull(chatCommands, "chatCommands");
     this.chatQueries = Objects.requireNonNull(chatQueries, "chatQueries");
@@ -100,6 +152,7 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
     this.accounts = Objects.requireNonNull(accounts, "accounts");
     this.settings = Objects.requireNonNull(settings, "settings");
     this.replyRedactor = Objects.requireNonNull(replyRedactor, "replyRedactor");
+    this.metrics = metrics == null ? OperationalMetrics.NOOP : metrics;
     this.primaryLanguage = Objects.requireNonNull(primaryLanguage, "primaryLanguage");
   }
 
@@ -184,6 +237,7 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
         transcribe(actor, turnId, recognition, negotiated, audioBytes, maxBytes, activeCheck);
 
     long recognized = System.nanoTime();
+    safelyStage("voice_asr", (recognized - started) / 1_000_000L);
     // Re-check session & account validity before invoking agent tools.
     requireActiveSession(actor, activeCheck);
 
@@ -266,6 +320,7 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
     }
 
     long maxBytes = Math.min(settings.maxOutputBytes(), capabilities.maxBytes());
+    long synthesisStarted = System.nanoTime();
     SpeechSynthesis.SynthesisSession session;
     try {
       session =
@@ -289,7 +344,8 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
         session,
         VoiceAudioNegotiator.mediaTypeFor(format),
         maxBytes,
-        activeCheck);
+        activeCheck,
+        synthesisStarted);
   }
 
   @Override
@@ -330,8 +386,9 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
     }
 
     try {
+      AtomicLong lastAccountCheck = new AtomicLong(System.nanoTime());
       for (int offset = 0; offset < audioBytes.length; offset += INPUT_CHUNK_BYTES) {
-        if (!isSessionActive(actor, sessionActive)) {
+        if (!isChunkSessionActive(actor, sessionActive, lastAccountCheck)) {
           handle.cancel();
           throw new VoiceChannelException(
               VoiceChannelException.Reason.SESSION_REVOKED,
@@ -431,6 +488,27 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
     return accounts.findById(actor.accountId()).filter(account -> account.enabled()).isPresent();
   }
 
+  private boolean isChunkSessionActive(
+      Actor actor, BooleanSupplier sessionActive, AtomicLong lastAccountCheck) {
+    if (actor == null || (sessionActive != null && !sessionActive.getAsBoolean())) {
+      return false;
+    }
+    long now = System.nanoTime();
+    if (now - lastAccountCheck.get() < ACCOUNT_RECHECK_INTERVAL_NANOS) {
+      return true;
+    }
+    lastAccountCheck.set(now);
+    return accounts.findById(actor.accountId()).filter(account -> account.enabled()).isPresent();
+  }
+
+  private void safelyStage(String stage, long durationMillis) {
+    try {
+      metrics.agentStage(stage, Math.max(0L, durationMillis));
+    } catch (RuntimeException ignored) {
+      // Observability must never affect voice use cases.
+    }
+  }
+
   private void requireOwnedConversation(Actor actor, ConversationReference conversation) {
     if (conversation == null || !chatQueries.conversations(actor).contains(conversation)) {
       throw new VoiceChannelException(
@@ -491,6 +569,7 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
     private final String contentType;
     private final long maxBytes;
     private final BooleanSupplier defaultSessionActive;
+    private final long synthesisStartedNanos;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     private StreamingSynthesizedAudio(
@@ -500,7 +579,8 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
         SpeechSynthesis.SynthesisSession session,
         String contentType,
         long maxBytes,
-        BooleanSupplier defaultSessionActive) {
+        BooleanSupplier defaultSessionActive,
+        long synthesisStartedNanos) {
       this.actor = actor;
       this.key = key;
       this.handle = handle;
@@ -508,6 +588,7 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
       this.contentType = contentType;
       this.maxBytes = maxBytes;
       this.defaultSessionActive = defaultSessionActive;
+      this.synthesisStartedNanos = synthesisStartedNanos;
     }
 
     @Override
@@ -519,9 +600,11 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
     public void streamTo(OutputStream output, BooleanSupplier sessionActive) throws IOException {
       BooleanSupplier activeCheck = sessionActive == null ? defaultSessionActive : sessionActive;
       long totalBytes = 0;
+      boolean firstChunkRecorded = false;
+      AtomicLong lastAccountCheck = new AtomicLong(System.nanoTime());
       try {
         while (true) {
-          if (!isSessionActive(actor, activeCheck)) {
+          if (!isChunkSessionActive(actor, activeCheck, lastAccountCheck)) {
             handle.cancel();
             throw new VoiceChannelException(
                 VoiceChannelException.Reason.SESSION_REVOKED,
@@ -532,7 +615,7 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
                 VoiceChannelException.Reason.CANCELLED, "Speech playback was cancelled.");
           }
           byte[] chunk = session.nextChunk();
-          if (!isSessionActive(actor, activeCheck)) {
+          if (!isChunkSessionActive(actor, activeCheck, lastAccountCheck)) {
             handle.cancel();
             throw new VoiceChannelException(
                 VoiceChannelException.Reason.SESSION_REVOKED,
@@ -547,6 +630,10 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
           }
           if (chunk.length == 0) {
             continue;
+          }
+          if (!firstChunkRecorded) {
+            firstChunkRecorded = true;
+            safelyStage("voice_tts_ttfa", (System.nanoTime() - synthesisStartedNanos) / 1_000_000L);
           }
           totalBytes += chunk.length;
           if (totalBytes > maxBytes) {
