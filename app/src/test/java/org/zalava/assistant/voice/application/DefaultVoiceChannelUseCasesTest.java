@@ -46,6 +46,7 @@ import org.zalava.identity.accounts.domain.Account;
 import org.zalava.identity.accounts.domain.AccountId;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
+import org.zalava.identity.channels.application.InvocationChannelContext;
 import org.zalava.modules.runtime.application.port.in.RuntimeQueries;
 import org.zalava.platform.observability.application.port.out.OperationalMetrics;
 import org.zalava.tasks.domain.ActorTaskReference;
@@ -682,5 +683,70 @@ class DefaultVoiceChannelUseCasesTest {
 
     verify(accounts, atMost(7)).findById(account.id());
     assertThat(stages).containsExactly("voice_asr", "voice_tts_ttfa");
+  }
+
+  @Test
+  void propagatesVoiceModeAndPrimaryLanguageDuringVoiceTurn() {
+    when(accounts.findById(account.id())).thenReturn(Optional.of(account));
+    when(runtime.findService(SpeechSynthesis.CONTRACT)).thenReturn(Optional.empty());
+    when(runtime.findService(SpeechRecognition.CONTRACT))
+        .thenReturn(
+            Optional.of(
+                new RuntimeQueries.LoadedZalavaService<>(
+                    new ZalavaServiceDescriptor("speech-recognition", "speech-asr", "1"),
+                    new SpeechRecognition() {
+                      @Override
+                      public SpeechCapabilities capabilities() {
+                        return new SpeechCapabilities(Set.of(WAV_16K), false, 64_000);
+                      }
+
+                      @Override
+                      public RecognitionSession open(Request request) {
+                        return new RecognitionSession() {
+                          @Override
+                          public void acceptChunk(byte[] chunk) {}
+
+                          @Override
+                          public Transcript endInput() {
+                            return new Transcript("Enciende la luz");
+                          }
+
+                          @Override
+                          public void cancel() {}
+
+                          @Override
+                          public void close() {}
+                        };
+                      }
+                    })));
+
+    AtomicBoolean sawVoiceChannel = new AtomicBoolean(false);
+    when(chatCommands.streamChat(eq(actor), eq(conversation), eq("Enciende la luz"), any()))
+        .thenAnswer(
+            invocation -> {
+              sawVoiceChannel.set(InvocationChannelContext.isVoice());
+              var listener = invocation.getArgument(3, ActorChatStreamListener.class);
+              listener.onComplete("```json\n{\"ok\":true}\n```", List.of(), "run-lang-1");
+              return new ActorChatTurn("```json\n{\"ok\":true}\n```", List.of());
+            });
+
+    DefaultVoiceChannelUseCases spanishVoiceUseCases =
+        new DefaultVoiceChannelUseCases(
+            runtime,
+            chatCommands,
+            chatQueries,
+            continuation,
+            providerStatus,
+            accounts,
+            VoiceChannelSettings.defaults(),
+            text -> text,
+            () -> "es");
+
+    var result =
+        spanishVoiceUseCases.submitVoiceTurn(
+            actor, conversation, "audio/wav", new byte[] {1, 2, 3}, "turn-voice", () -> true);
+    assertThat(sawVoiceChannel).isTrue();
+    assertThat(InvocationChannelContext.isVoice()).isFalse();
+    assertThat(result.spokenText()).isEqualTo("Consulta los detalles de la respuesta en pantalla.");
   }
 }

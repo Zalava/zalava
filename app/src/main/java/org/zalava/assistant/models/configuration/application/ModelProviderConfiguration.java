@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiFunction;
 import org.zalava.assistant.models.configuration.application.port.out.ModelProviderActivation;
 import org.zalava.assistant.models.configuration.domain.ChatProviderCatalog;
@@ -13,6 +15,14 @@ import org.zalava.platform.configuration.application.port.out.ConfigurationStore
 
 /** Validates and persists selection, with prepared live activation when the host supports it. */
 public final class ModelProviderConfiguration {
+  private static final Set<String> OPTIONAL_GENERATION_FIELDS =
+      Set.of(
+          "reasoningEffort",
+          "maxCompletionTokens",
+          "maxTokens",
+          "maxOutputTokens",
+          "numPredict",
+          "temperature");
   private final ConfigurationStore store;
   private final ModelProviderActivation activation;
   private final BiFunction<String, String, String> environment;
@@ -112,6 +122,7 @@ public final class ModelProviderConfiguration {
       if (field.name().equals("credentialsUri") && !value.isBlank() && !value.startsWith("file:"))
         throw new FieldValidationException(
             "Use a file: URI for credentials accessible to the Zalava host.", field.name());
+      value = validateGenerationOption(field.name(), field.label(), value);
       values.put(field.name(), value);
     }
     if (id.equals("bedrock-converse")
@@ -126,6 +137,48 @@ public final class ModelProviderConfiguration {
     try (var prepared = activation.prepare(runtimeProperties(candidate))) {
       store.write(candidate);
       prepared.commit();
+    }
+  }
+
+  private static String validateGenerationOption(String name, String label, String value) {
+    if (value.isBlank()) {
+      return "";
+    }
+    switch (name) {
+      case "reasoningEffort" -> {
+        String normalized = value.toLowerCase(Locale.ROOT);
+        if (!Set.of("none", "minimal", "low", "medium", "high").contains(normalized)) {
+          throw new FieldValidationException(
+              "Enter reasoning effort as none, minimal, low, medium, or high.", name);
+        }
+        return normalized;
+      }
+      case "maxCompletionTokens", "maxTokens", "maxOutputTokens", "numPredict" -> {
+        try {
+          int parsed = Integer.parseInt(value);
+          if (parsed < 1) {
+            throw new NumberFormatException();
+          }
+          return Integer.toString(parsed);
+        } catch (NumberFormatException ignored) {
+          throw new FieldValidationException(
+              "Enter a positive integer for " + label.toLowerCase(Locale.ROOT) + ".", name);
+        }
+      }
+      case "temperature" -> {
+        try {
+          double parsed = Double.parseDouble(value);
+          if (!Double.isFinite(parsed) || parsed < 0.0d || parsed > 2.0d) {
+            throw new NumberFormatException();
+          }
+          return value;
+        } catch (NumberFormatException ignored) {
+          throw new FieldValidationException("Enter a temperature between 0 and 2.", name);
+        }
+      }
+      default -> {
+        return value;
+      }
     }
   }
 
@@ -192,9 +245,17 @@ public final class ModelProviderConfiguration {
     properties.put("zalava.model.provider", provider.id());
     for (var field : provider.fields()) {
       Object value = values.get(field.name());
-      if (!(value instanceof String))
+      boolean optionalGeneration = OPTIONAL_GENERATION_FIELDS.contains(field.name());
+      if (value == null && optionalGeneration) {
+        continue;
+      }
+      if (!(value instanceof String text)) {
         throw new IllegalArgumentException("Saved provider field is missing.");
-      properties.put(field.property(), value);
+      }
+      if (optionalGeneration && text.isBlank()) {
+        continue;
+      }
+      properties.put(field.property(), text);
     }
     if (provider.runtimeId().equals("openai")) {
       properties.put("spring.ai.openai.microsoft-foundry", false);

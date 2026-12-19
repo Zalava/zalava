@@ -57,10 +57,10 @@ export function RolePermissionSurface({
   const subjectDescription = selectedPerson
     ? `Permissions and Chat confirmations for ${selectedPerson.name} (${selectedPerson.role})`
     : activeSubject === "administrator"
-      ? "Administrator tool access is fixed; manage Chat confirmation defaults"
+      ? "Administrator tool access is fixed; manage Chat confirmation defaults for administrator accounts only"
       : moduleFilter
-        ? `Filtered to module ${moduleFilter}`
-        : "Default member access and Chat confirmations across installed modules";
+        ? `Filtered to module ${moduleFilter} · Applies to member accounts only (not administrators)`
+        : "Default access and Chat confirmations for member accounts only (not administrators)";
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const moduleIds = Array.from(new Set([...tools, ...pages].map((row) => row.moduleId))).sort();

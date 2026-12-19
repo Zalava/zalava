@@ -34,6 +34,7 @@ class SettingsControllerComponentTest {
   void resetInstructions() throws IOException {
     Files.writeString(WORKSPACE.resolve("AGENT.md"), "Existing workspace instructions.");
     Files.deleteIfExists(WORKSPACE.resolve("AGENT.private.md"));
+    Files.deleteIfExists(WORKSPACE.resolve("workspace-language.txt"));
   }
 
   @Test
@@ -128,5 +129,32 @@ class SettingsControllerComponentTest {
         .andExpect(flash().attribute("settingsError", "Workspace instructions cannot be empty."));
     assertThat(WORKSPACE.resolve("AGENT.private.md")).doesNotExist();
     assertThat(instructions.current()).isEqualTo("Existing workspace instructions.");
+  }
+
+  @Test
+  void defaultsPrimaryLanguageToEnglishAndSavesNormalizedOverride() throws Exception {
+    mockMvc
+        .perform(get("/settings").param("section", "assistant"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("Primary language")))
+        .andExpect(content().string(containsString("Default (en)")));
+
+    mockMvc
+        .perform(post("/settings/language").param("language", "es"))
+        .andExpect(redirectedUrl("/settings?section=assistant"))
+        .andExpect(flash().attribute("settingsMessage", "Primary language updated."));
+
+    mockMvc
+        .perform(get("/settings").param("section", "assistant"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("Custom (es)")));
+
+    mockMvc
+        .perform(post("/settings/language").param("language", "invalid-language"))
+        .andExpect(redirectedUrl("/settings?section=assistant"))
+        .andExpect(
+            flash()
+                .attribute(
+                    "settingsError", "Choose a valid language code (for example, en or es)."));
   }
 }

@@ -1062,6 +1062,49 @@ class BrowserUiStandardsAcceptanceTest {
             .setFullPage(true));
   }
 
+  @Test
+  void assistantPrimaryLanguageSettingPersistsAndRendersCleanlyAcrossViewportsAndThemes()
+      throws Exception {
+    Path captures = Files.createDirectories(Path.of("build/browser-acceptance"));
+    page.navigate(base() + "/settings?section=assistant");
+    assertThat(page.locator("#language-heading")).hasText("Primary language");
+    assertThat(page.locator("#primary-language")).hasValue("en");
+    assertThat(page.getByText("Default (en)")).isVisible();
+
+    page.locator("#primary-language").selectOption("es");
+    page.getByRole(
+            AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save language").setExact(true))
+        .click();
+    assertThat(page.getByText("Primary language updated.")).isVisible();
+    assertThat(page.locator("#primary-language")).hasValue("es");
+    assertThat(page.getByText("Custom (es)")).isVisible();
+
+    try {
+      for (String theme : List.of("light", "dark")) {
+        for (int[] viewport : new int[][] {{1440, 900}, {768, 1024}, {390, 844}}) {
+          page.setViewportSize(viewport[0], viewport[1]);
+          page.locator("html").evaluate("(root, mode) => root.dataset.theme = mode", theme);
+          page.waitForFunction(
+              "() => document.getAnimations().every(animation => animation.playState !== 'running')");
+          assertThat(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+              .as("No horizontal overflow on /settings?section=assistant at %spx", viewport[0])
+              .isEqualTo(true);
+          assertThat(new AxeBuilder(page).analyze().getViolations()).isEmpty();
+          page.screenshot(
+              new Page.ScreenshotOptions()
+                  .setFullPage(true)
+                  .setPath(
+                      captures.resolve("settings-language-" + theme + "-" + viewport[0] + ".png")));
+        }
+      }
+    } finally {
+      page.locator("#primary-language").selectOption("en");
+      page.getByRole(
+              AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save language").setExact(true))
+          .click();
+    }
+  }
+
   private String base() {
     return "http://127.0.0.1:" + port;
   }

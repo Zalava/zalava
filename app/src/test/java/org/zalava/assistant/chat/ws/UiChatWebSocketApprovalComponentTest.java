@@ -36,6 +36,8 @@ import org.zalava.api.ZalavaModule;
 import org.zalava.api.ZalavaOperationResult;
 import org.zalava.api.ZalavaProvider;
 import org.zalava.api.ZalavaToolDescriptor;
+import org.zalava.assistant.conversation.domain.ActorConversationId;
+import org.zalava.assistant.conversation.domain.ConversationReference;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.capabilities.operation.application.port.in.MemberToolAccess;
 import org.zalava.capabilities.operation.application.port.in.MemberToolAccess.ToolKey;
@@ -44,6 +46,7 @@ import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.Account;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
+import org.zalava.identity.channels.application.InvocationChannelContext;
 import org.zalava.modules.runtime.LoadedZalavaProvider;
 import org.zalava.modules.runtime.ZalavaRuntime;
 import org.zalava.support.PostgreSqlTestDatabase;
@@ -215,6 +218,78 @@ class UiChatWebSocketApprovalComponentTest {
     assertThat(payloads(session))
         .contains("permission.direct", entry.requestId(), "[REDACTED]")
         .doesNotContain("do-not-show-this", "x".repeat(1500));
+  }
+
+  @Test
+  void directPermissionsCarryZalavaRunIdPreserveOrderOnDecisionAndRefreshOnCreate()
+      throws Exception {
+    Account owner = member();
+    Account administrator =
+        accounts
+            .findByLoginName("approval-grant-admin")
+            .orElseGet(
+                () ->
+                    accounts.create(
+                        "approval-grant-admin", "GrantAdminPassword-123", AccountRole.ADMIN));
+    toolAccess.decide(
+        administrator.id().toString(),
+        owner.id().toString(),
+        new ToolKey("test-module", "ui-interact-provider", "write"),
+        true);
+
+    String conv =
+        new ActorConversationId(new Actor(owner.id()), ConversationReference.newReference())
+            .value();
+    var first =
+        operations.invoke(
+            ProviderToolOperations.ToolInvocationCommand.task(
+                "ui-interact-provider",
+                "write",
+                "{\"name\":\"first-item\"}",
+                new InvocationContext(
+                    owner.id().toString(),
+                    false,
+                    Map.of(
+                        "accountRole",
+                        "MEMBER",
+                        "permissionPolicyChannel",
+                        "web",
+                        "conversationId",
+                        conv,
+                        InvocationChannelContext.RUN_ID,
+                        "run-first")),
+                null));
+    var second =
+        operations.invoke(
+            ProviderToolOperations.ToolInvocationCommand.task(
+                "ui-interact-provider",
+                "write",
+                "{\"name\":\"second-item\"}",
+                new InvocationContext(
+                    owner.id().toString(),
+                    false,
+                    Map.of(
+                        "accountRole",
+                        "MEMBER",
+                        "permissionPolicyChannel",
+                        "web",
+                        "conversationId",
+                        conv,
+                        InvocationChannelContext.RUN_ID,
+                        "run-second")),
+                null));
+
+    WebSocketSession session = session(owner.loginName());
+    handler.handleTextMessage(session, directCommand(first.approval().requestId(), "allow-once"));
+    handler.handleTextMessage(
+        session, new TextMessage("{\"protocol\":\"zalava.ui/v1\",\"type\":\"chat.create\"}"));
+
+    String payloads = payloads(session);
+    assertThat(payloads).contains("\"runId\":\"run-first\"", "\"runId\":\"run-second\"");
+    int firstIdx = payloads.lastIndexOf(first.approval().requestId());
+    int secondIdx = payloads.lastIndexOf(second.approval().requestId());
+    assertThat(firstIdx).isLessThan(secondIdx);
+    assertThat(payloads).contains("\"feedback\":\"\"");
   }
 
   private static TextMessage directCommand(String requestId, String decision) {
