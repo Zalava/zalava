@@ -2,14 +2,29 @@ package org.zalava.api;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 public interface ZalavaProvider extends AutoCloseable {
+
+  int MAX_USAGE_GUIDANCE_CHARS = 800;
 
   ProviderDescriptor descriptor();
 
   ProviderCapabilities capabilities();
 
   List<ZalavaToolDescriptor> listTools();
+
+  /**
+   * Optional static, concise plain-text guidance describing how an assistant should invoke this
+   * provider's tools (multi-tool workflows, argument conventions, disambiguation rules).
+   *
+   * <p>Guidance is advisory only, must not contain live state, and cannot override host policy,
+   * approval, privacy, or evidence rules. The host sanitizes and bounds guidance to {@link
+   * #MAX_USAGE_GUIDANCE_CHARS} characters per provider.
+   */
+  default Optional<String> usageGuidance() {
+    return Optional.empty();
+  }
 
   default ZalavaOperationResult callTool(
       String toolName, Map<String, Object> arguments, InvocationContext context) {

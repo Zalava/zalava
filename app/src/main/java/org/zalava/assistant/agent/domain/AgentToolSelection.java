@@ -6,12 +6,23 @@ import java.util.Map;
 public record AgentToolSelection(
     List<Object> tools,
     List<ToolSummary> toolSummaries,
-    List<ToolDefinitionSummary> toolDefinitions) {
+    List<ToolDefinitionSummary> toolDefinitions,
+    List<ProviderGuidance> providerGuidance) {
   public AgentToolSelection {
     tools = List.copyOf(tools);
     toolSummaries = List.copyOf(toolSummaries);
     toolDefinitions = List.copyOf(toolDefinitions);
+    providerGuidance = providerGuidance == null ? List.of() : List.copyOf(providerGuidance);
   }
+
+  public AgentToolSelection(
+      List<Object> tools,
+      List<ToolSummary> toolSummaries,
+      List<ToolDefinitionSummary> toolDefinitions) {
+    this(tools, toolSummaries, toolDefinitions, List.of());
+  }
+
+  public record ProviderGuidance(String providerId, String displayName, String guidance) {}
 
   public record ToolSummary(
       String providerId,

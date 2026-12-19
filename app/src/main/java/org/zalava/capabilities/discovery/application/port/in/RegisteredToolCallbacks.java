@@ -12,4 +12,11 @@ public interface RegisteredToolCallbacks<T> {
   default boolean sameCallback(Object first, Object second) {
     return first.equals(second);
   }
+
+  /** Optional sanitized usage guidance for tool-capable providers accessible to this actor. */
+  default List<ProviderGuidance> providerGuidance() {
+    return List.of();
+  }
+
+  record ProviderGuidance(String providerId, String displayName, String guidance) {}
 }
