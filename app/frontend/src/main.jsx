@@ -198,6 +198,7 @@ function ZalavaRuntime({ children }) {
         setCanContinue(event.canContinue === true);
         setContinuing(false);
         setCommandError(null);
+        setPermissionFeedback("");
         setMessages(event.messages.map((message) => ({ role: message.role, content: message.text, attachmentNames: message.attachmentNames ?? [], runId: message.runId })));
       } else if (event.type === "document.processing") {
         setDocumentProcessing(event.available);
@@ -220,7 +221,7 @@ function ZalavaRuntime({ children }) {
         ]);
       } else if (event.type === "job.updated") {
         setApprovals((current) => Object.fromEntries(Object.entries(current).map(([id, entry]) =>
-          [id, entry.jobId === event.jobId && entry.submitting ? { ...entry, status: "completed", pending: false, submitting: false } : entry])));
+          [id, entry.jobId === event.jobId && entry.submitting ? { ...entry, status: entry.pendingDecision === "deny" ? "denied" : "completed", pending: false, submitting: false, pendingDecision: undefined } : entry])));
         setJobs((current) => ({ ...current, [event.jobId]: { status: event.status, summary: event.summary } }));
       } else if (event.type === "permission.requested") {
         setApprovals((current) => ({
@@ -236,16 +237,23 @@ function ZalavaRuntime({ children }) {
         setApprovals((current) => ({
           ...Object.fromEntries(Object.entries(current).filter(([, entry]) => !entry.direct)),
           ...Object.fromEntries(
-            event.requests.map((request) => [
-              request.requestId,
-              {
-                ...request,
-                status: request.status ?? "pending",
-                direct: true,
-                pending: (request.status ?? "pending") === "pending",
-                submitting: false,
-              },
-            ]),
+            event.requests.map((request) => {
+              const status = request.status ?? "pending";
+              const stillPending = status === "pending";
+              const existing = current[request.requestId];
+              const wasSubmitting = stillPending && Boolean(existing?.submitting);
+              return [
+                request.requestId,
+                {
+                  ...request,
+                  status,
+                  direct: true,
+                  pending: stillPending,
+                  submitting: wasSubmitting,
+                  pendingDecision: wasSubmitting ? existing?.pendingDecision : undefined,
+                },
+              ];
+            }),
           ),
         }));
         setPermissionFeedback(event.feedback ?? "");
@@ -808,6 +816,8 @@ function ZalavaRuntime({ children }) {
         if (status === "Connecting") return;
         selectedConversation.current = null;
         setConversationId(null);
+        setApprovals({});
+        setPermissionFeedback("");
         setStatus("Connecting"); setCommandError(null);
         setConversationNotice("");
         setConnectionAttempt(attempt => attempt + 1);
@@ -827,7 +837,7 @@ function ZalavaRuntime({ children }) {
       decideApproval: (jobId, requestId, decision) => {
         setPermissionFeedback("");
         if (sendCommand({ type: approvals[requestId]?.direct ? "permission.decide" : "approval.decide", jobId, requestId, decision })) {
-          setApprovals((current) => ({ ...current, [requestId]: { ...current[requestId], submitting: true } }));
+          setApprovals((current) => ({ ...current, [requestId]: { ...current[requestId], submitting: true, pendingDecision: decision } }));
         } else setCommandError("Zalava is not connected");
       },
       continueConversation: () => {

@@ -557,13 +557,15 @@ public class ZalavaConfiguration {
       ActorConversations actorConversations,
       ActorTaskCreationContext taskCreationContext,
       ActorExecutionContext actorExecutionContext,
-      AccountStore accountStore) {
+      AccountStore accountStore,
+      ZalavaToolApprovalRequests approvals) {
     return new ActorChatUseCases(
         agentExecution,
         actorConversations,
         taskCreationContext,
         actorExecutionContext,
-        accountStore);
+        accountStore,
+        approvals::hasDirectApprovalForRun);
   }
 
   @Bean

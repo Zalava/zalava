@@ -25,6 +25,10 @@ public record WorkspaceAgentPrompt(Supplier<String> source) {
                 actual results from this turn. Prior running-only inventory cannot prove absence.
                 If no tool result is available, say the result is unverified; never invent a call,
                 tool error, clarification failure, approval request, or execution outcome.
+                When answering a request for a time or date, present the verified result naturally
+                in the language of the conversation. Preserve the reported time and timezone; do
+                not assume a timezone or change the instant. Avoid dumping raw tool output in the
+                answer unless the user asks for it; execution details retain the original evidence.
                 For requested changes, invoke the appropriate tool and let the host enforce its
                 approval policy. A clarification question or conversational yes is not a substitute
                 for a pending host execution approval. Never bypass permission checks or automatically

@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import org.zalava.api.InvocationContext;
+import org.zalava.assistant.agent.AgentRunContext;
 import org.zalava.assistant.agent.application.port.out.HostCallbackPolicy;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.capabilities.operation.application.HostCallbackCatalog;
@@ -80,6 +81,10 @@ public final class HostCallbackChatPolicy implements HostCallbackPolicy {
     attributes.put("accountRole", principal.get().role().name());
     attributes.put("approvedModuleId", HostCallbackCatalog.MODULE);
     attributes.put("hostCallbackRetry", "true");
+    InvocationChannelContext.runId()
+        .or(AgentRunContext::current)
+        .filter(runId -> !runId.isBlank())
+        .ifPresent(runId -> attributes.put(InvocationChannelContext.RUN_ID, runId));
     return Optional.of(
         new InvocationContext(principal.get().actor().accountId().toString(), false, attributes));
   }

@@ -159,15 +159,18 @@ public final class DefaultProviderToolOperations implements ProviderToolOperatio
       }
     }
 
-    if (!homeAction && setting.isPresent() && !setting.get()) {
+    if (setting.isPresent() && !setting.get()) {
       Map<String, String> attributes = new LinkedHashMap<>(command.context().attributes());
       attributes.put("approvalPolicy", "chat-confirmation-setting");
+      InvocationContext autoContext =
+          new InvocationContext(command.context().actorId(), true, Map.copyOf(attributes));
+      ToolInvocationObservation.ApprovalProvenance provenance =
+          homeAction
+              ? new ToolInvocationObservation.ApprovalProvenance(
+                  provider.descriptor().moduleId(), UUID.randomUUID().toString())
+              : null;
       return ToolInvocationOutcome.executed(
-          execute(
-              provider,
-              tool,
-              arguments,
-              new InvocationContext(command.context().actorId(), true, Map.copyOf(attributes))));
+          execute(provider, tool, arguments, autoContext, provenance));
     }
     Optional<ToolApproval> policy =
         setting.orElse(false)
