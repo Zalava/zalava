@@ -6,6 +6,7 @@ import java.nio.ByteOrder;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.zalava.api.extensions.speech.SpeechAudioFormat;
 import org.zalava.api.extensions.speech.SpeechException;
 import org.zalava.api.extensions.speech.SpeechRecognition;
@@ -32,7 +33,7 @@ public final class HouseholdVoice {
   private final HouseholdActionExecutor actions;
   private final RuntimeQueries runtime;
   private final VoiceChannelSettings settings;
-  private final Language language;
+  private final Supplier<Language> languageSupplier;
 
   public HouseholdVoice(
       RoomProvisioning provisioning,
@@ -42,13 +43,31 @@ public final class HouseholdVoice {
       RuntimeQueries runtime,
       VoiceChannelSettings settings,
       Language language) {
+    this(
+        provisioning,
+        authenticator,
+        scopes,
+        actions,
+        runtime,
+        settings,
+        () -> Objects.requireNonNull(language));
+  }
+
+  public HouseholdVoice(
+      RoomProvisioning provisioning,
+      HouseholdAuthenticator authenticator,
+      HouseholdActionExecutor.ScopeLeases scopes,
+      HouseholdActionExecutor actions,
+      RuntimeQueries runtime,
+      VoiceChannelSettings settings,
+      Supplier<Language> languageSupplier) {
     this.provisioning = provisioning;
     this.authenticator = authenticator;
     this.scopes = scopes;
     this.actions = actions;
     this.runtime = runtime;
     this.settings = settings;
-    this.language = Objects.requireNonNull(language);
+    this.languageSupplier = Objects.requireNonNull(languageSupplier);
   }
 
   public Optional<RoomPrincipal> authenticate(String room, String token) {
@@ -131,6 +150,7 @@ public final class HouseholdVoice {
   }
 
   private String answer(RoomPrincipal principal, String transcript) {
+    Language language = languageSupplier.get();
     var scope = current(principal);
     if (Set.of("hello", "hola").contains(HouseholdCommand.normalize(transcript)))
       return language == Language.ES ? "Hola. Te escucho." : "Hello. I'm listening.";

@@ -96,6 +96,11 @@ public final class MicrometerOperationalMetrics implements OperationalMetrics {
                 fixed(outcome)));
   }
 
+  @Override
+  public void agentStage(String stage, long durationMillis) {
+    safely(() -> timer("zalava.agent.stage.duration", durationMillis, "stage", fixed(stage)));
+  }
+
   private void count(String name, String... tags) {
     registry.counter(name, tags).increment();
   }

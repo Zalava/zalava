@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.zalava.api.ModuleConfigurationStatus;
 import org.zalava.assistant.agent.WorkspaceInstructions;
+import org.zalava.assistant.agent.WorkspaceLanguageSettings;
+import org.zalava.assistant.agent.WorkspaceLanguageSettings.LanguageChoice;
 import org.zalava.assistant.models.configuration.application.ModelProviderConfiguration;
 import org.zalava.assistant.models.configuration.domain.ChatProviderCatalog;
 import org.zalava.identity.accounts.security.AuthenticatedActorResolver;
@@ -35,6 +37,7 @@ public class SettingsController {
   private final ZalavaRuntime zalavaRuntime;
   private final FileSystemModuleConfigurationStore moduleConfigurationStore;
   private final WorkspaceInstructions instructions;
+  private final WorkspaceLanguageSettings languageSettings;
   private final ChannelLinkChallenges channelLinkChallenges;
   private final AuthenticatedActorResolver actors;
   private final ManagedZalavaRestart restart;
@@ -45,6 +48,7 @@ public class SettingsController {
       ZalavaRuntime zalavaRuntime,
       FileSystemModuleConfigurationStore moduleConfigurationStore,
       WorkspaceInstructions instructions,
+      WorkspaceLanguageSettings languageSettings,
       ChannelLinkChallenges channelLinkChallenges,
       AuthenticatedActorResolver actors,
       ModelProviderConfiguration providers,
@@ -55,6 +59,7 @@ public class SettingsController {
     this.zalavaRuntime = zalavaRuntime;
     this.moduleConfigurationStore = moduleConfigurationStore;
     this.instructions = instructions;
+    this.languageSettings = languageSettings;
     this.channelLinkChallenges = channelLinkChallenges;
     this.actors = actors;
     this.restart = restart;
@@ -135,6 +140,18 @@ public class SettingsController {
     return "redirect:/settings";
   }
 
+  @PostMapping("/settings/language")
+  public String updateLanguage(
+      @RequestParam String language, RedirectAttributes redirectAttributes) {
+    try {
+      languageSettings.save(language);
+      redirectAttributes.addFlashAttribute("settingsMessage", "Primary language updated.");
+    } catch (IllegalArgumentException exception) {
+      redirectAttributes.addFlashAttribute("settingsError", exception.getMessage());
+    }
+    return "redirect:/settings?section=assistant";
+  }
+
   private SettingsModel buildModel() throws IOException {
     String providerLabel = providers.display(null).runningLabel();
     return new SettingsModel(
@@ -142,6 +159,9 @@ public class SettingsController {
         providerLabel,
         instructions.current(),
         instructions.customized(),
+        languageSettings.current(),
+        languageSettings.customized(),
+        languageSettings.choices(),
         configurationHealth(),
         availableChannels());
   }
@@ -195,6 +215,9 @@ public class SettingsController {
       String providerLabel,
       String instructions,
       boolean instructionsCustomized,
+      String language,
+      boolean languageCustomized,
+      List<LanguageChoice> languageChoices,
       List<ModuleConfigurationHealth> moduleConfigurationHealth,
       List<String> availableChannels) {}
 

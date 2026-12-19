@@ -1,11 +1,17 @@
 package org.zalava.web.ui;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -323,5 +329,31 @@ class MemberToolAccessComponentTest {
                 .param("toolName", "missing")
                 .param("allowed", "true"))
         .andExpect(flash().attributeExists("error"));
+  }
+
+  @Test
+  void cachesRoleDefaultsAndMemberDecisionsUntilWritten() {
+    JdbcClient spyJdbc = spy(jdbc);
+    JdbcMemberToolAccessStore cached = new JdbcMemberToolAccessStore(spyJdbc);
+    ToolKey toolKey = key("current_time");
+    Instant now = Instant.now();
+
+    for (int i = 0; i < 20; i++) {
+      assertThat(cached.defaultAllowed(toolKey)).isFalse();
+      assertThat(cached.decisions(id(first))).isEmpty();
+    }
+    verify(spyJdbc, times(2)).sql(anyString());
+
+    clearInvocations(spyJdbc);
+    cached.defaultAccess(id(admin), toolKey, true, now);
+    assertThat(cached.defaultAllowed(toolKey)).isTrue();
+    assertThat(cached.defaultAllowed(toolKey)).isTrue();
+
+    cached.decide(id(admin), id(first), toolKey, false, now);
+    assertThat(cached.allowed(id(first), toolKey)).isFalse();
+    assertThat(cached.decisions(id(first))).hasSize(1);
+
+    cached.inherit(id(admin), id(first), toolKey, now);
+    assertThat(cached.decisions(id(first))).isEmpty();
   }
 }

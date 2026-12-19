@@ -13,7 +13,9 @@ import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.model.tool.ToolCallingManager;
@@ -26,13 +28,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.zalava.assistant.agent.AgentRunContext;
+import org.zalava.assistant.agent.WorkspaceLanguageSettings;
 import org.zalava.assistant.agent.adapter.out.system.AgentEnvironment;
 import org.zalava.assistant.agent.application.port.out.AgentModel;
 import org.zalava.assistant.agent.application.port.out.AgentModelInput;
+import org.zalava.assistant.agent.application.port.out.AgentModelUsageContext;
 import org.zalava.assistant.agent.application.port.out.StructuredOutputSchemaException;
 import org.zalava.assistant.agent.application.port.out.StructuredRunEvidence;
 import org.zalava.assistant.models.configuration.application.port.in.ModelGenerationSource;
 import org.zalava.assistant.models.configuration.application.port.in.ModelGenerationSource.Session;
+import org.zalava.identity.channels.application.InvocationChannelContext;
 import org.zalava.tasks.application.BoundedTaskAgentLoop.ToolFailure;
 import org.zalava.tasks.application.port.out.TaskAgent;
 import org.zalava.tasks.domain.Task;
@@ -50,6 +55,7 @@ public final class SpringAiAgentModel implements AgentModel {
   private final ModelGenerationSource<ChatClient> generations;
   private final WorkspaceAgentPrompt systemPrompt;
   private final boolean toolCallingEnabled;
+  private final WorkspaceLanguageSettings languageSettings;
 
   public SpringAiAgentModel(ChatClient chatClient) {
     this(chatClient, null);
@@ -64,13 +70,27 @@ public final class SpringAiAgentModel implements AgentModel {
     this(chatClient, systemPrompt, toolCallingEnabled, (ModelGenerationSource<ChatClient>) null);
   }
 
+  public SpringAiAgentModel(
+      ChatClient chatClient,
+      WorkspaceAgentPrompt systemPrompt,
+      boolean toolCallingEnabled,
+      ObjectProvider<ModelGenerationSource<ChatClient>> generations) {
+    this(chatClient, systemPrompt, toolCallingEnabled, generations.getIfAvailable(), null);
+  }
+
   @Autowired
   public SpringAiAgentModel(
       ChatClient chatClient,
       WorkspaceAgentPrompt systemPrompt,
       @Value("${zalava.model.tool-calling-enabled:true}") boolean toolCallingEnabled,
-      ObjectProvider<ModelGenerationSource<ChatClient>> generations) {
-    this(chatClient, systemPrompt, toolCallingEnabled, generations.getIfAvailable());
+      ObjectProvider<ModelGenerationSource<ChatClient>> generations,
+      ObjectProvider<WorkspaceLanguageSettings> languageSettings) {
+    this(
+        chatClient,
+        systemPrompt,
+        toolCallingEnabled,
+        generations.getIfAvailable(),
+        languageSettings.getIfAvailable());
   }
 
   private SpringAiAgentModel(
@@ -78,16 +98,26 @@ public final class SpringAiAgentModel implements AgentModel {
       WorkspaceAgentPrompt systemPrompt,
       boolean toolCallingEnabled,
       ModelGenerationSource<ChatClient> generations) {
+    this(chatClient, systemPrompt, toolCallingEnabled, generations, null);
+  }
+
+  private SpringAiAgentModel(
+      ChatClient chatClient,
+      WorkspaceAgentPrompt systemPrompt,
+      boolean toolCallingEnabled,
+      ModelGenerationSource<ChatClient> generations,
+      WorkspaceLanguageSettings languageSettings) {
     this.generations = generations;
     this.toolCallingEnabled = toolCallingEnabled;
     this.chatClient = chatClient;
     this.systemPrompt = systemPrompt;
+    this.languageSettings = languageSettings;
   }
 
   @Override
   public String conversational(String conversationId, String prompt, List<Object> tools) {
     try (Session<ChatClient> generation = acquire()) {
-      return request(generation, conversationId, prompt, tools).call().content();
+      return callAndCapture(request(generation, conversationId, prompt, tools));
     }
   }
 
@@ -104,15 +134,7 @@ public final class SpringAiAgentModel implements AgentModel {
   public String conversational(
       String conversationId, String prompt, List<Object> tools, Consumer<String> deltas) {
     try (Session<ChatClient> generation = acquire()) {
-      StringBuilder full = new StringBuilder();
-      for (String chunk :
-          request(generation, conversationId, prompt, tools).stream().content().toIterable()) {
-        if (chunk != null && !chunk.isEmpty()) {
-          full.append(chunk);
-          deltas.accept(chunk);
-        }
-      }
-      return full.toString();
+      return streamAndCapture(request(generation, conversationId, prompt, tools), deltas);
     }
   }
 
@@ -120,7 +142,7 @@ public final class SpringAiAgentModel implements AgentModel {
   public String conversationalInput(
       String conversationId, AgentModelInput input, List<Object> tools) {
     try (Session<ChatClient> generation = acquire()) {
-      return request(generation, conversationId, input, tools).call().content();
+      return callAndCapture(request(generation, conversationId, input, tools));
     }
   }
 
@@ -128,16 +150,93 @@ public final class SpringAiAgentModel implements AgentModel {
   public String conversationalInput(
       String conversationId, AgentModelInput input, List<Object> tools, Consumer<String> deltas) {
     try (Session<ChatClient> generation = acquire()) {
-      StringBuilder full = new StringBuilder();
-      for (String chunk :
-          request(generation, conversationId, input, tools).stream().content().toIterable()) {
-        if (chunk != null && !chunk.isEmpty()) {
-          full.append(chunk);
-          deltas.accept(chunk);
+      return streamAndCapture(request(generation, conversationId, input, tools), deltas);
+    }
+  }
+
+  private static String callAndCapture(ChatClient.ChatClientRequestSpec request) {
+    ChatClient.CallResponseSpec spec = request.call();
+    ChatResponse response = spec.chatResponse();
+    if (response != null) {
+      captureUsage(response, null);
+      Generation result = response.getResult();
+      if (result != null && result.getOutput() != null) {
+        return result.getOutput().getText();
+      }
+      return null;
+    }
+    // Fall back for unit-test mocks that only stub CallResponseSpec.content().
+    return spec.content();
+  }
+
+  private static String streamAndCapture(
+      ChatClient.ChatClientRequestSpec request, Consumer<String> deltas) {
+    long started = System.nanoTime();
+    Long ttftMillis = null;
+    Integer promptTokens = null;
+    Integer completionTokens = null;
+    Integer totalTokens = null;
+    StringBuilder full = new StringBuilder();
+    for (ChatResponse response : request.stream().chatResponse().toIterable()) {
+      if (response == null) {
+        continue;
+      }
+      if (response.getMetadata() != null && response.getMetadata().getUsage() != null) {
+        Usage usage = response.getMetadata().getUsage();
+        if (hasUsage(usage)) {
+          promptTokens = usage.getPromptTokens();
+          completionTokens = usage.getCompletionTokens();
+          totalTokens = usage.getTotalTokens();
         }
       }
-      return full.toString();
+      Generation result = response.getResult();
+      String chunk =
+          result != null && result.getOutput() != null ? result.getOutput().getText() : null;
+      if (chunk != null && !chunk.isEmpty()) {
+        if (ttftMillis == null) {
+          ttftMillis = Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
+        }
+        full.append(chunk);
+        deltas.accept(chunk);
+      }
     }
+    if (promptTokens != null
+        || completionTokens != null
+        || totalTokens != null
+        || ttftMillis != null) {
+      AgentModelUsageContext.record(promptTokens, completionTokens, totalTokens, ttftMillis);
+    }
+    return full.toString();
+  }
+
+  private static void captureUsage(ChatResponse response, Long ttftMillis) {
+    Integer promptTokens = null;
+    Integer completionTokens = null;
+    Integer totalTokens = null;
+    if (response.getMetadata() != null && response.getMetadata().getUsage() != null) {
+      Usage usage = response.getMetadata().getUsage();
+      if (hasUsage(usage)) {
+        promptTokens = usage.getPromptTokens();
+        completionTokens = usage.getCompletionTokens();
+        totalTokens = usage.getTotalTokens();
+      }
+    }
+    if (promptTokens != null
+        || completionTokens != null
+        || totalTokens != null
+        || ttftMillis != null) {
+      AgentModelUsageContext.record(promptTokens, completionTokens, totalTokens, ttftMillis);
+    }
+  }
+
+  private static boolean hasUsage(Usage usage) {
+    return isPositive(usage.getPromptTokens())
+        || isPositive(usage.getCompletionTokens())
+        || isPositive(usage.getTotalTokens());
+  }
+
+  private static boolean isPositive(Integer value) {
+    return value != null && value > 0;
   }
 
   @Override
@@ -262,10 +361,16 @@ public final class SpringAiAgentModel implements AgentModel {
       List<Object> tools) {
     var request = generation.client().prompt(input.modelText());
     if (systemPrompt != null) {
+      boolean voiceChannel = InvocationChannelContext.isVoice();
+      String primaryLanguage =
+          languageSettings == null
+              ? WorkspaceLanguageSettings.DEFAULT_LANGUAGE
+              : languageSettings.current();
+      String promptText = systemPrompt.text(voiceChannel, primaryLanguage);
       request.system(
           p ->
               p.text(
-                      systemPrompt.text()
+                      promptText
                           + (generation.toolCallingEnabled()
                               ? ""
                               : "\nThe selected provider cannot execute tools. Answer questions using available context and do not claim to perform actions."))

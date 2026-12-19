@@ -31,8 +31,10 @@ import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
+import org.zalava.identity.channels.application.InvocationChannelContext;
 import org.zalava.support.BrowserZalavaAcceptanceTest;
 import org.zalava.support.DelegatingTestChatModel;
+import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.JsonNodeFactory;
 
 /**
@@ -237,6 +239,184 @@ class BrowserInlineApprovalAcceptanceTest {
       PlaywrightAssertions.assertThat(cardExpired).hasAttribute("data-approval-status", "expired");
       PlaywrightAssertions.assertThat(cardExpired.locator("button")).hasCount(0);
       PlaywrightAssertions.assertThat(cardTwo).hasAttribute("data-approval-status", "pending");
+    }
+  }
+
+  @Test
+  void inlineCardStaysAnchoredUnderOwningTurnAboveLaterMessagesAndPreservesOrder(Browser browser)
+      throws Exception {
+    String login = "inline-anchor-" + UUID.randomUUID();
+    var account = accounts.create(login, "TempPass-123", AccountRole.MEMBER);
+    accounts.changePassword(account.id(), "TempPass-123", "AnchorPass-456");
+    Actor actor = new Actor(account.id());
+
+    ZalavaProvider provider = mock(ZalavaProvider.class);
+    when(provider.descriptor())
+        .thenReturn(
+            new ProviderDescriptor(
+                "home-assistant",
+                "zalava-module-home-assistant",
+                "home-automation",
+                "Home Assistant",
+                "Fixture",
+                "1.0.0",
+                null,
+                List.of(),
+                Map.of()));
+
+    try (BrowserContext context = browser.newContext()) {
+      Page page = context.newPage();
+      page.setViewportSize(1440, 900);
+      signIn(page, login, "AnchorPass-456");
+
+      page.waitForFunction(
+          "() => (document.querySelector('.conversation-current')?.dataset.activeConversation || '') !== ''");
+      String conv1 = page.locator(".conversation-current").getAttribute("data-active-conversation");
+      String actorConv1 = new ActorConversationId(actor, new ConversationReference(conv1)).value();
+
+      // Turn 1: send first message and capture its real server runId
+      page.locator("#message").fill("first turn requesting light");
+      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
+          .click();
+      page.waitForFunction(
+          "() => document.querySelectorAll('.message.assistant').length === 1"
+              + " && document.querySelector('section.messages')?.getAttribute('aria-busy') === 'false'");
+      var evidenceResponse =
+          page.request().get("http://127.0.0.1:" + port + "/chat/" + conv1 + "/evidence");
+      assertThat(evidenceResponse.status()).isEqualTo(200);
+      String turn1RunId =
+          new ObjectMapper()
+              .readTree(evidenceResponse.text())
+              .path("runs")
+              .get(0)
+              .path("id")
+              .asString();
+      assertThat(turn1RunId).isNotBlank();
+
+      // Create two approvals anchored to Turn 1 via InvocationChannelContext.RUN_ID
+      // ("zalava.runId")
+      var cardFirst =
+          approvalRequests.create(
+              provider,
+              new ZalavaToolDescriptor(
+                  "home_assistant_execute_action", "Turn on living room light", true),
+              new InvocationContext(
+                  actor.accountId().toString(),
+                  false,
+                  Map.of(
+                      "accountRole",
+                      "MEMBER",
+                      "permissionPolicyChannel",
+                      "web",
+                      "conversationId",
+                      actorConv1,
+                      InvocationChannelContext.RUN_ID,
+                      turn1RunId,
+                      "permissionPolicyExpiresAt",
+                      Instant.now().plusSeconds(300).toString())),
+              JsonNodeFactory.instance.objectNode().put("entityId", "light.salon"));
+      var cardSecond =
+          approvalRequests.create(
+              provider,
+              new ZalavaToolDescriptor(
+                  "home_assistant_execute_action", "Turn on kitchen light", true),
+              new InvocationContext(
+                  actor.accountId().toString(),
+                  false,
+                  Map.of(
+                      "accountRole",
+                      "MEMBER",
+                      "permissionPolicyChannel",
+                      "web",
+                      "conversationId",
+                      actorConv1,
+                      InvocationChannelContext.RUN_ID,
+                      turn1RunId,
+                      "permissionPolicyExpiresAt",
+                      Instant.now().plusSeconds(300).toString())),
+              JsonNodeFactory.instance.objectNode().put("entityId", "light.cocina"));
+
+      // Turn 2: send follow-up message (triggers permission.direct refresh & pushes Turn 1 up)
+      page.locator("#message").fill("second turn follow up question");
+      page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Send").setExact(true))
+          .click();
+      page.waitForFunction(
+          "() => document.querySelectorAll('.message.assistant').length === 2"
+              + " && document.querySelector('section.messages')?.getAttribute('aria-busy') === 'false'");
+
+      Locator turn1Assistant = page.locator("article.message.assistant").nth(0);
+      Locator turn2Assistant = page.locator("article.message.assistant").nth(1);
+      Locator locatorFirst =
+          turn1Assistant.locator(
+              "[data-trusted-approval='true'][data-request-id='" + cardFirst.requestId() + "']");
+      Locator locatorSecond =
+          turn1Assistant.locator(
+              "[data-trusted-approval='true'][data-request-id='" + cardSecond.requestId() + "']");
+
+      // Both cards must be anchored inside Turn 1's assistant article, NOT in
+      // .inline-approval-group--thread
+      PlaywrightAssertions.assertThat(locatorFirst).isVisible();
+      PlaywrightAssertions.assertThat(locatorSecond).isVisible();
+      PlaywrightAssertions.assertThat(page.locator(".inline-approval-group--thread")).hasCount(0);
+
+      double firstY = locatorFirst.boundingBox().y;
+      double secondY = locatorSecond.boundingBox().y;
+      double turn2Y = turn2Assistant.boundingBox().y;
+      assertThat(firstY).isLessThan(secondY);
+      assertThat(secondY).isLessThan(turn2Y);
+
+      // Deny cardFirst -> must stay before cardSecond (no teleporting) & no duplicate bottom
+      // feedback
+      locatorFirst
+          .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Deny").setExact(true))
+          .click();
+      PlaywrightAssertions.assertThat(locatorFirst).hasAttribute("data-approval-status", "denied");
+      PlaywrightAssertions.assertThat(page.locator(".inline-approval-feedback")).hasCount(0);
+      assertThat(locatorFirst.boundingBox().y).isLessThan(locatorSecond.boundingBox().y);
+      assertThat(locatorSecond.boundingBox().y).isLessThan(turn2Assistant.boundingBox().y);
+
+      // Capture Light & Dark desktop/tablet/phone screenshots of the multi-turn anchored cards
+      Path screenshotDir = Files.createDirectories(Path.of("build/browser-acceptance"));
+      page.evaluate(
+          """
+          () => {
+            const style = document.createElement('style');
+            style.id = 'zalava-test-no-transitions';
+            style.textContent = '*,*::before,*::after{transition:none!important;animation:none!important;}';
+            document.head.appendChild(style);
+          }
+          """);
+      for (int[] size : new int[][] {{1440, 900}, {768, 1024}, {390, 844}}) {
+        page.setViewportSize(size[0], size[1]);
+        settleNavigation(page);
+        page.emulateMedia(new Page.EmulateMediaOptions().setColorScheme(ColorScheme.LIGHT));
+        page.evaluate("() => { document.documentElement.dataset.theme = 'light'; }");
+        page.screenshot(
+            new Page.ScreenshotOptions()
+                .setPath(screenshotDir.resolve("anchored-approval-light-" + size[0] + ".png"))
+                .setFullPage(true));
+        page.emulateMedia(new Page.EmulateMediaOptions().setColorScheme(ColorScheme.DARK));
+        page.evaluate("() => { document.documentElement.dataset.theme = 'dark'; }");
+        page.screenshot(
+            new Page.ScreenshotOptions()
+                .setPath(screenshotDir.resolve("anchored-approval-dark-" + size[0] + ".png"))
+                .setFullPage(true));
+      }
+      page.evaluate("() => { document.documentElement.dataset.theme = 'light'; }");
+      page.emulateMedia(new Page.EmulateMediaOptions().setColorScheme(ColorScheme.LIGHT));
+      page.setViewportSize(1440, 900);
+      settleNavigation(page);
+
+      // Reload -> cards remain anchored inside Turn 1 above Turn 2 in exact chronological order
+      page.reload();
+      page.getByText("Connected", new Page.GetByTextOptions().setExact(true)).waitFor();
+      PlaywrightAssertions.assertThat(locatorFirst).hasAttribute("data-approval-status", "denied");
+      PlaywrightAssertions.assertThat(locatorFirst.locator("button")).hasCount(0);
+      PlaywrightAssertions.assertThat(locatorSecond)
+          .hasAttribute("data-approval-status", "pending");
+      PlaywrightAssertions.assertThat(page.locator(".inline-approval-group--thread")).hasCount(0);
+      assertThat(locatorFirst.boundingBox().y).isLessThan(locatorSecond.boundingBox().y);
+      assertThat(locatorSecond.boundingBox().y).isLessThan(turn2Assistant.boundingBox().y);
     }
   }
 

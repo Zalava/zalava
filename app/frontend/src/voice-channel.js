@@ -56,6 +56,9 @@ export function voiceErrorMessage(status, payload) {
   if (code === "UNSUPPORTED_FORMAT") {
     return "This browser audio format is not supported by the active speech module.";
   }
+  if (code === "NO_SPEECH" || status === 422) {
+    return "I didn't catch any speech. Press Speak and try again.";
+  }
   if (code === "INVALID_AUDIO") {
     return "No audio was captured. Press Speak and try again.";
   }
@@ -166,6 +169,14 @@ function waitForMediaEvent(target, event, signal, start) {
     }
   });
 }
+
+export const MICROPHONE_CONSTRAINTS = {
+  audio: {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  },
+};
 
 // /speak formats the source just as it does for manual playback. Only use
 // the preformatted preview when the full reply exceeds the HTTP input limit.

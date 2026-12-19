@@ -27,6 +27,17 @@ class WorkspaceAgentPromptTest {
             "Ask the user to clarify when multiple targets match",
             "never guess a target",
             "physical outcome has not been",
-            "unrelated state changes are not proof");
+            "unrelated state changes are not proof",
+            "plural",
+            "friendly names without raw entity IDs",
+            "Workspace primary language: en.")
+        .doesNotContain("Voice reply mode:");
+
+    String voiceSpanish =
+        new WorkspaceAgentPrompt(() -> "Custom household instructions.").text(true, "es");
+    assertThat(voiceSpanish)
+        .contains("Workspace primary language: es.")
+        .contains("Voice reply mode:")
+        .contains("1-2 short, natural spoken sentences");
   }
 }

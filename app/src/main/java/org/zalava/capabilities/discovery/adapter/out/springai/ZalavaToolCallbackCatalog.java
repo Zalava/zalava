@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiPredicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -44,6 +45,9 @@ public final class ZalavaToolCallbackCatalog
   private final ProviderCatalog providerCatalog;
   private final ZalavaProviderToolInvoker invoker;
   private final BiPredicate<ZalavaProvider, ZalavaToolDescriptor> allowed;
+  private final ConcurrentHashMap<EntryKey, Entry> entryCache = new ConcurrentHashMap<>();
+
+  private record EntryKey(ProviderDescriptor provider, ZalavaToolDescriptor tool) {}
 
   public ZalavaToolCallbackCatalog(
       ProviderCatalog providerCatalog, ZalavaProviderToolInvoker invoker) {
@@ -109,7 +113,11 @@ public final class ZalavaToolCallbackCatalog
             provider ->
                 provider.listTools().stream()
                     .filter(tool -> allowed.test(provider, tool))
-                    .map(tool -> entry(provider.descriptor(), tool, invoker)))
+                    .map(
+                        tool ->
+                            entryCache.computeIfAbsent(
+                                new EntryKey(provider.descriptor(), tool),
+                                key -> entry(key.provider(), key.tool(), invoker))))
         .toList();
   }
 
