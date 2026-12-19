@@ -21,4 +21,13 @@ class AgentEnvironmentTest {
         .contains("Current time: ");
     assertThat(AgentEnvironment.ENVIRONMENT_INFO_KEY).isEqualTo("ENVIRONMENT_INFO");
   }
+
+  @Test
+  void environmentSummaryIsStableAcrossConsecutiveCallsForPromptCaching() throws Exception {
+    String first = AgentEnvironment.info().toString();
+    Thread.sleep(5);
+    String second = AgentEnvironment.info().toString();
+
+    assertThat(second).isEqualTo(first);
+  }
 }

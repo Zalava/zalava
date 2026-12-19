@@ -1,6 +1,8 @@
 package org.zalava.assistant.chat.application;
 
 import java.util.List;
+import java.util.Objects;
+import java.util.function.Predicate;
 import org.zalava.assistant.agent.AgentRunContext;
 import org.zalava.assistant.agent.application.port.in.AgentExecution;
 import org.zalava.assistant.agent.application.port.in.AgentStreamListener;
@@ -12,6 +14,7 @@ import org.zalava.assistant.chat.domain.ActorChatTurn;
 import org.zalava.assistant.chat.domain.ChatMessage;
 import org.zalava.assistant.conversation.application.port.in.ActorConversations;
 import org.zalava.assistant.conversation.domain.ActorConversationId;
+import org.zalava.assistant.conversation.domain.ConversationMessage;
 import org.zalava.assistant.conversation.domain.ConversationReference;
 import org.zalava.assistant.conversation.domain.ConversationSummary;
 import org.zalava.identity.accounts.application.ActorExecutionContext;
@@ -26,6 +29,7 @@ public final class ActorChatUseCases implements ActorChatCommands, ActorChatQuer
   private final ActorTaskCreationContext taskCreation;
   private final ActorExecutionContext actorExecution;
   private final AccountStore accounts;
+  private final Predicate<String> approvalRunLookup;
 
   public ActorChatUseCases(
       AgentExecution agent,
@@ -33,11 +37,22 @@ public final class ActorChatUseCases implements ActorChatCommands, ActorChatQuer
       ActorTaskCreationContext taskCreation,
       ActorExecutionContext actorExecution,
       AccountStore accounts) {
+    this(agent, conversations, taskCreation, actorExecution, accounts, runId -> false);
+  }
+
+  public ActorChatUseCases(
+      AgentExecution agent,
+      ActorConversations conversations,
+      ActorTaskCreationContext taskCreation,
+      ActorExecutionContext actorExecution,
+      AccountStore accounts,
+      Predicate<String> approvalRunLookup) {
     this.agent = agent;
     this.conversations = conversations;
     this.taskCreation = taskCreation;
     this.actorExecution = actorExecution;
     this.accounts = accounts;
+    this.approvalRunLookup = Objects.requireNonNull(approvalRunLookup);
   }
 
   @Override
@@ -110,12 +125,35 @@ public final class ActorChatUseCases implements ActorChatCommands, ActorChatQuer
                               }
                             }));
               } catch (RuntimeException failure) {
+                if (executionId[0] != null && approvalRunLookup.test(executionId[0])) {
+                  conversations.appendAll(
+                      actor,
+                      conversation,
+                      List.of(
+                          new ConversationMessage(
+                              ConversationMessage.Role.ASSISTANT,
+                              "Zalava could not complete that request.",
+                              List.of(),
+                              executionId[0])));
+                }
                 listener.onError(failure, executionId[0]);
                 throw failure;
               }
             });
-    listener.onComplete(capture.value(), capture.taskReferences(), executionId[0]);
-    return new ActorChatTurn(capture.value(), capture.taskReferences());
+    String replyText = capture.value();
+    if ((replyText == null || replyText.isBlank())
+        && executionId[0] != null
+        && approvalRunLookup.test(executionId[0])) {
+      replyText = "Permission requested.";
+      conversations.appendAll(
+          actor,
+          conversation,
+          List.of(
+              new ConversationMessage(
+                  ConversationMessage.Role.ASSISTANT, replyText, List.of(), executionId[0])));
+    }
+    listener.onComplete(replyText, capture.taskReferences(), executionId[0]);
+    return new ActorChatTurn(replyText, capture.taskReferences());
   }
 
   @Override
