@@ -387,7 +387,7 @@ class BrowserManagementChatAcceptanceTest {
           .filter(UserMessage.class::isInstance)
           .map(UserMessage.class::cast)
           .reduce((first, second) -> second)
-          .map(UserMessage::getText)
+          .map(message -> message.getText().lines().findFirst().orElse(""))
           .orElse("");
     }
 

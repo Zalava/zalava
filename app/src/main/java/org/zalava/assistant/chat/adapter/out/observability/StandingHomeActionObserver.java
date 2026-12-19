@@ -27,6 +27,7 @@ public final class StandingHomeActionObserver implements ToolInvocationObserver 
 
   @Override
   public void observe(ToolInvocationObservation observation) {
+    String approvalPolicy = observation.attributes().get("approvalPolicy");
     if (!"home-assistant".equals(observation.providerId())
         || !"home_assistant_execute_action".equals(observation.toolName())
         || !observation.confirmed()
@@ -34,7 +35,7 @@ public final class StandingHomeActionObserver implements ToolInvocationObserver 
             && (observation.errorType() == null
                 || !Set.of("execution", "validation", "unsupported")
                     .contains(observation.errorType())))
-        || !"tool".equals(observation.attributes().get("approvalPolicy"))
+        || (!"tool".equals(approvalPolicy) && !"chat-confirmation-setting".equals(approvalPolicy))
         || observation.approvalProvenance() == null
         || !"zalava-module-home-assistant".equals(observation.approvalProvenance().moduleId())
         || !"web".equals(observation.attributes().get("permissionPolicyChannel"))) return;

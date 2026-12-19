@@ -711,4 +711,115 @@ class ChatConfirmationComponentTest {
     assertThat(confirmation.roleDefault(id(admin), AccountRole.MEMBER, write))
         .isEqualTo(Choice.INHERIT);
   }
+
+  @Test
+  void
+      unifiedPermissionsAutoExecutesWithoutConfirmationForEverySupportedToolIncludingHomeAssistant()
+          throws Exception {
+    ToolKey haExecute =
+        new ToolKey(
+            MemberToolAccessFixture.HA_MODULE,
+            MemberToolAccessFixture.HA_PROVIDER,
+            MemberToolAccessFixture.HA_EXECUTE_TOOL);
+    var adminUser = user(admin.loginName()).roles("ADMIN");
+    try {
+      for (ToolKey key : List.of(write, haExecute)) {
+        mvc.perform(
+                post("/zalava/accounts/permissions/tool-access")
+                    .with(adminUser)
+                    .with(csrf())
+                    .param("subject", "member")
+                    .param("moduleId", key.moduleId())
+                    .param("providerId", key.providerId())
+                    .param("toolName", key.toolName())
+                    .param("decision", "ALLOW"))
+            .andExpect(status().is3xxRedirection());
+        mvc.perform(
+                post("/zalava/accounts/permissions/confirmation")
+                    .with(adminUser)
+                    .with(csrf())
+                    .param("subject", "member")
+                    .param("moduleId", key.moduleId())
+                    .param("providerId", key.providerId())
+                    .param("toolName", key.toolName())
+                    .param("decision", "AUTO"))
+            .andExpect(status().is3xxRedirection());
+        assertThat(confirmation.effective(id(admin), id(first), key).effective())
+            .isEqualTo(Choice.AUTO);
+      }
+
+      // Surface reports AUTO for member and does not leak member choice onto ADMIN
+      mvc.perform(get("/api/surfaces/permissions").with(adminUser).param("subject", "member"))
+          .andExpect(status().isOk())
+          .andExpect(content().string(containsString("home_assistant_execute_action")))
+          .andExpect(content().string(containsString("\"confirmationEffective\":\"AUTO\"")));
+
+      // Member executes both standard write tool and Home Assistant action with zero confirmation
+      assertThat(operations.invoke(command(first, "web", "member-write")).status())
+          .isEqualTo(ToolInvocationStatus.EXECUTED);
+      var haMemberCommand =
+          ToolInvocationCommand.task(
+              haExecute.providerId(),
+              haExecute.toolName(),
+              "{\"domain\":\"light\",\"action\":\"turn_on\",\"entityId\":\"light.living_room\"}",
+              new InvocationContext(
+                  id(first),
+                  false,
+                  Map.of(
+                      "accountRole",
+                      "MEMBER",
+                      "permissionPolicyChannel",
+                      "web",
+                      "conversationId",
+                      "member-ha-conv",
+                      "zalava.runId",
+                      "run-ha-member",
+                      "source",
+                      "spring-ai-callback")),
+              null);
+      assertThat(operations.invoke(haMemberCommand).status())
+          .isEqualTo(ToolInvocationStatus.EXECUTED);
+
+      // All members does NOT apply to ADMIN; setting administrator -> AUTO enables ADMIN auto-run
+      var haAdminCommand =
+          ToolInvocationCommand.task(
+              haExecute.providerId(),
+              haExecute.toolName(),
+              "{\"domain\":\"light\",\"action\":\"turn_on\",\"entityId\":\"light.living_room\"}",
+              new InvocationContext(
+                  id(admin),
+                  false,
+                  Map.of(
+                      "accountRole",
+                      "ADMIN",
+                      "permissionPolicyChannel",
+                      "web",
+                      "conversationId",
+                      "admin-ha-conv",
+                      "zalava.runId",
+                      "run-ha-admin",
+                      "source",
+                      "spring-ai-callback")),
+              null);
+      assertThat(operations.invoke(haAdminCommand).status())
+          .isEqualTo(ToolInvocationStatus.PENDING_APPROVAL);
+
+      mvc.perform(
+              post("/zalava/accounts/permissions/confirmation")
+                  .with(adminUser)
+                  .with(csrf())
+                  .param("subject", "administrator")
+                  .param("moduleId", haExecute.moduleId())
+                  .param("providerId", haExecute.providerId())
+                  .param("toolName", haExecute.toolName())
+                  .param("decision", "AUTO"))
+          .andExpect(status().is3xxRedirection());
+      assertThat(operations.invoke(haAdminCommand).status())
+          .isEqualTo(ToolInvocationStatus.EXECUTED);
+    } finally {
+      confirmation.setRole(id(admin), AccountRole.MEMBER, haExecute, Choice.INHERIT);
+      confirmation.setRole(id(admin), AccountRole.ADMIN, haExecute, Choice.INHERIT);
+      access.defaultAccess(id(admin), haExecute, false);
+    }
+  }
 }

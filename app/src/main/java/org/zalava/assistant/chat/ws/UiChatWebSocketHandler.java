@@ -197,6 +197,7 @@ public final class UiChatWebSocketHandler extends TextWebSocketHandler {
         case UiCommand.CreateConversation ignored -> {
           sendSnapshot(session, commands.createWebConversation(actor));
           sendConversationList(session, actor);
+          sendDirectPermissions(session, "");
         }
         case UiCommand.SelectConversation select -> {
           sendSnapshot(session, new ConversationReference(select.conversationId()));
@@ -356,6 +357,7 @@ public final class UiChatWebSocketHandler extends TextWebSocketHandler {
                     "chat.send",
                     "Zalava could not complete that request",
                     runId));
+            sendDirectPermissions(session, "");
           }
         });
   }

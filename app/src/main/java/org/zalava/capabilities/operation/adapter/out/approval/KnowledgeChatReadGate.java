@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import org.zalava.api.InvocationContext;
+import org.zalava.assistant.agent.AgentRunContext;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.capabilities.operation.application.HostReadToolCatalog;
 import org.zalava.capabilities.operation.application.port.in.ChatToolConfirmation;
@@ -79,6 +80,10 @@ public final class KnowledgeChatReadGate implements KnowledgeReadGate {
     attributes.put("conversationId", conversation.get());
     attributes.put("accountRole", principal.get().role().name());
     attributes.put("approvedModuleId", HostReadToolCatalog.MODULE);
+    InvocationChannelContext.runId()
+        .or(AgentRunContext::current)
+        .filter(runId -> !runId.isBlank())
+        .ifPresent(runId -> attributes.put(InvocationChannelContext.RUN_ID, runId));
     return Optional.of(
         new InvocationContext(principal.get().actor().accountId().toString(), false, attributes));
   }
