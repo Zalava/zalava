@@ -26,6 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.zalava.assistant.agent.AgentRunContext;
+import org.zalava.assistant.agent.WorkspaceLanguageSettings;
 import org.zalava.assistant.agent.adapter.out.system.AgentEnvironment;
 import org.zalava.assistant.agent.application.port.out.AgentModel;
 import org.zalava.assistant.agent.application.port.out.AgentModelInput;
@@ -33,6 +34,7 @@ import org.zalava.assistant.agent.application.port.out.StructuredOutputSchemaExc
 import org.zalava.assistant.agent.application.port.out.StructuredRunEvidence;
 import org.zalava.assistant.models.configuration.application.port.in.ModelGenerationSource;
 import org.zalava.assistant.models.configuration.application.port.in.ModelGenerationSource.Session;
+import org.zalava.identity.channels.application.InvocationChannelContext;
 import org.zalava.tasks.application.BoundedTaskAgentLoop.ToolFailure;
 import org.zalava.tasks.application.port.out.TaskAgent;
 import org.zalava.tasks.domain.Task;
@@ -50,6 +52,7 @@ public final class SpringAiAgentModel implements AgentModel {
   private final ModelGenerationSource<ChatClient> generations;
   private final WorkspaceAgentPrompt systemPrompt;
   private final boolean toolCallingEnabled;
+  private final WorkspaceLanguageSettings languageSettings;
 
   public SpringAiAgentModel(ChatClient chatClient) {
     this(chatClient, null);
@@ -64,13 +67,27 @@ public final class SpringAiAgentModel implements AgentModel {
     this(chatClient, systemPrompt, toolCallingEnabled, (ModelGenerationSource<ChatClient>) null);
   }
 
+  public SpringAiAgentModel(
+      ChatClient chatClient,
+      WorkspaceAgentPrompt systemPrompt,
+      boolean toolCallingEnabled,
+      ObjectProvider<ModelGenerationSource<ChatClient>> generations) {
+    this(chatClient, systemPrompt, toolCallingEnabled, generations.getIfAvailable(), null);
+  }
+
   @Autowired
   public SpringAiAgentModel(
       ChatClient chatClient,
       WorkspaceAgentPrompt systemPrompt,
       @Value("${zalava.model.tool-calling-enabled:true}") boolean toolCallingEnabled,
-      ObjectProvider<ModelGenerationSource<ChatClient>> generations) {
-    this(chatClient, systemPrompt, toolCallingEnabled, generations.getIfAvailable());
+      ObjectProvider<ModelGenerationSource<ChatClient>> generations,
+      ObjectProvider<WorkspaceLanguageSettings> languageSettings) {
+    this(
+        chatClient,
+        systemPrompt,
+        toolCallingEnabled,
+        generations.getIfAvailable(),
+        languageSettings.getIfAvailable());
   }
 
   private SpringAiAgentModel(
@@ -78,10 +95,20 @@ public final class SpringAiAgentModel implements AgentModel {
       WorkspaceAgentPrompt systemPrompt,
       boolean toolCallingEnabled,
       ModelGenerationSource<ChatClient> generations) {
+    this(chatClient, systemPrompt, toolCallingEnabled, generations, null);
+  }
+
+  private SpringAiAgentModel(
+      ChatClient chatClient,
+      WorkspaceAgentPrompt systemPrompt,
+      boolean toolCallingEnabled,
+      ModelGenerationSource<ChatClient> generations,
+      WorkspaceLanguageSettings languageSettings) {
     this.generations = generations;
     this.toolCallingEnabled = toolCallingEnabled;
     this.chatClient = chatClient;
     this.systemPrompt = systemPrompt;
+    this.languageSettings = languageSettings;
   }
 
   @Override
@@ -262,10 +289,16 @@ public final class SpringAiAgentModel implements AgentModel {
       List<Object> tools) {
     var request = generation.client().prompt(input.modelText());
     if (systemPrompt != null) {
+      boolean voiceChannel = InvocationChannelContext.isVoice();
+      String primaryLanguage =
+          languageSettings == null
+              ? WorkspaceLanguageSettings.DEFAULT_LANGUAGE
+              : languageSettings.current();
+      String promptText = systemPrompt.text(voiceChannel, primaryLanguage);
       request.system(
           p ->
               p.text(
-                      systemPrompt.text()
+                      promptText
                           + (generation.toolCallingEnabled()
                               ? ""
                               : "\nThe selected provider cannot execute tools. Answer questions using available context and do not claim to perform actions."))

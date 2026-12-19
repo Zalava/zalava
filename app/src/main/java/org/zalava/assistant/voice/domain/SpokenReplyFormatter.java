@@ -2,6 +2,7 @@ package org.zalava.assistant.voice.domain;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -11,6 +12,8 @@ import java.util.regex.Pattern;
  */
 public final class SpokenReplyFormatter {
   private static final String NON_SPEAKABLE_FALLBACK = "See the response details on the screen.";
+  private static final String NON_SPEAKABLE_FALLBACK_ES =
+      "Consulta los detalles de la respuesta en pantalla.";
 
   private static final Pattern FENCED_CODE_BLOCK =
       Pattern.compile("```[^\\n]*\\n[\\s\\S]*?```|```[\\s\\S]*?```");
@@ -41,6 +44,10 @@ public final class SpokenReplyFormatter {
   private SpokenReplyFormatter() {}
 
   public static String format(String replyText, int maxChars) {
+    return format(replyText, maxChars, "en");
+  }
+
+  public static String format(String replyText, int maxChars, String language) {
     if (maxChars < 40) {
       throw new IllegalArgumentException("maxChars must be at least 40");
     }
@@ -63,9 +70,18 @@ public final class SpokenReplyFormatter {
 
     String normalized = collapseIntoSentences(cleaned);
     if (normalized.isBlank()) {
-      return truncateCleanly(NON_SPEAKABLE_FALLBACK, maxChars);
+      return truncateCleanly(nonSpeakableFallback(language), maxChars);
     }
     return truncateCleanly(normalized, maxChars);
+  }
+
+  private static String nonSpeakableFallback(String language) {
+    if (language != null
+        && ("es".equalsIgnoreCase(language.strip())
+            || language.strip().toLowerCase(Locale.ROOT).startsWith("es-"))) {
+      return NON_SPEAKABLE_FALLBACK_ES;
+    }
+    return NON_SPEAKABLE_FALLBACK;
   }
 
   private static String stripJsonAndTables(String text) {

@@ -31,11 +31,20 @@
 <main class="section"><div class="container">
 <header class="settings-heading mb-5"><p class="has-text-primary has-text-weight-bold is-uppercase is-size-7 mb-2">Default workspace</p>
 <h1 class="title is-2 mb-3">Settings</h1><p class="subtitle is-5 has-text-grey">Shape your assistant and configure your workspace.</p></header>
-@if(settingsMessage != null)<article class="message is-success" role="status"><div class="message-body">${settingsMessage}</div></article>@endif
-@if(settingsError != null)<article class="message is-danger" role="alert" tabindex="-1" data-error-summary><div class="message-body">${settingsError}</div></article>@endif
+@if(settingsMessage != null)<div class="message is-success" role="status"><div class="message-body">${settingsMessage}</div></div>@endif
+@if(settingsError != null)<div class="message is-danger" role="alert" tabindex="-1" data-error-summary><div class="message-body">${settingsError}</div></div>@endif
 <div class="settings-layout">
 @template.ui.settingsSections(current = section)<div class="settings-content">
 @if(section.equals("assistant"))
+<section class="box settings-card mb-5" aria-labelledby="language-heading">
+<div class="settings-actions mb-3"><h2 id="language-heading" class="title is-4 mb-0">Primary language</h2><span class="tag is-light">${model.languageCustomized() ? "Custom (" + model.language() + ")" : "Default (" + model.language() + ")"}</span></div>
+<p class="has-text-grey mb-4">Zalava starts in English when no language is configured. Choose your installation language for voice recognition, spoken replies, and default answers.</p>
+<form method="post" action="/settings/language"><input type="hidden" name="${csrf.getParameterName()}" value="${csrf.getToken()}">
+<div class="field"><label class="label" for="primary-language">Workspace language</label>
+<div class="settings-actions"><div class="select"><select id="primary-language" name="language">
+@for(var choice : model.languageChoices())<option value="${choice.code()}" selected="${choice.code().equals(model.language())}">${choice.label()} (${choice.code()})</option>@endfor
+@if(model.languageChoices().stream().noneMatch(c -> c.code().equals(model.language())))<option value="${model.language()}" selected>${model.language()}</option>@endif
+</select></div><button class="button is-primary" type="submit">Save language</button></div></div></form></section>
 <section class="box settings-card" aria-labelledby="instructions-heading">
 <div class="settings-actions mb-3"><h2 id="instructions-heading" class="title is-4 mb-0">Workspace instructions</h2><span class="tag is-light">${model.instructionsCustomized() ? "Customized" : "Default"}</span></div>
 <p class="has-text-grey mb-4">Guide how Zalava communicates, uses tools and carries out work. Changes apply to subsequent requests. System permissions and approvals always apply.</p>

@@ -1,10 +1,13 @@
 package org.zalava.assistant.voice;
 
+import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.zalava.assistant.agent.WorkspaceLanguageSettings;
 import org.zalava.assistant.agent.application.ModelBoundary;
 import org.zalava.assistant.chat.application.port.in.ActorChatCommands;
 import org.zalava.assistant.chat.application.port.in.ActorChatQueries;
@@ -44,7 +47,6 @@ public class VoiceChannelConfiguration {
     return new RoomProvisioning(accounts, rooms, runtime, properties.getRoomCommands());
   }
 
-  @Bean
   public HouseholdVoice householdVoice(
       RoomProvisioning provisioning,
       HouseholdAuthenticator auth,
@@ -63,6 +65,33 @@ public class VoiceChannelConfiguration {
   }
 
   @Bean
+  public HouseholdVoice householdVoice(
+      RoomProvisioning provisioning,
+      HouseholdAuthenticator auth,
+      JdbcHouseholdRoomStore rooms,
+      HouseholdActionExecutor actions,
+      RuntimeQueries runtime,
+      VoiceProperties properties,
+      Environment environment,
+      WorkspaceLanguageSettings languageSettings) {
+    Supplier<HouseholdVoice.Language> language =
+        () ->
+            environment.containsProperty("agent.voice.room-language")
+                ? properties.getRoomLanguage()
+                : (languageSettings.current().startsWith("es")
+                    ? HouseholdVoice.Language.ES
+                    : HouseholdVoice.Language.EN);
+    return new HouseholdVoice(
+        provisioning,
+        auth,
+        rooms.scopes(),
+        actions,
+        runtime,
+        properties.toChannelSettings(),
+        language);
+  }
+
+  @Bean
   public HouseholdAuthenticator householdAuthenticator(JdbcHouseholdRoomStore rooms) {
     return new HouseholdAuthenticator(rooms.credentials());
   }
@@ -77,7 +106,8 @@ public class VoiceChannelConfiguration {
       ChatProviderStatus providerStatus,
       AccountStore accounts,
       VoiceProperties properties,
-      ModelBoundary modelBoundary) {
+      ModelBoundary modelBoundary,
+      WorkspaceLanguageSettings languageSettings) {
     return new DefaultVoiceChannelUseCases(
         runtime,
         chatCommands,
@@ -86,6 +116,7 @@ public class VoiceChannelConfiguration {
         providerStatus,
         accounts,
         properties.toChannelSettings(),
-        modelBoundary::redact);
+        modelBoundary::redact,
+        languageSettings::current);
   }
 }

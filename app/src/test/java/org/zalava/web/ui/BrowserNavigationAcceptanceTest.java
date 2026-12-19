@@ -325,8 +325,8 @@ class BrowserNavigationAcceptanceTest {
           } else if (path.startsWith("/settings")) {
             assertContained(
                 page,
-                ".settings-card",
-                ".settings-card input:not([type=hidden]), .settings-card textarea, .settings-card button, .settings-card .button");
+                ".settings-content",
+                ".settings-card input:not([type=hidden]), .settings-card select, .settings-card textarea, .settings-card button, .settings-card .button");
           }
           if (path.equals("/zalava/control") && width <= 640) {
             assertThat(page.locator(".navbar-burger").boundingBox().x).isGreaterThan(width - 80.0);

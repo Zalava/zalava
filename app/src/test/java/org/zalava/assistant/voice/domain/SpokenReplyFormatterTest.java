@@ -62,6 +62,12 @@ class SpokenReplyFormatterTest {
 
     assertThat(SpokenReplyFormatter.format(reply, 600))
         .isEqualTo("See the response details on the screen.");
+    assertThat(
+            SpokenReplyFormatter.format(reply, VoiceChannelSettings.DEFAULT_MAX_SPOKEN_CHARS, "es"))
+        .isEqualTo("Consulta los detalles de la respuesta en pantalla.");
+    assertThat(SpokenReplyFormatter.format(reply, 320, "es-ES"))
+        .isEqualTo("Consulta los detalles de la respuesta en pantalla.");
+    assertThat(VoiceChannelSettings.DEFAULT_MAX_SPOKEN_CHARS).isEqualTo(320);
     assertThat(SpokenReplyFormatter.format("   ", 600)).isEmpty();
   }
 

@@ -43,12 +43,15 @@ public final class ChatProviderCatalog {
     return fields;
   }
 
-  private static Provider api(String id, String label, String runtime, String prefix, String url) {
+  private static Provider api(
+      String id, String label, String runtime, String prefix, String url, Field... extraFields) {
+    var fields = new ArrayList<>(apiFields(prefix, url));
+    fields.addAll(List.of(extraFields));
     return new Provider(
         id,
         label,
         runtime,
-        apiFields(prefix, url),
+        fields,
         Map.of(),
         "Enter a model identifier available to your account. Saving does not verify connectivity or credentials.");
   }
@@ -85,17 +88,90 @@ public final class ChatProviderCatalog {
                     "spring.ai.ollama.base-url",
                     false,
                     true,
-                    "http://localhost:11434")),
+                    "http://localhost:11434"),
+                field(
+                    "numPredict",
+                    "Max output tokens (optional)",
+                    "spring.ai.ollama.chat.num-predict",
+                    false,
+                    false,
+                    ""),
+                field(
+                    "temperature",
+                    "Temperature (optional)",
+                    "spring.ai.ollama.chat.temperature",
+                    false,
+                    false,
+                    "")),
             Map.of(),
             "No API key is required. The endpoint must be reachable from the Zalava host/container."),
-        api("openai", "OpenAI", "openai", "spring.ai.openai", "https://api.openai.com/v1"),
+        api(
+            "openai",
+            "OpenAI",
+            "openai",
+            "spring.ai.openai",
+            "https://api.openai.com/v1",
+            field(
+                "reasoningEffort",
+                "Reasoning effort (optional: none, minimal, low, medium, high)",
+                "spring.ai.openai.chat.reasoning-effort",
+                false,
+                false,
+                ""),
+            field(
+                "maxCompletionTokens",
+                "Max completion tokens (optional)",
+                "spring.ai.openai.chat.max-completion-tokens",
+                false,
+                false,
+                ""),
+            field(
+                "temperature",
+                "Temperature (optional)",
+                "spring.ai.openai.chat.temperature",
+                false,
+                false,
+                "")),
         api(
             "anthropic",
             "Anthropic",
             "anthropic",
             "spring.ai.anthropic",
-            "https://api.anthropic.com"),
-        api("google-genai", "Google Gemini", "google-genai", "spring.ai.google.genai", null),
+            "https://api.anthropic.com",
+            field(
+                "maxTokens",
+                "Max tokens (optional)",
+                "spring.ai.anthropic.chat.max-tokens",
+                false,
+                false,
+                ""),
+            field(
+                "temperature",
+                "Temperature (optional)",
+                "spring.ai.anthropic.chat.temperature",
+                false,
+                false,
+                "")),
+        api(
+            "google-genai",
+            "Google Gemini",
+            "google-genai",
+            "spring.ai.google.genai",
+            null,
+            field(
+                "maxOutputTokens",
+                "Max output tokens (optional)",
+                "spring.ai.google.genai.chat.max-output-tokens",
+                false,
+                false,
+                ""),
+            field(
+                "temperature",
+                "Temperature (optional)",
+                "spring.ai.google.genai.chat.temperature",
+                false,
+                false,
+                "")),
         new Provider(
             "google-vertex",
             "Google Vertex AI",
