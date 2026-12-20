@@ -45,7 +45,10 @@ class AgentRequestToolSelectorTest {
                     List.of("zalava_backed"),
                     Map.of("scope", "value"),
                     Map.of("type", "object"),
-                    false)));
+                    false)),
+            List.of(
+                new AgentRequestTools.ProviderGuidance(
+                    "provider", "Provider", "Use list before action.")));
     when(requestTools.resolve(eq("conversation-1"), eq("input"), eq(AccountRole.MEMBER)))
         .thenReturn(selection);
     var selector =
@@ -79,6 +82,14 @@ class AgentRequestToolSelectorTest {
             definition -> {
               assertThat(definition.available()).isFalse();
               assertThat(definition.inputSchema()).containsEntry("type", "object");
+            });
+    assertThat(result.providerGuidance())
+        .singleElement()
+        .satisfies(
+            guidance -> {
+              assertThat(guidance.providerId()).isEqualTo("provider");
+              assertThat(guidance.displayName()).isEqualTo("Provider");
+              assertThat(guidance.guidance()).isEqualTo("Use list before action.");
             });
   }
 

@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.zalava.api.InvocationContext;
 import org.zalava.api.ModuleDescriptor;
@@ -160,6 +161,10 @@ class ZalavaRuntimeProviderCatalogTest {
     verify(provider).listPrompts();
     hosted.resolvePrompt("prompt", arguments, context);
     verify(provider).resolvePrompt("prompt", arguments, context);
+    when(provider.usageGuidance()).thenReturn(Optional.of("Pass domain when known."));
+    assertThat(hosted.usageGuidance()).contains("Pass domain when known.");
+    when(provider.usageGuidance()).thenReturn(null);
+    assertThat(hosted.usageGuidance()).isEmpty();
     assertThat(catalog.findProvider("missing")).isEmpty();
     assertThat(
             MemberProviderCapabilityPolicy.eligible(

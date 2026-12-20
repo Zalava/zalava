@@ -312,10 +312,17 @@ public final class AgentRequestTools {
     if (hasText(conversationId)) {
       sessionActivations.activate(conversationId, newlyActivated);
     }
+    List<ProviderGuidance> providerGuidance =
+        callbackCatalog.providerGuidance().stream()
+            .map(
+                item ->
+                    new ProviderGuidance(item.providerId(), item.displayName(), item.guidance()))
+            .toList();
     return new RequestToolSelection(
         requestTools,
         selectedMatches.stream().map(ToolSummary::from).toList(),
-        selectedMatches.stream().map(this::definition).toList());
+        selectedMatches.stream().map(this::definition).toList(),
+        providerGuidance);
   }
 
   private List<Object> bootstrapToolsFor(AccountRole accountRole) {
@@ -366,17 +373,28 @@ public final class AgentRequestTools {
   public record RequestToolSelection(
       List<Object> tools,
       List<ToolSummary> toolSummaries,
-      List<ToolDefinitionSummary> toolDefinitions) {
+      List<ToolDefinitionSummary> toolDefinitions,
+      List<ProviderGuidance> providerGuidance) {
     public RequestToolSelection {
       tools = List.copyOf(tools);
       toolSummaries = List.copyOf(toolSummaries);
       toolDefinitions = List.copyOf(toolDefinitions);
+      providerGuidance = providerGuidance == null ? List.of() : List.copyOf(providerGuidance);
+    }
+
+    public RequestToolSelection(
+        List<Object> tools,
+        List<ToolSummary> toolSummaries,
+        List<ToolDefinitionSummary> toolDefinitions) {
+      this(tools, toolSummaries, toolDefinitions, List.of());
     }
 
     public RequestToolSelection(List<Object> tools, List<ToolSummary> toolSummaries) {
-      this(tools, toolSummaries, List.of());
+      this(tools, toolSummaries, List.of(), List.of());
     }
   }
+
+  public record ProviderGuidance(String providerId, String displayName, String guidance) {}
 
   public record ToolSummary(
       String providerId,

@@ -122,6 +122,12 @@ public final class ZalavaRuntimeProviderCatalog implements ProviderCatalog {
     }
 
     @Override
+    public Optional<String> usageGuidance() {
+      Optional<String> guidance = delegate.usageGuidance();
+      return guidance == null ? Optional.empty() : guidance;
+    }
+
+    @Override
     public ZalavaOperationResult callTool(
         String name, Map<String, Object> args, InvocationContext context) {
       return delegate.callTool(name, args, context);

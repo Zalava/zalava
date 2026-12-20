@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.ai.tool.ToolCallback;
 import org.zalava.capabilities.discovery.adapter.out.springai.ZalavaToolCallbackCatalog;
 import org.zalava.capabilities.discovery.application.DynamicToolActivationPolicy;
+import org.zalava.capabilities.discovery.application.port.in.RegisteredToolCallbacks;
 import org.zalava.capabilities.discovery.application.port.in.RemoteCapabilityDiscovery;
 import org.zalava.capabilities.discovery.application.port.in.ToolDiscovery;
 
@@ -61,12 +62,21 @@ class AgentRequestToolsTest {
     when(discovery.search("read notes", AgentRequestTools.MAX_ZALAVA_TOOL_CANDIDATES))
         .thenReturn(List.of(read));
     when(callbackCatalog.callback("files", "read")).thenReturn(readCallback);
+    when(callbackCatalog.providerGuidance())
+        .thenReturn(
+            List.of(
+                new RegisteredToolCallbacks.ProviderGuidance(
+                    "files", "Files Provider", "Read metadata before writing.")));
     when(discovery.load("files", "read")).thenReturn(definition("files", "read"));
 
     AgentRequestTools.RequestToolSelection selection =
         requestTools.resolve("conversation-1", "read notes");
 
     assertThat(selection.tools()).containsExactly(taskTool, mcpTools, readCallback);
+    assertThat(selection.providerGuidance())
+        .containsExactly(
+            new AgentRequestTools.ProviderGuidance(
+                "files", "Files Provider", "Read metadata before writing."));
     assertThat(selection.toolSummaries())
         .singleElement()
         .satisfies(

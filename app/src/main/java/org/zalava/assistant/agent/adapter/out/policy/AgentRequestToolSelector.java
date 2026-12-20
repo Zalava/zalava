@@ -55,6 +55,12 @@ public final class AgentRequestToolSelector implements AgentToolSelector {
                         definition.scope(),
                         definition.inputSchema(),
                         definition.available()))
+            .toList(),
+        selection.providerGuidance().stream()
+            .map(
+                guidance ->
+                    new AgentToolSelection.ProviderGuidance(
+                        guidance.providerId(), guidance.displayName(), guidance.guidance()))
             .toList());
   }
 }

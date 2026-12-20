@@ -1,10 +1,14 @@
 package org.zalava.capabilities.discovery.adapter.out.springai;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiPredicate;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.function.FunctionToolCallback;
 import org.springframework.ai.tool.toolsearch.ToolReference;
@@ -34,6 +38,9 @@ public final class ZalavaToolCallbackCatalog
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final ParameterizedTypeReference<Map<String, Object>> ARGUMENTS_TYPE =
       new ParameterizedTypeReference<>() {};
+  private static final Pattern WHITESPACE_CONTROL = Pattern.compile("[\\r\\n\\t]+");
+  private static final Pattern CONTROL_CHARS = Pattern.compile("\\p{Cntrl}+");
+  private static final Pattern MULTI_SPACE = Pattern.compile(" +");
 
   private final ProviderCatalog providerCatalog;
   private final ZalavaProviderToolInvoker invoker;
@@ -54,6 +61,49 @@ public final class ZalavaToolCallbackCatalog
     this.allowed = allowed;
     this.providerCatalog = providerCatalog;
     this.invoker = invoker;
+  }
+
+  @Override
+  public List<ProviderGuidance> providerGuidance() {
+    return providerCatalog.providers().stream()
+        .filter(ZalavaToolCallbackCatalog::supportsZalavaNativeTools)
+        .filter(
+            provider ->
+                provider.listTools().stream().anyMatch(tool -> allowed.test(provider, tool)))
+        .flatMap(
+            provider -> {
+              Optional<String> raw = provider.usageGuidance();
+              if (raw == null || raw.isEmpty()) {
+                return Stream.empty();
+              }
+              String sanitized = sanitizeGuidance(raw.get());
+              if (sanitized.isEmpty()) {
+                return Stream.empty();
+              }
+              ProviderDescriptor descriptor = provider.descriptor();
+              return Stream.of(
+                  new ProviderGuidance(
+                      descriptor.providerId(), descriptor.displayName(), sanitized));
+            })
+        .sorted(Comparator.comparing(ProviderGuidance::providerId))
+        .toList();
+  }
+
+  private static String sanitizeGuidance(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return "";
+    }
+    String normalized =
+        MULTI_SPACE
+            .matcher(
+                CONTROL_CHARS
+                    .matcher(WHITESPACE_CONTROL.matcher(raw).replaceAll(" "))
+                    .replaceAll(""))
+            .replaceAll(" ")
+            .strip();
+    return normalized.length() <= ZalavaProvider.MAX_USAGE_GUIDANCE_CHARS
+        ? normalized
+        : normalized.substring(0, ZalavaProvider.MAX_USAGE_GUIDANCE_CHARS).strip();
   }
 
   public List<Entry> entries() {
