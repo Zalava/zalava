@@ -7,6 +7,10 @@ public interface ModelGenerationSource<T> {
   interface Session<T> extends AutoCloseable {
     T client();
 
+    default T statelessClient() {
+      return client();
+    }
+
     boolean toolCallingEnabled();
 
     @Override

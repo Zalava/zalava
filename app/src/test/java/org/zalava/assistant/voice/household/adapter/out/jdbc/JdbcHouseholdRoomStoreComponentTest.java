@@ -39,6 +39,7 @@ import org.zalava.assistant.voice.household.domain.HouseholdScope.Field;
 import org.zalava.assistant.voice.household.domain.HouseholdScope.ObjectFields;
 import org.zalava.assistant.voice.household.domain.HouseholdScope.Rule;
 import org.zalava.assistant.voice.household.domain.HouseholdScope.Status;
+import org.zalava.assistant.voice.household.domain.HouseholdScope.ToolGrant;
 import org.zalava.modules.runtime.LoadedZalavaProvider;
 import org.zalava.modules.runtime.application.port.in.RuntimeQueries;
 import org.zalava.support.ZalavaComponentTest;
@@ -187,5 +188,105 @@ class JdbcHouseholdRoomStoreComponentTest {
     } finally {
       pool.shutdownNow();
     }
+  }
+
+  @Test
+  void persistsConversationAndToolGrantsAndEnforcesHomeActionPolicyOnInvokeTool() {
+    UUID binding = UUID.randomUUID();
+    var readGrant = new ToolGrant("items-provider", binding, "list_items", false);
+    var actionGrant =
+        new ToolGrant("home-assistant", binding, "home_assistant_execute_action", true);
+    var cred = HouseholdCredential.issue(new SecureRandom());
+    var convScope =
+        new HouseholdScope(
+            "conv-room-" + UUID.randomUUID(),
+            1,
+            Status.ACTIVE,
+            List.of(),
+            true,
+            List.of(readGrant, actionGrant));
+    store.create(convScope, cred.verifier());
+
+    var fresh = new JdbcHouseholdRoomStore(dataSource);
+    try (var lease = fresh.scopes().acquire(convScope.roomId()).orElseThrow()) {
+      assertThat(lease.value()).isEqualTo(convScope);
+    }
+
+    var provider = mock(ZalavaProvider.class);
+    when(provider.listTools())
+        .thenReturn(
+            List.of(
+                new ZalavaToolDescriptor("list_items", "List", false),
+                new ZalavaToolDescriptor("home_assistant_execute_action", "Execute", true)));
+    when(provider.descriptor())
+        .thenReturn(
+            new ProviderDescriptor(
+                "home-assistant",
+                "zalava-module-home-assistant",
+                "home-automation",
+                "Home Assistant",
+                "HA",
+                "1.0",
+                ProviderCapabilities.toolsOnly(),
+                List.of("home"),
+                Map.of("instance", "default")));
+    when(provider.capabilities()).thenReturn(ProviderCapabilities.toolsOnly());
+    when(provider.callTool(eq("home_assistant_execute_action"), any(), any()))
+        .thenAnswer(
+            call -> {
+              InvocationContext context = call.getArgument(2);
+              assertThat(context.actorId()).isEqualTo("room:" + convScope.roomId());
+              assertThat(context.confirmed()).isFalse();
+              return ZalavaOperationResult.success(Map.of("ok", true));
+            });
+
+    var runtime =
+        new RuntimeQueries() {
+          public List<ZalavaModule> modules() {
+            return List.of();
+          }
+
+          public List<LoadedZalavaProvider> loadedProviders() {
+            return List.of();
+          }
+
+          public <T> Optional<T> withBoundProvider(
+              String id, BiFunction<UUID, ZalavaProvider, T> callback) {
+            return Optional.of(callback.apply(binding, provider));
+          }
+        };
+
+    var auth = new HouseholdAuthenticator(fresh.credentials());
+    var principal = auth.authenticate(convScope.roomId(), cred.token()).orElseThrow();
+    var executor =
+        new HouseholdActionExecutor(fresh.scopes(), new RuntimeHouseholdOperations(runtime));
+
+    // Sensitive lock domain is denied even when tool grant is present.
+    assertThat(
+            executor.executeTool(
+                new HouseholdActionExecutor.Request(
+                    principal,
+                    "home-assistant",
+                    "home_assistant_execute_action",
+                    Map.of("domain", "lock", "action", "unlock", "entityId", "lock.front"))))
+        .isEqualTo(HouseholdActionExecutor.ToolExecution.denied());
+
+    // Allowed light batch executes with room actor and confirmed=false.
+    assertThat(
+            executor
+                .executeTool(
+                    new HouseholdActionExecutor.Request(
+                        principal,
+                        "home-assistant",
+                        "home_assistant_execute_action",
+                        Map.of(
+                            "domain",
+                            "light",
+                            "action",
+                            "turn_on",
+                            "entityIds",
+                            List.of("light.living_one", "light.living_two"))))
+                .outcome())
+        .isEqualTo(HouseholdActionExecutor.Outcome.EXECUTED);
   }
 }

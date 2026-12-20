@@ -28,6 +28,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.model.ChatModel;
@@ -66,17 +67,22 @@ import org.zalava.api.extensions.speech.SpeechCapabilities;
 import org.zalava.api.extensions.speech.SpeechException;
 import org.zalava.api.extensions.speech.SpeechRecognition;
 import org.zalava.api.extensions.speech.SpeechSynthesis;
+import org.zalava.assistant.agent.application.ModelBoundary;
 import org.zalava.assistant.agent.application.port.out.AgentRunStore;
 import org.zalava.assistant.chat.application.port.in.ActorChatCommands;
 import org.zalava.assistant.chat.application.port.in.ActorChatQueries;
 import org.zalava.assistant.conversation.domain.ActorConversationId;
 import org.zalava.assistant.conversation.domain.ConversationReference;
+import org.zalava.assistant.models.configuration.application.port.in.ModelGenerationSource;
 import org.zalava.assistant.voice.VoiceChannelConfiguration;
 import org.zalava.assistant.voice.VoiceProperties;
 import org.zalava.assistant.voice.household.adapter.out.jdbc.JdbcHouseholdRoomStore;
+import org.zalava.assistant.voice.household.adapter.out.springai.SpringAiHouseholdConversation;
 import org.zalava.assistant.voice.household.application.HouseholdVoice;
+import org.zalava.assistant.voice.household.application.RoomTurnWindow;
 import org.zalava.assistant.voice.household.domain.HouseholdCredential;
 import org.zalava.assistant.voice.household.domain.HouseholdScope;
+import org.zalava.assistant.voice.household.domain.HouseholdScope.ToolGrant;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
 import org.zalava.capabilities.discovery.adapter.out.springai.ZalavaToolCallbackNames;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
@@ -126,6 +132,8 @@ class VoiceChannelControllerComponentTest {
   @Autowired private JdbcHouseholdRoomStore roomStore;
   @Autowired private AccountStore accountStore;
   @Autowired private VoiceProperties properties;
+  @Autowired private ModelBoundary modelBoundary;
+  @Autowired private RoomTurnWindow roomTurnWindow;
 
   @Test
   void configuredRoomActionTraversesSpeechPolicyAndProviderWithoutPersonalContext(
@@ -812,6 +820,346 @@ class VoiceChannelControllerComponentTest {
                   .contentType("audio/wav")
                   .content(new byte[length]))
           .andExpect(status().isBadRequest());
+    }
+  }
+
+  @Test
+  void conversationalRoomAnswersWithoutPersonalContextRedactsSecretsAndBlocksBareConfirmation()
+      throws Exception {
+    var admin = new ComponentTestAccounts(accounts).newActivated(AccountRole.ADMIN);
+    String room = "conv-room-" + UUID.randomUUID();
+    var administrator = user(admin.loginName()).roles("ADMIN");
+    var issued =
+        mockMvc
+            .perform(
+                post("/api/voice/rooms/issue")
+                    .secure(true)
+                    .with(administrator)
+                    .with(csrf())
+                    .contentType("application/json")
+                    .content(
+                        "{\"room\":\""
+                            + room
+                            + "\",\"revision\":0,\"commands\":[\"conversation\"]}"))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+    String bearer = "Bearer " + extractJsonField(issued.getContentAsString(), "token");
+
+    var options =
+        mockMvc
+            .perform(get("/api/voice/rooms/options").secure(true).with(administrator))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+    assertThat(options.getContentAsString()).contains("\"name\":\"conversation\"");
+
+    var listed =
+        mockMvc
+            .perform(get("/api/voice/rooms").secure(true).with(administrator))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+    assertThat(listed.getContentAsString()).contains(room).contains("\"conversation\"");
+
+    // Bare confirmation fails closed without invoking the model.
+    systemText.set(null);
+    speechServices.nextTranscript.set("Sí");
+    var confirmReply =
+        mockMvc
+            .perform(
+                post("/api/voice/room/turn")
+                    .secure(true)
+                    .header("X-Zalava-Room", room)
+                    .header("Authorization", bearer)
+                    .contentType("audio/wav")
+                    .content(roomWav()))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+    assertThat(confirmReply.getContentAsString(StandardCharsets.UTF_8))
+        .isEqualTo("WAV:I can't do that from this room. Use your personal account.");
+    assertThat(systemText.get()).isNull();
+
+    // General question invokes the isolated stateless model and redacts secrets.
+    String canary = "redaction-canary-1013";
+    chatModel.use(
+        new ChatModel() {
+          private final ChatOptions opts = ToolCallingChatOptions.builder().build();
+
+          @Override
+          public ChatResponse call(Prompt prompt) {
+            systemText.set(prompt.getSystemMessage().getText());
+            return new ChatResponse(
+                List.of(new Generation(new AssistantMessage("Son las cinco. " + canary))));
+          }
+
+          @Override
+          public Flux<ChatResponse> stream(Prompt prompt) {
+            return Flux.just(call(prompt));
+          }
+
+          @Override
+          public ChatOptions getOptions() {
+            return opts;
+          }
+        });
+    speechServices.nextTranscript.set("¿Qué hora es?");
+    var answerReply =
+        mockMvc
+            .perform(
+                post("/api/voice/room/turn")
+                    .secure(true)
+                    .header("X-Zalava-Room", room)
+                    .header("Authorization", bearer)
+                    .contentType("audio/wav")
+                    .content(roomWav()))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+    assertThat(answerReply.getContentAsString(StandardCharsets.UTF_8))
+        .contains("Son las cinco.")
+        .doesNotContain(canary);
+    assertThat(systemText.get())
+        .contains("shared household room (" + room + ")")
+        .doesNotContain("AGENT.md");
+    assertThat(roomTurnWindow.recent(room, 1)).hasSize(1);
+
+    // Mid-turn revocation suppresses completed audio and returns 401.
+    speechServices.onSynthesisSecondChunk.set(
+        () ->
+            roomStore.replace(
+                1,
+                new HouseholdScope(room, 2, HouseholdScope.Status.REVOKED, List.of()),
+                HouseholdCredential.issue(new SecureRandom()).verifier()));
+    var revokedReply =
+        mockMvc
+            .perform(
+                post("/api/voice/room/turn")
+                    .secure(true)
+                    .header("X-Zalava-Room", room)
+                    .header("Authorization", bearer)
+                    .contentType("audio/wav")
+                    .content(roomWav()))
+            .andExpect(status().isUnauthorized())
+            .andReturn()
+            .getResponse();
+    assertThat(revokedReply.getContentAsByteArray()).isEmpty();
+  }
+
+  @Test
+  void conversationalRoomExecutesGrantedToolWithRoomActorAndUnconfirmedContext(
+      @TempDir Path directory) {
+    ZalavaProvider scopedProvider =
+        new ZalavaProvider() {
+          @Override
+          public ProviderDescriptor descriptor() {
+            return new ProviderDescriptor(
+                "scoped-device-provider",
+                "scoped-voice-fixture",
+                "devices",
+                "Scoped Devices",
+                "Scoped room fixture device provider",
+                "1.0.0",
+                ProviderCapabilities.toolsOnly(),
+                List.of("household"),
+                Map.of("room", "shared"));
+          }
+
+          @Override
+          public ProviderCapabilities capabilities() {
+            return ProviderCapabilities.toolsOnly();
+          }
+
+          @Override
+          public List<ZalavaToolDescriptor> listTools() {
+            return List.of(
+                new ZalavaToolDescriptor(
+                    "toggle_device",
+                    "Toggles a room device.",
+                    true,
+                    List.of(),
+                    Map.of(
+                        "type",
+                        "object",
+                        "properties",
+                        Map.of("target", Map.of("type", "string")))));
+          }
+
+          @Override
+          public ZalavaOperationResult callTool(
+              String toolName, Map<String, Object> argumentValues, InvocationContext context) {
+            assertThat(argumentValues).isEqualTo(Map.of("target", "lamp"));
+            assertThat(context.confirmed()).isFalse();
+            speechServices.roomActor.set(context.actorId());
+            speechServices.deviceToolExecuted.set(true);
+            return ZalavaOperationResult.success(Map.of("toggled", true));
+          }
+        };
+    var scopedModule =
+        new ZalavaModule() {
+          @Override
+          public ModuleDescriptor descriptor() {
+            return new ModuleDescriptor(
+                "scoped-voice-fixture", "1.0.0", "Scoped Voice Fixture", "Fixture");
+          }
+
+          @Override
+          public List<ProviderFactory> providerFactories() {
+            return List.of(
+                new ProviderFactory() {
+                  @Override
+                  public ProviderFactoryDescriptor descriptor() {
+                    return new ProviderFactoryDescriptor(
+                        "scoped-device-factory",
+                        "scoped-voice-fixture",
+                        "devices",
+                        "Scoped Devices",
+                        "Fixture");
+                  }
+
+                  @Override
+                  public List<ZalavaProvider> createProviders(ProviderFactoryContext context) {
+                    return List.of(scopedProvider);
+                  }
+                });
+          }
+
+          @Override
+          public List<ZalavaServiceFactory<?>> serviceFactories() {
+            return List.of(
+                new ZalavaServiceFactory<SpeechRecognition>() {
+                  @Override
+                  public ZalavaServiceDescriptor descriptor() {
+                    return new ZalavaServiceDescriptor(
+                        SpeechRecognition.CONTRACT.serviceId(),
+                        "scoped-voice-fixture",
+                        SpeechRecognition.CONTRACT.contractVersion());
+                  }
+
+                  @Override
+                  public ZalavaServiceContract<SpeechRecognition> contract() {
+                    return SpeechRecognition.CONTRACT;
+                  }
+
+                  @Override
+                  public SpeechRecognition create(ZalavaServiceFactoryContext context) {
+                    return speechServices.recognition();
+                  }
+                },
+                new ZalavaServiceFactory<SpeechSynthesis>() {
+                  @Override
+                  public ZalavaServiceDescriptor descriptor() {
+                    return new ZalavaServiceDescriptor(
+                        SpeechSynthesis.CONTRACT.serviceId(),
+                        "scoped-voice-fixture",
+                        SpeechSynthesis.CONTRACT.contractVersion());
+                  }
+
+                  @Override
+                  public ZalavaServiceContract<SpeechSynthesis> contract() {
+                    return SpeechSynthesis.CONTRACT;
+                  }
+
+                  @Override
+                  public SpeechSynthesis create(ZalavaServiceFactoryContext context) {
+                    return speechServices.synthesis();
+                  }
+                });
+          }
+        };
+    var installation =
+        new EnabledModule(
+            "scoped-voice-fixture", "1.0.0", "fixture.jar", "sha256:" + "b".repeat(64), "1.0.0");
+    try (var runtime =
+        new ManagedZalavaRuntime(
+            new StaticZalavaModuleRegistry(List.of(scopedModule)),
+            Set.of(),
+            () -> List.of(installation),
+            new FileSystemModuleLifecycleStore(directory),
+            new FileSystemModuleConfigurationStore(directory),
+            ProviderFactoryContext.empty(),
+            Map.of(scopedModule, installation))) {
+      runtime.start("scoped-voice-fixture");
+      UUID binding =
+          runtime.withBoundProvider("scoped-device-provider", (id, provider) -> id).orElseThrow();
+      var config = new VoiceChannelConfiguration();
+      var grants = config.roomProvisioning(accountStore, roomStore, runtime, properties);
+      var actions = config.householdActions(roomStore, runtime);
+      var window = new RoomTurnWindow();
+      var cred = HouseholdCredential.issue(new SecureRandom());
+      String room = "tool-room-" + UUID.randomUUID();
+      var scope =
+          new HouseholdScope(
+              room,
+              1,
+              HouseholdScope.Status.ACTIVE,
+              List.of(),
+              false,
+              List.of(new ToolGrant("scoped-device-provider", binding, "toggle_device", true)));
+      roomStore.create(scope, cred.verifier());
+      var auth = config.householdAuthenticator(roomStore);
+      var principal = auth.authenticate(room, cred.token()).orElseThrow();
+
+      ChatClient client = ChatClient.builder(chatModel).build();
+      var conversation =
+          new SpringAiHouseholdConversation(
+              () -> ModelGenerationSource.fixed(client, true),
+              () -> true,
+              runtime,
+              actions,
+              modelBoundary,
+              properties.toChannelSettings(),
+              window);
+      var voice =
+          new HouseholdVoice(
+              grants,
+              auth,
+              roomStore.scopes(),
+              actions,
+              runtime,
+              properties.toChannelSettings(),
+              () -> HouseholdVoice.Language.ES,
+              conversation,
+              window);
+      chatModel.use(
+          new ChatModel() {
+            private final ChatOptions opts = ToolCallingChatOptions.builder().build();
+
+            @Override
+            public ChatResponse call(Prompt prompt) {
+              if (prompt.getLastUserOrToolResponseMessage() instanceof ToolResponseMessage) {
+                return new ChatResponse(
+                    List.of(new Generation(new AssistantMessage("He encendido la lámpara."))));
+              }
+              String toolName =
+                  ZalavaToolCallbackNames.forTool("scoped-device-provider", "toggle_device");
+              var toolCall =
+                  new AssistantMessage.ToolCall(
+                      "room-tool-1", "function", toolName, "{\"target\":\"lamp\"}");
+              return new ChatResponse(
+                  List.of(
+                      new Generation(
+                          AssistantMessage.builder().toolCalls(List.of(toolCall)).build())));
+            }
+
+            @Override
+            public Flux<ChatResponse> stream(Prompt prompt) {
+              return Flux.just(call(prompt));
+            }
+
+            @Override
+            public ChatOptions getOptions() {
+              return opts;
+            }
+          });
+      speechServices.nextTranscript.set("Enciende la lámpara por favor");
+      var reply = voice.turn(principal, roomWav());
+      assertThat(new String(reply.bytes(), StandardCharsets.UTF_8))
+          .isEqualTo("WAV:He encendido la lámpara.");
+      assertThat(speechServices.deviceToolExecuted).isTrue();
+      assertThat(speechServices.roomActor.get()).isEqualTo("room:" + room);
+      assertThat(window.recent(room, 1)).hasSize(1);
     }
   }
 

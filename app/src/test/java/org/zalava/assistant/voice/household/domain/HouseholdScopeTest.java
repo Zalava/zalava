@@ -3,6 +3,7 @@ package org.zalava.assistant.voice.household.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -13,6 +14,7 @@ import org.zalava.assistant.voice.household.domain.HouseholdScope.ObjectFields;
 import org.zalava.assistant.voice.household.domain.HouseholdScope.Rule;
 import org.zalava.assistant.voice.household.domain.HouseholdScope.Status;
 import org.zalava.assistant.voice.household.domain.HouseholdScope.Text;
+import org.zalava.assistant.voice.household.domain.HouseholdScope.ToolGrant;
 
 class HouseholdScopeTest {
   private final UUID generation = UUID.randomUUID();
@@ -184,5 +186,40 @@ class HouseholdScopeTest {
                 new Rule("enciende la luz", "*", generation, "action", new ObjectFields(Map.of())));
     assertThatIllegalArgumentException().isThrownBy(() -> new Text(0));
     assertThatIllegalArgumentException().isThrownBy(() -> new Exact(Double.NaN));
+  }
+
+  @Test
+  void toolGrantsAndConversationFlagsMatchStrictlyAndDetectBareConfirmations() {
+    var grant = new ToolGrant("provider", generation, "list_items", false);
+    var active = new HouseholdScope("room", 1, Status.ACTIVE, List.of(), false, List.of(grant));
+    assertThat(active.supportsConversation()).isTrue();
+    assertThat(active.allowsTool("provider", generation, "list_items", false)).isTrue();
+    assertThat(active.allowsTool("provider", generation, "list_items", true)).isFalse();
+    assertThat(active.allowsTool("provider", UUID.randomUUID(), "list_items", false)).isFalse();
+    assertThat(active.allowsTool("other", generation, "list_items", false)).isFalse();
+    assertThat(active.allowsTool("provider", generation, "other", false)).isFalse();
+    assertThat(active.allowsTool("provider", null, "list_items", false)).isFalse();
+
+    var convOnly = new HouseholdScope("room", 1, Status.ACTIVE, List.of(), true, List.of());
+    assertThat(convOnly.supportsConversation()).isTrue();
+    var none = new HouseholdScope("room", 1, Status.ACTIVE, List.of());
+    assertThat(none.supportsConversation()).isFalse();
+    var revoked = new HouseholdScope("room", 2, Status.REVOKED, List.of(), true, List.of(grant));
+    assertThat(revoked.supportsConversation()).isFalse();
+    assertThat(revoked.allowsTool("provider", generation, "list_items", false)).isFalse();
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new ToolGrant("*", generation, "list_items", false));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new ToolGrant("provider", generation, " ", false));
+
+    for (String confirm :
+        List.of("Sí", "si.", "yes!", "OK", "okay", "vale", "¡Confirmo!", "aprueba", "Approve")) {
+      assertThat(HouseholdCommand.isBareConfirmation(confirm)).as(confirm).isTrue();
+    }
+    for (String normal :
+        Arrays.asList(null, "", "   ", "sí, enciende la luz", "hola", "qué hora es")) {
+      assertThat(HouseholdCommand.isBareConfirmation(normal)).as(String.valueOf(normal)).isFalse();
+    }
   }
 }
