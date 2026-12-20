@@ -6,6 +6,7 @@ import java.util.function.BooleanSupplier;
 import org.zalava.assistant.conversation.domain.ConversationReference;
 import org.zalava.assistant.voice.domain.VoiceCapabilitiesStatus;
 import org.zalava.assistant.voice.domain.VoiceChannelSettings;
+import org.zalava.assistant.voice.domain.VoiceTranscriptResult;
 import org.zalava.assistant.voice.domain.VoiceTurnResult;
 import org.zalava.identity.accounts.domain.Actor;
 
@@ -17,6 +18,20 @@ public interface VoiceChannelUseCases {
   }
 
   VoiceCapabilitiesStatus status(Actor actor);
+
+  default VoiceTranscriptResult transcribeAudio(
+      Actor actor,
+      ConversationReference conversation,
+      String contentType,
+      byte[] audioBytes,
+      String turnId,
+      BooleanSupplier sessionActive) {
+    throw new UnsupportedOperationException("Audio transcription is unavailable.");
+  }
+
+  default AutoCloseable registerChatCancellation(Actor actor, String turnId, Runnable onCancel) {
+    return () -> {};
+  }
 
   VoiceTurnResult submitVoiceTurn(
       Actor actor,

@@ -28,6 +28,7 @@ import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.session.DefaultSessionService;
 import org.springframework.ai.session.InMemorySessionRepository;
 import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
+import org.springframework.ai.tool.function.FunctionToolCallback;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -221,6 +222,85 @@ class ModelProviderRuntimeTest {
           postRequestedFor(urlEqualTo("/v1/chat/completions"))
               .withRequestBody(matchingJsonPath("$.model", equalTo("fixture-model")))
               .withHeader("Authorization", equalTo("Bearer fixture-key")));
+    } finally {
+      server.stop();
+    }
+  }
+
+  @Test
+  void liveClientBoundsRunawayToolLoopsAndReturnsErrorResponseInsteadOfThrowing() throws Exception {
+    WireMockServer server = new WireMockServer(0);
+    server.start();
+    try {
+      String toolCallResponse =
+          """
+          {"id":"tc-1","object":"chat.completion","created":1,"model":"loop-model",
+           "choices":[{"index":0,"message":{"role":"assistant","tool_calls":[
+             {"id":"call_1","type":"function","function":{"name":"ping_tool","arguments":"{}"}}
+           ]},"finish_reason":"tool_calls"}]}
+          """;
+      String finalResponse =
+          """
+          {"id":"final-1","object":"chat.completion","created":1,"model":"loop-model",
+           "choices":[{"index":0,"message":{"role":"assistant","content":"Stopped after limit"},"finish_reason":"stop"}]}
+          """;
+      server.stubFor(
+          post(urlEqualTo("/v1/chat/completions"))
+              .withRequestBody(containing("Tool call limit"))
+              .willReturn(okJson(finalResponse)));
+      server.stubFor(
+          post(urlEqualTo("/v1/chat/completions"))
+              .withRequestBody(notContaining("Tool call limit"))
+              .willReturn(okJson(toolCallResponse)));
+      var environment =
+          new MockEnvironment()
+              .withProperty("zalava.model.max-calls-per-tool", "1")
+              .withProperty("zalava.model.max-total-tool-calls", "5");
+      var store = new ModelProviderStore(root.resolve("bounded-tools"));
+      new ModelProviderConfiguration(store, environment::getProperty)
+          .save(
+              "openai-compatible",
+              Map.of(
+                  "model",
+                  "loop-model",
+                  "apiKey",
+                  "loop-key",
+                  "baseUrl",
+                  server.baseUrl() + "/v1"));
+      var factory =
+          new SpringAiChatClientFactory(
+              environment,
+              DefaultSessionService.builder()
+                  .sessionRepository(InMemorySessionRepository.builder().build())
+                  .build(),
+              ObservationRegistry.NOOP);
+      var candidate = factory.create(ModelProviderConfiguration.runtimeProperties(store.read()));
+      try {
+        var callback =
+            FunctionToolCallback.<Map<String, Object>, String>builder(
+                    "ping_tool", (args, ctx) -> "ok")
+                .description("Simple test tool")
+                .inputType(Map.class)
+                .build();
+        String answer =
+            candidate
+                .chatClient()
+                .prompt("Keep calling ping_tool")
+                .tools(callback)
+                .advisors(
+                    advisors ->
+                        advisors.param(
+                            SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, "bounded-loop-test"))
+                .call()
+                .content();
+        assertThat(answer).isEqualTo("Stopped after limit");
+      } finally {
+        candidate.close().run();
+      }
+      server.verify(
+          1,
+          postRequestedFor(urlEqualTo("/v1/chat/completions"))
+              .withRequestBody(containing("Tool call limit")));
     } finally {
       server.stop();
     }

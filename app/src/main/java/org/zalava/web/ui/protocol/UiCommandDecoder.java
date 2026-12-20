@@ -9,6 +9,7 @@ import java.util.Optional;
 public final class UiCommandDecoder {
   public static final String VERSION = "zalava.ui/v1";
   private static final int MAXIMUM_ATTACHMENTS = 5;
+  private static final int MAXIMUM_TURN_ID_LENGTH = 128;
 
   private UiCommandDecoder() {}
 
@@ -45,8 +46,18 @@ public final class UiCommandDecoder {
     if (blank(conversationId) || blank(text)) return Optional.empty();
     Optional<List<String>> attachmentIds = attachmentIds(payload.get("attachmentIds"));
     if (attachmentIds.isEmpty()) return Optional.empty();
+    boolean voice = Boolean.TRUE.equals(payload.get("voice"));
+    Object rawTurnId = payload.get("turnId");
+    String turnId = null;
+    if (rawTurnId != null) {
+      turnId = string(rawTurnId);
+      if (turnId == null) return Optional.empty();
+      turnId = turnId.trim();
+      if (turnId.isEmpty() || turnId.length() > MAXIMUM_TURN_ID_LENGTH) return Optional.empty();
+    }
     return Optional.of(
-        new UiCommand.SendChat(version, conversationId.trim(), text.trim(), attachmentIds.get()));
+        new UiCommand.SendChat(
+            version, conversationId.trim(), text.trim(), attachmentIds.get(), voice, turnId));
   }
 
   private static Optional<UiCommand> selectConversation(Map<String, ?> payload, String version) {

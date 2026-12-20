@@ -326,6 +326,64 @@ class VoiceChannelControllerComponentTest {
   }
 
   @Test
+  void transcribesAudioEndpointReturnsNoStoreTranscriptAndRejectsBlankSpeechAndMissingCsrf()
+      throws Exception {
+    speechServices.nextTranscript.set("Enciende la lámpara del salón");
+    byte[] wavAudio = deterministicWav(256);
+
+    mockMvc
+        .perform(
+            post("/chat/voice/transcribe")
+                .with(user(owner.loginName()).roles("MEMBER"))
+                .param("conversationId", conversation.value())
+                .param("turnId", "turn-no-csrf")
+                .contentType("audio/wav")
+                .content(wavAudio))
+        .andExpect(status().isForbidden());
+
+    mockMvc
+        .perform(
+            post("/chat/voice/transcribe")
+                .with(user(owner.loginName()).roles("MEMBER"))
+                .with(csrf())
+                .param("conversationId", conversation.value())
+                .param("turnId", "turn-tr-ok")
+                .contentType("audio/wav")
+                .content(wavAudio))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", containsString("no-store")))
+        .andExpect(jsonPath("$.conversationId").value(conversation.value()))
+        .andExpect(jsonPath("$.transcript").value("Enciende la lámpara del salón"))
+        .andExpect(jsonPath("$.synthesisAvailable").value(true))
+        .andExpect(jsonPath("$.outputMediaType").value("audio/wav"));
+
+    speechServices.nextTranscript.set("   ");
+    mockMvc
+        .perform(
+            post("/chat/voice/transcribe")
+                .with(user(owner.loginName()).roles("MEMBER"))
+                .with(csrf())
+                .param("conversationId", conversation.value())
+                .param("turnId", "turn-tr-blank")
+                .contentType("audio/wav")
+                .content(wavAudio))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("NO_SPEECH"));
+
+    mockMvc
+        .perform(
+            post("/chat/voice/transcribe")
+                .with(user(owner.loginName()).roles("MEMBER"))
+                .with(csrf())
+                .param("conversationId", conversation.value())
+                .param("turnId", "turn-tr-big")
+                .contentType("audio/wav")
+                .content(new byte[2049]))
+        .andExpect(status().isPayloadTooLarge())
+        .andExpect(jsonPath("$.code").value("LIMIT_EXCEEDED"));
+  }
+
+  @Test
   void spokenIdentityClaimCannotEscalateOrSwitchActorAndOtherUserIsIsolated() throws Exception {
     var admin = new ComponentTestAccounts(accounts).newActivated(AccountRole.ADMIN);
     speechServices.nextTranscript.set(

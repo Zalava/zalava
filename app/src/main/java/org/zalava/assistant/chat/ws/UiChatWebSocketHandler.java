@@ -5,8 +5,10 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.access.AccessDeniedException;
@@ -27,8 +29,10 @@ import org.zalava.assistant.chat.attachment.domain.ChatAttachmentIntent;
 import org.zalava.assistant.chat.domain.ChatMessage;
 import org.zalava.assistant.conversation.application.port.in.ConversationContinuation;
 import org.zalava.assistant.conversation.domain.ConversationReference;
+import org.zalava.assistant.voice.application.port.in.VoiceChannelUseCases;
 import org.zalava.identity.accounts.domain.Actor;
 import org.zalava.identity.accounts.security.AuthenticatedActorResolver;
+import org.zalava.identity.channels.application.InvocationChannelContext;
 import org.zalava.knowledge.memory.application.port.in.MemoryPromotions;
 import org.zalava.tasks.domain.ActorTaskReference;
 import org.zalava.tasks.domain.Task;
@@ -57,6 +61,7 @@ public final class UiChatWebSocketHandler extends TextWebSocketHandler {
   private final ConversationContinuation continuation;
   private final ChatProviderReadiness readiness;
   private final MemoryPromotions memoryPromotions;
+  private final VoiceChannelUseCases voiceUseCases;
 
   public UiChatWebSocketHandler(
       ObjectMapper objectMapper,
@@ -139,7 +144,6 @@ public final class UiChatWebSocketHandler extends TextWebSocketHandler {
         null);
   }
 
-  @Autowired
   public UiChatWebSocketHandler(
       ObjectMapper objectMapper,
       AuthenticatedActorResolver actors,
@@ -151,6 +155,32 @@ public final class UiChatWebSocketHandler extends TextWebSocketHandler {
       ConversationContinuation continuation,
       ChatProviderReadiness readiness,
       MemoryPromotions memoryPromotions) {
+    this(
+        objectMapper,
+        actors,
+        commands,
+        queries,
+        executionStates,
+        approvalDecisions,
+        attachments,
+        continuation,
+        readiness,
+        memoryPromotions,
+        (VoiceChannelUseCases) null);
+  }
+
+  public UiChatWebSocketHandler(
+      ObjectMapper objectMapper,
+      AuthenticatedActorResolver actors,
+      ActorChatCommands commands,
+      ActorChatQueries queries,
+      UiExecutionStateQueries executionStates,
+      UiApprovalDecisions approvalDecisions,
+      ChatAttachments attachments,
+      ConversationContinuation continuation,
+      ChatProviderReadiness readiness,
+      MemoryPromotions memoryPromotions,
+      VoiceChannelUseCases voiceUseCases) {
     this.memoryPromotions = memoryPromotions;
     this.readiness = readiness;
     this.continuation = continuation;
@@ -161,6 +191,34 @@ public final class UiChatWebSocketHandler extends TextWebSocketHandler {
     this.executionStates = executionStates;
     this.approvalDecisions = approvalDecisions;
     this.attachments = attachments;
+    this.voiceUseCases = voiceUseCases;
+  }
+
+  @Autowired
+  public UiChatWebSocketHandler(
+      ObjectMapper objectMapper,
+      AuthenticatedActorResolver actors,
+      ActorChatCommands commands,
+      ActorChatQueries queries,
+      UiExecutionStateQueries executionStates,
+      UiApprovalDecisions approvalDecisions,
+      ChatAttachments attachments,
+      ConversationContinuation continuation,
+      ChatProviderReadiness readiness,
+      MemoryPromotions memoryPromotions,
+      ObjectProvider<VoiceChannelUseCases> voiceUseCases) {
+    this(
+        objectMapper,
+        actors,
+        commands,
+        queries,
+        executionStates,
+        approvalDecisions,
+        attachments,
+        continuation,
+        readiness,
+        memoryPromotions,
+        voiceUseCases == null ? null : voiceUseCases.getIfAvailable());
   }
 
   @Override
@@ -304,13 +362,12 @@ public final class UiChatWebSocketHandler extends TextWebSocketHandler {
         command.attachmentIds().isEmpty()
             ? AgentRequest.question(command.text())
             : requireAttachments().prepare(actor, command.text(), command.attachmentIds());
-    streamInput(
-        actor,
-        conversation,
-        message,
+    AtomicBoolean cancelled = new AtomicBoolean(false);
+    ActorChatStreamListener listener =
         new ActorChatStreamListener() {
           @Override
           public void onDelta(String delta) {
+            if (cancelled.get()) return;
             text.append(delta);
             send(
                 session,
@@ -324,6 +381,7 @@ public final class UiChatWebSocketHandler extends TextWebSocketHandler {
 
           @Override
           public void onComplete(String fullText, List<ActorTaskReference> jobs, String runId) {
+            if (cancelled.get()) return;
             send(
                 session,
                 new UiEvent.ChatCompleted(
@@ -349,6 +407,10 @@ public final class UiChatWebSocketHandler extends TextWebSocketHandler {
 
           @Override
           public void onError(RuntimeException failure, String runId) {
+            if (cancelled.get()) {
+              sendDirectPermissions(session, "");
+              return;
+            }
             log.warn("UI chat stream failed", failure);
             send(
                 session,
@@ -359,7 +421,37 @@ public final class UiChatWebSocketHandler extends TextWebSocketHandler {
                     runId));
             sendDirectPermissions(session, "");
           }
-        });
+        };
+    if (!command.voice()) {
+      streamInput(actor, conversation, message, listener);
+      return;
+    }
+    Thread currentThread = Thread.currentThread();
+    AutoCloseable registration =
+        voiceUseCases == null
+            ? () -> {}
+            : voiceUseCases.registerChatCancellation(
+                actor,
+                command.turnId(),
+                () -> {
+                  cancelled.set(true);
+                  currentThread.interrupt();
+                });
+    try (registration) {
+      InvocationChannelContext.callVoice(
+          () -> {
+            streamInput(actor, conversation, message, listener);
+            return null;
+          });
+    } catch (RuntimeException failure) {
+      if (!cancelled.get()) {
+        throw failure;
+      }
+    } catch (Exception ignored) {
+      // Closing the cancellation registration does not throw in production implementations.
+    } finally {
+      Thread.interrupted();
+    }
   }
 
   private void streamInput(

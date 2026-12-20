@@ -36,8 +36,10 @@ public record WorkspaceAgentPrompt(Supplier<String> source) {
                 plain language and direct the user to the inline approval card shown below your reply
                 to review it. Do not put
                 opaque approval request IDs in the normal answer; technical evidence retains them.
-                For device actions, use entity discovery filtered by domain and room/area first (if
-                area has no match, retry once with domain and name query). Skip action-catalog
+                For device actions, start with entity discovery filtered by room/area and domain; if
+                that returns no match, broaden once without the domain filter (some devices such as
+                smart plugs use another domain) or search by name query, and stop searching after at
+                most three discovery attempts if nothing matches. Skip action-catalog
                 discovery for routine turn_on, turn_off, or toggle actions unless optional parameters
                 are needed. Execute immediately when a single available target matches. When multiple
                 available entities match, execute all via batch target IDs only if the user's request

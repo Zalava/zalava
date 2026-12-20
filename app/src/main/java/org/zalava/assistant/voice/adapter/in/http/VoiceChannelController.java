@@ -25,6 +25,7 @@ import org.zalava.assistant.voice.application.port.in.VoiceChannelUseCases;
 import org.zalava.assistant.voice.application.port.in.VoiceChannelUseCases.SynthesizedAudio;
 import org.zalava.assistant.voice.domain.VoiceCapabilitiesStatus;
 import org.zalava.assistant.voice.domain.VoiceChannelException;
+import org.zalava.assistant.voice.domain.VoiceTranscriptResult;
 import org.zalava.assistant.voice.domain.VoiceTurnResult;
 import org.zalava.identity.accounts.domain.Actor;
 import org.zalava.identity.accounts.security.AuthenticatedActorResolver;
@@ -54,6 +55,30 @@ public final class VoiceChannelController {
         status.maxInputBytes(),
         status.acceptedInputMediaTypes(),
         status.outputMediaType());
+  }
+
+  @PostMapping(path = "/transcribe", produces = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<VoiceTranscriptResponse> transcribe(
+      @RequestParam String conversationId,
+      @RequestParam(required = false) String turnId,
+      HttpServletRequest request,
+      Authentication authentication)
+      throws IOException {
+    Actor actor = actors.actor(authentication);
+    ConversationReference conversation = parseConversation(conversationId);
+    BooleanSupplier active = sessionActive(request);
+    byte[] audioBytes = readBounded(request.getInputStream(), useCases.maxRequestInputBytes());
+    VoiceTranscriptResult result =
+        useCases.transcribeAudio(
+            actor, conversation, request.getContentType(), audioBytes, turnId, active);
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .body(
+            new VoiceTranscriptResponse(
+                result.conversationId(),
+                result.transcript(),
+                result.synthesisAvailable(),
+                result.outputMediaType()));
   }
 
   @PostMapping(path = "/turns", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -194,6 +219,12 @@ public final class VoiceChannelController {
       boolean streamingSynthesis,
       long maxInputBytes,
       List<String> acceptedInputMediaTypes,
+      String outputMediaType) {}
+
+  public record VoiceTranscriptResponse(
+      String conversationId,
+      String transcript,
+      boolean synthesisAvailable,
       String outputMediaType) {}
 
   public record VoiceTurnResponse(

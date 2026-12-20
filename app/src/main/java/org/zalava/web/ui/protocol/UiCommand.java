@@ -25,10 +25,21 @@ public sealed interface UiCommand
   String protocolVersion();
 
   record SendChat(
-      String protocolVersion, String conversationId, String text, List<String> attachmentIds)
+      String protocolVersion,
+      String conversationId,
+      String text,
+      List<String> attachmentIds,
+      boolean voice,
+      String turnId)
       implements UiCommand {
     public SendChat {
       attachmentIds = attachmentIds == null ? List.of() : List.copyOf(attachmentIds);
+      turnId = turnId == null || turnId.isBlank() ? null : turnId.trim();
+    }
+
+    public SendChat(
+        String protocolVersion, String conversationId, String text, List<String> attachmentIds) {
+      this(protocolVersion, conversationId, text, attachmentIds, false, null);
     }
   }
 

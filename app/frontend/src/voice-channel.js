@@ -98,12 +98,26 @@ export function isVoiceInputReady({
   );
 }
 
+export function isVoiceBusyState(voiceState) {
+  return (
+    voiceState === "preparing" ||
+    voiceState === "listening" ||
+    voiceState === "transcribing" ||
+    voiceState === "thinking" ||
+    voiceState === "processing"
+  );
+}
+
 export function voiceStatusLabel(voiceState) {
   switch (voiceState) {
     case "preparing":
       return "Starting microphone…";
     case "listening":
       return "Listening… Press Stop when you finish speaking.";
+    case "transcribing":
+      return "Transcribing…";
+    case "thinking":
+      return "Thinking…";
     case "processing":
       return "Transcribing and thinking…";
     case "speaking":

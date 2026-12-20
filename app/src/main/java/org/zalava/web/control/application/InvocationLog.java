@@ -6,7 +6,7 @@ import java.util.List;
 import org.zalava.web.control.application.port.in.InvocationLogQueries;
 
 public final class InvocationLog implements InvocationLogQueries {
-  private static final int MAX_ENTRIES = 50;
+  private static final int MAX_ENTRIES = 250;
   private final ArrayDeque<Entry> entries = new ArrayDeque<>();
 
   public synchronized void record(Entry entry) {

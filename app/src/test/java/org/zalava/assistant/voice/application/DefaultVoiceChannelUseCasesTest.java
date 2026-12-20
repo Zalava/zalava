@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -757,5 +758,69 @@ class DefaultVoiceChannelUseCasesTest {
     assertThat(sawVoiceChannel).isTrue();
     assertThat(InvocationChannelContext.isVoice()).isFalse();
     assertThat(result.spokenText()).isEqualTo("Consulta los detalles de la respuesta en pantalla.");
+  }
+
+  @Test
+  void transcribesAudioChecksNoSpeechAndSupportsChatPhaseCancellation() throws Exception {
+    SpeechRecognition recognition = mock(SpeechRecognition.class);
+    SpeechRecognition.RecognitionSession session = mock(SpeechRecognition.RecognitionSession.class);
+    when(recognition.capabilities())
+        .thenReturn(new SpeechCapabilities(Set.of(WAV_16K), false, 64_000));
+    when(recognition.open(any())).thenReturn(session);
+    when(session.endInput()).thenReturn(new SpeechRecognition.Transcript("enciende la luz"));
+    when(runtime.findService(SpeechRecognition.CONTRACT))
+        .thenReturn(
+            Optional.of(
+                new RuntimeQueries.LoadedZalavaService<>(
+                    new ZalavaServiceDescriptor("speech-recognition", "speech-mod", "1"),
+                    recognition)));
+    when(runtime.findService(SpeechSynthesis.CONTRACT)).thenReturn(Optional.empty());
+
+    var transcribed =
+        useCases.transcribeAudio(
+            actor, conversation, "audio/wav", new byte[] {1, 2}, "turn-tr-1", () -> true);
+    assertThat(transcribed.conversationId()).isEqualTo(conversation.value());
+    assertThat(transcribed.transcript()).isEqualTo("enciende la luz");
+    assertThat(transcribed.synthesisAvailable()).isFalse();
+    assertThat(transcribed.outputMediaType()).isNull();
+    verify(chatCommands, never()).streamChat(any(), any(), any(), any());
+
+    when(session.endInput()).thenThrow(new SpeechException.NoSpeechException());
+    assertThatExceptionOfType(VoiceChannelException.class)
+        .isThrownBy(
+            () ->
+                useCases.transcribeAudio(
+                    actor, conversation, "audio/wav", new byte[] {1}, "turn-tr-blank", () -> true))
+        .extracting(VoiceChannelException::reason)
+        .isEqualTo(VoiceChannelException.Reason.NO_SPEECH);
+
+    AtomicBoolean chatCancelled = new AtomicBoolean(false);
+    try (AutoCloseable ignored =
+        useCases.registerChatCancellation(
+            actor, "turn-chat-cancel", () -> chatCancelled.set(true))) {
+      useCases.cancel(actor, "turn-chat-cancel");
+    }
+    assertThat(chatCancelled).isTrue();
+
+    doReturn(new SpeechRecognition.Transcript("enciende")).when(session).endInput();
+    when(chatCommands.streamChat(eq(actor), eq(conversation), eq("enciende"), any()))
+        .thenAnswer(
+            invocation -> {
+              useCases.cancel(actor, "turn-submit-cancel");
+              return new ActorChatTurn("ignored", List.of());
+            });
+    assertThatExceptionOfType(VoiceChannelException.class)
+        .isThrownBy(
+            () ->
+                useCases.submitVoiceTurn(
+                    actor,
+                    conversation,
+                    "audio/wav",
+                    new byte[] {1},
+                    "turn-submit-cancel",
+                    () -> true))
+        .extracting(VoiceChannelException::reason)
+        .isEqualTo(VoiceChannelException.Reason.CANCELLED);
+    assertThat(Thread.currentThread().isInterrupted()).isFalse();
   }
 }

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  isVoiceBusyState,
   isVoiceInputReady,
   MICROPHONE_CONSTRAINTS,
   automaticPlaybackText,
@@ -58,9 +59,21 @@ test("isVoiceInputReady requires recognition support and writable connected chat
 test("voiceStatusLabel maps active voice states", () => {
   assert.match(voiceStatusLabel("preparing"), /Starting microphone/);
   assert.match(voiceStatusLabel("listening"), /Listening/);
+  assert.match(voiceStatusLabel("transcribing"), /Transcribing/);
+  assert.match(voiceStatusLabel("thinking"), /Thinking/);
   assert.match(voiceStatusLabel("processing"), /Transcribing/);
   assert.match(voiceStatusLabel("speaking"), /Speaking/);
   assert.equal(voiceStatusLabel("idle"), "");
+});
+
+test("isVoiceBusyState treats preparing, listening, transcribing, thinking, and processing as busy", () => {
+  assert.equal(isVoiceBusyState("preparing"), true);
+  assert.equal(isVoiceBusyState("listening"), true);
+  assert.equal(isVoiceBusyState("transcribing"), true);
+  assert.equal(isVoiceBusyState("thinking"), true);
+  assert.equal(isVoiceBusyState("processing"), true);
+  assert.equal(isVoiceBusyState("speaking"), false);
+  assert.equal(isVoiceBusyState("idle"), false);
 });
 
 test("automatic playback sends the same source as replay for a single formatting pass", () => {

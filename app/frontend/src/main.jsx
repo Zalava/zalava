@@ -25,6 +25,7 @@ import { extractTrustedSurfaceRef } from "./surfaces/a2ui-catalog.js";
 import { registerHtmxSurfaceLifecycle } from "./surfaces/surface-mount.jsx";
 import { ZalavaA2uiSurface } from "./surfaces/ZalavaA2uiSurface.jsx";
 import {
+  isVoiceBusyState,
   isVoiceInputReady,
   MICROPHONE_CONSTRAINTS,
   automaticPlaybackText,
@@ -148,6 +149,8 @@ function ZalavaRuntime({ children }) {
   const voiceAbortRef = useRef(null);
   const playbackRequestRef = useRef(null);
   const activeVoiceTurnIdRef = useRef(null);
+  const pendingVoiceChatRef = useRef(null);
+  const synthesizeAndPlayRef = useRef(null);
   const voiceCancelledRef = useRef(false);
   const audioPlaybackRef = useRef(null);
 
@@ -170,6 +173,11 @@ function ZalavaRuntime({ children }) {
       setConversationAction(""); conversationActionRef.current = "";
       setContinuing(false);
       setPendingImports([]);
+      if (pendingVoiceChatRef.current) {
+        pendingVoiceChatRef.current = null;
+        setVoiceError("The connection was interrupted. Reconnect to check the conversation before trying again.");
+        setVoiceState("idle");
+      }
       pendingAttachments.current.forEach(pending => pending.reject(new Error("The connection was interrupted. Reconnect and try again.")));
       pendingAttachments.current.clear();
       setMessages(current => current.map(message => message.streaming ? { ...message, streaming: false, failure: true, content: message.content || "The connection was interrupted. Reconnect before trying again." } : message));
@@ -220,6 +228,23 @@ function ZalavaRuntime({ children }) {
           ...current.filter((message) => !message.streaming),
           { role: "assistant", content: event.text, jobIds: event.jobIds, runId: event.runId },
         ]);
+        const activeVoice = pendingVoiceChatRef.current;
+        if (activeVoice && activeVoice.conversationId === event.conversationId) {
+          pendingVoiceChatRef.current = null;
+          activeVoiceTurnIdRef.current = null;
+          setEvidenceAttempt((v) => v + 1);
+          if (activeVoice.synthesisAvailable && !voiceMutedRef.current && event.text?.trim()) {
+            void synthesizeAndPlayRef.current?.(
+              automaticPlaybackText({ replyText: event.text }),
+              event.conversationId,
+              activeVoice.turnId,
+              event.runId ?? null,
+            );
+          } else {
+            restoreVoiceFocus();
+            setVoiceState("idle");
+          }
+        }
       } else if (event.type === "job.updated") {
         setApprovals((current) => Object.fromEntries(Object.entries(current).map(([id, entry]) =>
           [id, entry.jobId === event.jobId && entry.submitting ? { ...entry, status: entry.pendingDecision === "deny" ? "denied" : "completed", pending: false, submitting: false, pendingDecision: undefined } : entry])));
@@ -299,6 +324,15 @@ function ZalavaRuntime({ children }) {
           ...current.filter((message) => !message.streaming),
           { role: "assistant", content: event.message, failure: true, runId:event.runId },
         ]);
+        if (
+          pendingVoiceChatRef.current &&
+          (event.operation === "chat.send" || event.operation === "command")
+        ) {
+          pendingVoiceChatRef.current = null;
+          activeVoiceTurnIdRef.current = null;
+          setVoiceError(event.message || "Zalava could not complete that voice request.");
+          setVoiceState("idle");
+        }
       }
     };
     return () => { active = false; connection.close(); };
@@ -400,6 +434,9 @@ function ZalavaRuntime({ children }) {
     mediaRecorderRef.current?.stream?.getTracks?.().forEach((track) => track.stop());
     mediaRecorderRef.current = null;
     voiceAbortRef.current?.abort();
+    const pendingVoice = pendingVoiceChatRef.current;
+    pendingVoiceChatRef.current = null;
+    if (pendingVoice?.turnId) requestVoiceCancellation(pendingVoice.turnId);
     stopAudioPlayback(true, true);
     setVoiceError(null);
     setPendingSpeakReply(null);
@@ -411,6 +448,9 @@ function ZalavaRuntime({ children }) {
     return () => {
       voiceCancelledRef.current = true;
       voiceAbortRef.current?.abort();
+      const pendingVoice = pendingVoiceChatRef.current;
+      pendingVoiceChatRef.current = null;
+      if (pendingVoice?.turnId) requestVoiceCancellation(pendingVoice.turnId);
       if (mediaRecorderRef.current?.recorder?.state === "recording") {
         try {
           mediaRecorderRef.current.recorder.stop();
@@ -549,8 +589,7 @@ function ZalavaRuntime({ children }) {
     const tools = run ? evidence.tools.filter(tool => tool.runId === run.id) : [];
     return { ...message, id: message.runId ?? `${conversationId}-${index}`, execution: run, tools };
   }), [messages,evidence,conversationId]);
-  const voiceBusy =
-    voiceState === "preparing" || voiceState === "listening" || voiceState === "processing";
+  const voiceBusy = isVoiceBusyState(voiceState);
   const runtime = useExternalStoreRuntime({
     messages: runtimeMessages,
     isRunning: messages.at(-1)?.streaming === true,
@@ -721,6 +760,7 @@ function ZalavaRuntime({ children }) {
       setVoiceState("idle");
     }
   };
+  synthesizeAndPlayRef.current = synthesizeAndPlay;
 
   const uploadVoiceTurn = async ({ blob, mimeType, conversationId: targetConversationId, turnId }) => {
     activeVoiceTurnIdRef.current = turnId;
@@ -728,11 +768,11 @@ function ZalavaRuntime({ children }) {
     voiceAbortRef.current = controller;
     setVoiceError(null);
     setPendingVoiceTurn(null);
-    setVoiceState("processing");
+    setVoiceState("transcribing");
     try {
       const token = xsrfToken();
       const response = await fetch(
-        `/chat/voice/turns?conversationId=${encodeURIComponent(targetConversationId)}&turnId=${encodeURIComponent(turnId)}`,
+        `/chat/voice/transcribe?conversationId=${encodeURIComponent(targetConversationId)}&turnId=${encodeURIComponent(turnId)}`,
         {
           method: "POST",
           headers: {
@@ -751,29 +791,45 @@ function ZalavaRuntime({ children }) {
         throw new Error(voiceErrorMessage(response.status, payload));
       }
       const result = await response.json();
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || conversationIdRef.current !== targetConversationId) return;
       setPendingVoiceTurn(null);
-      if (conversationIdRef.current === targetConversationId) {
-        const refreshed = sendCommandRef.current({
-          type: "chat.select",
-          conversationId: targetConversationId,
-        });
-        if (!refreshed) {
-          setVoiceError(
-            "Voice turn completed, but chat disconnected before refreshing. Reconnect to view the reply.",
-          );
-        }
-        setEvidenceAttempt((v) => v + 1);
+      const transcript = result.transcript?.trim() ?? "";
+      if (!transcript) {
+        setVoiceError("I didn't catch any speech. Press Speak and try again.");
+        setVoiceState("idle");
+        return;
       }
-      if (result.synthesisAvailable && !voiceMutedRef.current && result.spokenText) {
-        await synthesizeAndPlay(
-          automaticPlaybackText(result),
-          result.conversationId || targetConversationId,
-          turnId,
-          null,
+      if (socket.current?.readyState !== WebSocket.OPEN) {
+        setVoiceError("Voice transcribed, but chat is disconnected. Reconnect and try again.");
+        setVoiceState("idle");
+        return;
+      }
+      setMessages((current) => [
+        ...current,
+        { role: "user", content: transcript, attachmentNames: [] },
+        { role: "assistant", content: "", streaming: true },
+      ]);
+      pendingVoiceChatRef.current = {
+        conversationId: targetConversationId,
+        turnId,
+        synthesisAvailable: Boolean(result.synthesisAvailable),
+      };
+      setVoiceState("thinking");
+      const sent = sendCommandRef.current({
+        type: "chat.send",
+        conversationId: targetConversationId,
+        message: transcript,
+        attachmentIds: [],
+        voice: true,
+        turnId,
+      });
+      if (!sent) {
+        pendingVoiceChatRef.current = null;
+        activeVoiceTurnIdRef.current = null;
+        setMessages((current) =>
+          current.filter((message, index) => !(index === current.length - 1 && message.streaming && !message.content)),
         );
-      } else {
-        restoreVoiceFocus();
+        setVoiceError("Voice transcribed, but chat is disconnected. Reconnect and try again.");
         setVoiceState("idle");
       }
     } catch (error) {
@@ -903,7 +959,7 @@ function ZalavaRuntime({ children }) {
           voiceMutedRef.current ||
           voicePreparingRef.current ||
           mediaRecorderRef.current?.recorder?.state === "recording" ||
-          voiceState === "processing"
+          isVoiceBusyState(voiceState)
         ) {
           return;
         }
@@ -1004,10 +1060,17 @@ function ZalavaRuntime({ children }) {
         mediaRecorderRef.current?.stream?.getTracks?.().forEach((track) => track.stop());
         mediaRecorderRef.current = null;
         voiceAbortRef.current?.abort();
+        const pendingVoice = pendingVoiceChatRef.current;
+        pendingVoiceChatRef.current = null;
+        if (pendingVoice) {
+          setMessages((current) =>
+            current.filter((message, index) => !(index === current.length - 1 && message.streaming && !message.content)),
+          );
+        }
         stopAudioPlayback(false, true);
         setSpeakingMessageId(null);
         setPendingVoiceTurn(null);
-        const turnId = activeVoiceTurnIdRef.current;
+        const turnId = pendingVoice?.turnId ?? activeVoiceTurnIdRef.current;
         activeVoiceTurnIdRef.current = null;
         requestVoiceCancellation(turnId);
         setVoiceState("idle");
@@ -1487,7 +1550,7 @@ function Chat() {
                 Stop audio
               </button>
             )}
-            {(voiceState === "preparing" || voiceState === "listening" || voiceState === "processing") && (
+            {isVoiceBusyState(voiceState) && (
               <button className="zalava-button zalava-button--secondary" type="button" onClick={cancelVoice}>
                 {voiceState === "listening" ? "Discard recording" : "Cancel"}
               </button>
@@ -1563,9 +1626,11 @@ function Chat() {
               title={
                 voiceState === "listening"
                   ? "Stop recording and send"
-                  : voiceState === "processing"
-                    ? "Sending voice message"
-                    : "Press to speak"
+                  : voiceState === "transcribing"
+                    ? "Transcribing voice message"
+                    : voiceState === "thinking" || voiceState === "processing"
+                      ? "Waiting for reply"
+                      : "Press to speak"
               }
               disabled={voiceState === "listening" ? false : !voiceReady}
               onClick={voiceState === "listening" ? stopPushToTalk : startPushToTalk}
@@ -1574,11 +1639,15 @@ function Chat() {
               <span>
                 {voiceState === "listening"
                   ? "Stop"
-                  : voiceState === "processing"
-                    ? "Sending…"
-                    : voiceState === "preparing"
-                      ? "Starting…"
-                      : "Speak"}
+                  : voiceState === "transcribing"
+                    ? "Transcribing…"
+                    : voiceState === "thinking"
+                      ? "Thinking…"
+                      : voiceState === "processing"
+                        ? "Sending…"
+                        : voiceState === "preparing"
+                          ? "Starting…"
+                          : "Speak"}
               </span>
             </button>
           )}

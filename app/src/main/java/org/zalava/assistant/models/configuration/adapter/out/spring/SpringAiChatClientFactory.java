@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
+import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.model.anthropic.autoconfigure.AnthropicChatAutoConfiguration;
 import org.springframework.ai.model.bedrock.converse.autoconfigure.BedrockConverseProxyChatAutoConfiguration;
@@ -17,6 +18,7 @@ import org.springframework.ai.model.ollama.autoconfigure.OllamaApiAutoConfigurat
 import org.springframework.ai.model.ollama.autoconfigure.OllamaChatAutoConfiguration;
 import org.springframework.ai.model.openai.autoconfigure.OpenAiChatAutoConfiguration;
 import org.springframework.ai.model.tool.DefaultToolCallingManager;
+import org.springframework.ai.model.tool.ToolCallLimitBehavior;
 import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.session.SessionService;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -33,6 +35,11 @@ import org.zalava.assistant.conversation.adapter.out.springai.ZalavaSessionMemor
  * Uses the maintained native provider auto-configurations in a separately owned non-web context.
  */
 public final class SpringAiChatClientFactory {
+  public static final int DEFAULT_MAX_CALLS_PER_TOOL = 12;
+  public static final int DEFAULT_MAX_TOTAL_TOOL_CALLS = 30;
+  private static final String MAX_CALLS_PER_TOOL_PROPERTY = "zalava.model.max-calls-per-tool";
+  private static final String MAX_TOTAL_TOOL_CALLS_PROPERTY = "zalava.model.max-total-tool-calls";
+
   private final ConfigurableEnvironment environment;
   private final SessionService sessionService;
   private final ObservationRegistry observations;
@@ -74,15 +81,29 @@ public final class SpringAiChatClientFactory {
           }
         });
     sources.addFirst(new MapPropertySource("zalavaProviderCandidate", properties));
-    context.registerBean(
-        ToolCallingManager.class, () -> DefaultToolCallingManager.builder().build());
+    int maxCallsPerTool =
+        positiveIntProperty(MAX_CALLS_PER_TOOL_PROPERTY, DEFAULT_MAX_CALLS_PER_TOOL);
+    int maxTotalToolCalls =
+        positiveIntProperty(MAX_TOTAL_TOOL_CALLS_PROPERTY, DEFAULT_MAX_TOTAL_TOOL_CALLS);
+    ToolCallingManager toolCallingManager =
+        DefaultToolCallingManager.builder()
+            .maxCallsPerTool(maxCallsPerTool)
+            .maxTotalToolCalls(maxTotalToolCalls)
+            .onLimitExceeded(ToolCallLimitBehavior.RETURN_ERROR_RESPONSE)
+            .build();
+    context.registerBean(ToolCallingManager.class, () -> toolCallingManager);
     context.registerBean(ObservationRegistry.class, () -> observations);
     context.register(NativeProviderConfiguration.class);
     try {
       context.refresh();
       ChatModel model = context.getBean(ChatModel.class);
       ChatClient client =
-          ChatClient.builder(model, observations, null, null, null)
+          ChatClient.builder(
+                  model,
+                  observations,
+                  null,
+                  null,
+                  ToolCallingAdvisor.builder().toolCallingManager(toolCallingManager))
               .defaultAdvisors(
                   new SimpleLoggerAdvisor(),
                   ZalavaSessionMemoryAdvisor.builder(sessionService).build())
@@ -98,6 +119,11 @@ public final class SpringAiChatClientFactory {
       throw new IllegalArgumentException(
           "Unable to apply provider configuration. Check the provider fields and credential file; your current provider is unchanged.");
     }
+  }
+
+  private int positiveIntProperty(String name, int fallback) {
+    Integer configured = environment.getProperty(name, Integer.class);
+    return configured != null && configured > 0 ? configured : fallback;
   }
 
   private static boolean vendorSetting(String name) {
