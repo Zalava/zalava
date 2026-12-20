@@ -141,4 +141,61 @@ class UiCommandDecoderTest {
                     List.of(42))))
         .isEmpty();
   }
+
+  @Test
+  void decodesOptionalVoiceModeAndTurnIdAndRejectsMalformedTurnIds() {
+    assertThat(
+            UiCommandDecoder.decode(
+                Map.of(
+                    "type",
+                    "chat.send",
+                    "conversationId",
+                    "chat-1",
+                    "message",
+                    "hola",
+                    "voice",
+                    true,
+                    "turnId",
+                    " turn-1 ")))
+        .contains(
+            new UiCommand.SendChat(
+                UiCommandDecoder.VERSION, "chat-1", "hola", List.of(), true, "turn-1"));
+
+    assertThat(
+            UiCommandDecoder.decode(
+                Map.of(
+                    "type",
+                    "chat.send",
+                    "conversationId",
+                    "chat-1",
+                    "message",
+                    "hola",
+                    "turnId",
+                    123)))
+        .isEmpty();
+    assertThat(
+            UiCommandDecoder.decode(
+                Map.of(
+                    "type",
+                    "chat.send",
+                    "conversationId",
+                    "chat-1",
+                    "message",
+                    "hola",
+                    "turnId",
+                    "   ")))
+        .isEmpty();
+    assertThat(
+            UiCommandDecoder.decode(
+                Map.of(
+                    "type",
+                    "chat.send",
+                    "conversationId",
+                    "chat-1",
+                    "message",
+                    "hola",
+                    "turnId",
+                    "x".repeat(129))))
+        .isEmpty();
+  }
 }

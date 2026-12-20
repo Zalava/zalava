@@ -85,6 +85,10 @@ class BrowserVoiceAcceptanceTest {
     accounts.changePassword(account.id(), "BrowserVoiceUser-123", "BrowserVoiceUser-456");
     fixtureState.transcript.set("Enciende la lámpara del salón");
     fixtureState.toolExecuted.set(false);
+    fixtureState.recognitionFinish.set(null);
+    fixtureState.chatFinish.set(null);
+    fixtureState.chatStarted.set(null);
+    fixtureState.chatInterrupted.set(false);
     fixtureState.synthesisFinish.set(null);
     fixtureState.synthesisCancelled.set(false);
   }
@@ -120,9 +124,12 @@ class BrowserVoiceAcceptanceTest {
       PlaywrightAssertions.assertThat(mute).isVisible();
       PlaywrightAssertions.assertThat(mute).hasAttribute("aria-pressed", "false");
 
-      // 1. Real native playback begins while the provider still holds back the final audio chunk.
+      // 1. Two-phase streaming: transcript appears while chat is still thinking, then native
+      // playback begins before the final audio chunk arrives.
       var synthesisFinish = new CountDownLatch(1);
+      var chatFinish = new CountDownLatch(1);
       fixtureState.synthesisFinish.set(synthesisFinish);
+      fixtureState.chatFinish.set(chatFinish);
       page.evaluate("window.__nativePlayback = true");
       ptt.click();
       var captureStatus = page.getByTestId("voice-status-bar");
@@ -138,6 +145,21 @@ class BrowserVoiceAcceptanceTest {
       }
 
       ptt.click();
+      try {
+        PlaywrightAssertions.assertThat(
+                page.getByText(
+                    "Enciende la lámpara del salón", new Page.GetByTextOptions().setExact(false)))
+            .isVisible();
+        PlaywrightAssertions.assertThat(captureStatus).containsText("Thinking");
+        if (screenshotDir != null) {
+          page.screenshot(
+              new Page.ScreenshotOptions()
+                  .setPath(screenshotDir.resolve("voice-thinking-desktop-light.png"))
+                  .setFullPage(true));
+        }
+      } finally {
+        chatFinish.countDown();
+      }
       PlaywrightAssertions.assertThat(
               page.getByText(
                   "He encendido la luz del salón", new Page.GetByTextOptions().setExact(false)))
@@ -219,7 +241,7 @@ class BrowserVoiceAcceptanceTest {
       PlaywrightAssertions.assertThat(ptt).hasAttribute("aria-pressed", "true");
       ptt.click();
       try {
-        PlaywrightAssertions.assertThat(statusBar).containsText("Transcribing and thinking");
+        PlaywrightAssertions.assertThat(statusBar).containsText("Transcribing");
         mute.click();
         PlaywrightAssertions.assertThat(mute).hasAttribute("aria-pressed", "true");
       } finally {
@@ -232,6 +254,32 @@ class BrowserVoiceAcceptanceTest {
       assertThat(((Number) page.evaluate("window.__playedAudioCount")).intValue())
           .isEqualTo(playbacksBeforeMute);
       mute.click();
+
+      // 4b. Cancel while in Thinking state clears UI immediately and interrupts server chat turn.
+      fixtureState.transcript.set("cancel_me");
+      var cancelStarted = new CountDownLatch(1);
+      var cancelFinish = new CountDownLatch(1);
+      fixtureState.chatStarted.set(cancelStarted);
+      fixtureState.chatFinish.set(cancelFinish);
+      ptt.click();
+      PlaywrightAssertions.assertThat(ptt).hasAttribute("aria-pressed", "true");
+      ptt.click();
+      try {
+        assertThat(cancelStarted.await(8, TimeUnit.SECONDS)).isTrue();
+        PlaywrightAssertions.assertThat(statusBar).containsText("Thinking");
+        statusBar
+            .getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Cancel"))
+            .click();
+        PlaywrightAssertions.assertThat(statusBar).isHidden();
+        PlaywrightAssertions.assertThat(ptt).isEnabled();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!fixtureState.chatInterrupted.get() && System.nanoTime() < deadline) {
+          Thread.sleep(25);
+        }
+        assertThat(fixtureState.chatInterrupted.get()).isTrue();
+      } finally {
+        cancelFinish.countDown();
+      }
 
       // 5. Responsive layout & zero horizontal overflow across desktop/tablet/phone in Light & Dark
       for (String theme : List.of("light", "dark")) {
@@ -355,9 +403,13 @@ class BrowserVoiceAcceptanceTest {
     final AtomicReference<CountDownLatch> synthesisFinish = new AtomicReference<>();
     final AtomicBoolean synthesisCancelled = new AtomicBoolean(false);
     final AtomicReference<CountDownLatch> recognitionFinish = new AtomicReference<>();
+    final AtomicReference<CountDownLatch> chatFinish = new AtomicReference<>();
+    final AtomicReference<CountDownLatch> chatStarted = new AtomicReference<>();
+    final AtomicBoolean chatInterrupted = new AtomicBoolean(false);
   }
 
-  private static ChatModel browserVoiceChatModel() {
+  private ChatModel browserVoiceChatModel() {
+    VoiceFixtureState state = this.fixtureState;
     return new ChatModel() {
       private final ChatOptions defaultOptions = ToolCallingChatOptions.builder().build();
 
@@ -371,6 +423,22 @@ class BrowserVoiceAcceptanceTest {
                           "Esta acción requiere tu autorización en la pantalla."))));
         }
         String input = prompt.getUserMessage().getText().lines().findFirst().orElse("");
+        CountDownLatch started = state.chatStarted.getAndSet(null);
+        if (started != null) {
+          started.countDown();
+        }
+        CountDownLatch finish = state.chatFinish.getAndSet(null);
+        if (finish != null) {
+          try {
+            if (!finish.await(12, TimeUnit.SECONDS)) {
+              throw new IllegalStateException("Browser did not release the chat fixture");
+            }
+          } catch (InterruptedException interrupted) {
+            state.chatInterrupted.set(true);
+            Thread.currentThread().interrupt();
+            throw new RuntimeException("Chat fixture interrupted", interrupted);
+          }
+        }
         if (input.contains("toggle_device")) {
           String toolName =
               ZalavaToolCallbackNames.forTool("browser-voice-devices", "toggle_device");

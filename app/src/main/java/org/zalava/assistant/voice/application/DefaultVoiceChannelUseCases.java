@@ -33,6 +33,7 @@ import org.zalava.assistant.voice.domain.VoiceAudioNegotiator;
 import org.zalava.assistant.voice.domain.VoiceCapabilitiesStatus;
 import org.zalava.assistant.voice.domain.VoiceChannelException;
 import org.zalava.assistant.voice.domain.VoiceChannelSettings;
+import org.zalava.assistant.voice.domain.VoiceTranscriptResult;
 import org.zalava.assistant.voice.domain.VoiceTurnResult;
 import org.zalava.assistant.voice.domain.VoiceTurnStatus;
 import org.zalava.identity.accounts.application.port.out.AccountStore;
@@ -194,6 +195,60 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
   }
 
   @Override
+  public VoiceTranscriptResult transcribeAudio(
+      Actor actor,
+      ConversationReference conversation,
+      String contentType,
+      byte[] audioBytes,
+      String turnId,
+      BooleanSupplier sessionActive) {
+    BooleanSupplier activeCheck = sessionActive == null ? ALWAYS_ACTIVE : sessionActive;
+    ValidatedAudioTurn input =
+        validateAudioTurnInput(actor, conversation, contentType, audioBytes, activeCheck);
+
+    long started = System.nanoTime();
+    String transcript =
+        transcribe(
+            actor,
+            turnId,
+            input.recognition(),
+            input.negotiated(),
+            audioBytes,
+            input.maxBytes(),
+            activeCheck);
+    long recognized = System.nanoTime();
+    safelyStage("voice_asr", (recognized - started) / 1_000_000L);
+    requireActiveSession(actor, activeCheck);
+    if (transcript == null || transcript.isBlank()) {
+      throw new VoiceChannelException(
+          VoiceChannelException.Reason.NO_SPEECH, "No speech was detected. Try speaking again.");
+    }
+
+    Optional<SpeechAudioFormat> outputFormat =
+        findSynthesis()
+            .flatMap(service -> VoiceAudioNegotiator.negotiateSynthesis(service.capabilities()));
+    boolean synthesisAvailable = outputFormat.isPresent();
+    String outputMediaType = outputFormat.map(VoiceAudioNegotiator::mediaTypeFor).orElse(null);
+    TIMING.log(
+        System.Logger.Level.INFO,
+        "Voice transcribe recognitionMs={0}",
+        (recognized - started) / 1_000_000);
+    return new VoiceTranscriptResult(
+        conversation.value(), transcript, synthesisAvailable, outputMediaType);
+  }
+
+  @Override
+  public AutoCloseable registerChatCancellation(Actor actor, String turnId, Runnable onCancel) {
+    TurnKey key = turnKey(actor, turnId);
+    if (key == null || onCancel == null) {
+      return () -> {};
+    }
+    CancelHandle handle = CancelHandle.forAction(onCancel);
+    activeTurns.put(key, handle);
+    return () -> activeTurns.remove(key, handle);
+  }
+
+  @Override
   public VoiceTurnResult submitVoiceTurn(
       Actor actor,
       ConversationReference conversation,
@@ -202,39 +257,19 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
       String turnId,
       BooleanSupplier sessionActive) {
     BooleanSupplier activeCheck = sessionActive == null ? ALWAYS_ACTIVE : sessionActive;
-    requireActiveSession(actor, activeCheck);
-    if (!providerStatus.configured()) {
-      throw new VoiceChannelException(
-          VoiceChannelException.Reason.MODEL_NOT_CONFIGURED,
-          "Model not configured. Ask your administrator to complete provider setup.");
-    }
-    requireOwnedWritableConversation(actor, conversation);
-    if (audioBytes == null || audioBytes.length == 0) {
-      throw new VoiceChannelException(
-          VoiceChannelException.Reason.INVALID_AUDIO,
-          "No audio was captured. Press Speak and try again.");
-    }
-
-    SpeechRecognition recognition =
-        findRecognition()
-            .orElseThrow(
-                () ->
-                    new VoiceChannelException(
-                        VoiceChannelException.Reason.RECOGNITION_UNAVAILABLE,
-                        "Voice input is unavailable because no speech recognition module is active."));
-
-    SpeechCapabilities capabilities = recognition.capabilities();
-    long maxBytes = Math.min(settings.maxInputBytes(), capabilities.maxBytes());
-    if (audioBytes.length > maxBytes) {
-      throw new VoiceChannelException(
-          VoiceChannelException.Reason.LIMIT_EXCEEDED,
-          "Recorded audio exceeds the " + maxBytes + "-byte limit.");
-    }
-    SpeechAudioFormat negotiated = VoiceAudioNegotiator.negotiateInput(contentType, capabilities);
+    ValidatedAudioTurn input =
+        validateAudioTurnInput(actor, conversation, contentType, audioBytes, activeCheck);
 
     long started = System.nanoTime();
     String transcript =
-        transcribe(actor, turnId, recognition, negotiated, audioBytes, maxBytes, activeCheck);
+        transcribe(
+            actor,
+            turnId,
+            input.recognition(),
+            input.negotiated(),
+            audioBytes,
+            input.maxBytes(),
+            activeCheck);
 
     long recognized = System.nanoTime();
     safelyStage("voice_asr", (recognized - started) / 1_000_000L);
@@ -242,9 +277,39 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
     requireActiveSession(actor, activeCheck);
 
     ChatTurnCollector collector = new ChatTurnCollector();
-    ActorChatTurn turn =
-        InvocationChannelContext.callVoice(
-            () -> chatCommands.streamChat(actor, conversation, transcript, collector));
+    AtomicBoolean cancelled = new AtomicBoolean(false);
+    Thread chatThread = Thread.currentThread();
+    ActorChatTurn turn;
+    try (AutoCloseable registration =
+        registerChatCancellation(
+            actor,
+            turnId,
+            () -> {
+              cancelled.set(true);
+              chatThread.interrupt();
+            })) {
+      turn =
+          InvocationChannelContext.callVoice(
+              () -> chatCommands.streamChat(actor, conversation, transcript, collector));
+    } catch (RuntimeException failure) {
+      if (cancelled.get()) {
+        throw new VoiceChannelException(
+            VoiceChannelException.Reason.CANCELLED, "Voice request was cancelled.", failure);
+      }
+      throw failure;
+    } catch (Exception ignored) {
+      if (cancelled.get()) {
+        throw new VoiceChannelException(
+            VoiceChannelException.Reason.CANCELLED, "Voice request was cancelled.");
+      }
+      throw new IllegalStateException("Unexpected error closing voice cancellation registration");
+    } finally {
+      Thread.interrupted();
+    }
+    if (cancelled.get()) {
+      throw new VoiceChannelException(
+          VoiceChannelException.Reason.CANCELLED, "Voice request was cancelled.");
+    }
 
     long answered = System.nanoTime();
     // Re-check after pending chat work so revoked sessions fail closed without delivering a reply.
@@ -360,6 +425,47 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
       handle.cancel();
     }
   }
+
+  private ValidatedAudioTurn validateAudioTurnInput(
+      Actor actor,
+      ConversationReference conversation,
+      String contentType,
+      byte[] audioBytes,
+      BooleanSupplier activeCheck) {
+    requireActiveSession(actor, activeCheck);
+    if (!providerStatus.configured()) {
+      throw new VoiceChannelException(
+          VoiceChannelException.Reason.MODEL_NOT_CONFIGURED,
+          "Model not configured. Ask your administrator to complete provider setup.");
+    }
+    requireOwnedWritableConversation(actor, conversation);
+    if (audioBytes == null || audioBytes.length == 0) {
+      throw new VoiceChannelException(
+          VoiceChannelException.Reason.INVALID_AUDIO,
+          "No audio was captured. Press Speak and try again.");
+    }
+
+    SpeechRecognition recognition =
+        findRecognition()
+            .orElseThrow(
+                () ->
+                    new VoiceChannelException(
+                        VoiceChannelException.Reason.RECOGNITION_UNAVAILABLE,
+                        "Voice input is unavailable because no speech recognition module is active."));
+
+    SpeechCapabilities capabilities = recognition.capabilities();
+    long maxBytes = Math.min(settings.maxInputBytes(), capabilities.maxBytes());
+    if (audioBytes.length > maxBytes) {
+      throw new VoiceChannelException(
+          VoiceChannelException.Reason.LIMIT_EXCEEDED,
+          "Recorded audio exceeds the " + maxBytes + "-byte limit.");
+    }
+    SpeechAudioFormat negotiated = VoiceAudioNegotiator.negotiateInput(contentType, capabilities);
+    return new ValidatedAudioTurn(recognition, negotiated, maxBytes);
+  }
+
+  private record ValidatedAudioTurn(
+      SpeechRecognition recognition, SpeechAudioFormat negotiated, long maxBytes) {}
 
   private String transcribe(
       Actor actor,
@@ -749,6 +855,10 @@ public final class DefaultVoiceChannelUseCases implements VoiceChannelUseCases {
 
     private CancelHandle(Runnable cancelAction) {
       this.cancelAction = cancelAction;
+    }
+
+    static CancelHandle forAction(Runnable action) {
+      return new CancelHandle(action);
     }
 
     static CancelHandle forRecognition(SpeechRecognition.RecognitionSession session) {

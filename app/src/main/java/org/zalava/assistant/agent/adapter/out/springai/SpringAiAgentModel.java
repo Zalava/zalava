@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.springaicommunity.agent.advisors.InterruptAdvisor;
+import org.springaicommunity.agent.advisors.TurnInterruptedException;
 import org.springframework.ai.chat.client.AdvisorParams;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ChatClientRequest;
@@ -178,6 +179,9 @@ public final class SpringAiAgentModel implements AgentModel {
     Integer totalTokens = null;
     StringBuilder full = new StringBuilder();
     for (ChatResponse response : request.stream().chatResponse().toIterable()) {
+      if (Thread.currentThread().isInterrupted()) {
+        throw new TurnInterruptedException();
+      }
       if (response == null) {
         continue;
       }

@@ -30,6 +30,8 @@ class WorkspaceAgentPromptTest {
             "unrelated state changes are not proof",
             "plural",
             "friendly names without raw entity IDs",
+            "broaden once without the domain filter",
+            "three discovery attempts",
             "Workspace primary language: en.")
         .doesNotContain("Voice reply mode:");
 

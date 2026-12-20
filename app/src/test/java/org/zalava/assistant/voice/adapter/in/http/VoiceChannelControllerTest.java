@@ -2,6 +2,8 @@ package org.zalava.assistant.voice.adapter.in.http;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,8 +14,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.zalava.assistant.conversation.domain.ConversationReference;
 import org.zalava.assistant.voice.application.port.in.VoiceChannelUseCases;
 import org.zalava.assistant.voice.domain.VoiceChannelException;
+import org.zalava.assistant.voice.domain.VoiceTranscriptResult;
 import org.zalava.identity.accounts.domain.AccountId;
 import org.zalava.identity.accounts.domain.Actor;
 import org.zalava.identity.accounts.security.AuthenticatedActorResolver;
@@ -88,5 +92,23 @@ class VoiceChannelControllerTest {
     assertThat(response.getStatusCode()).isEqualTo(expectedStatus);
     assertThat(response.getBody().code()).isEqualTo(reason.name());
     assertThat(response.getBody().message()).isEqualTo("msg");
+  }
+
+  @Test
+  void transcribesAudioWithNoStoreCacheControl() throws Exception {
+    ConversationReference conversation = ConversationReference.newReference();
+    when(useCases.maxRequestInputBytes()).thenReturn(1024L);
+    when(useCases.transcribeAudio(
+            eq(actor), eq(conversation), eq("audio/wav"), any(byte[].class), eq("turn-1"), any()))
+        .thenReturn(new VoiceTranscriptResult(conversation.value(), "hola", true, "audio/wav"));
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.setContentType("audio/wav");
+    request.setContent(new byte[] {1, 2, 3});
+
+    var response = controller.transcribe(conversation.value(), "turn-1", request, authentication);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getHeaders().getCacheControl()).contains("no-store");
+    assertThat(response.getBody().transcript()).isEqualTo("hola");
+    assertThat(response.getBody().synthesisAvailable()).isTrue();
   }
 }

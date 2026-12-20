@@ -7,6 +7,7 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -16,6 +17,7 @@ import java.security.Principal;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.env.MockEnvironment;
@@ -30,9 +32,11 @@ import org.zalava.assistant.chat.application.port.in.ActorChatStreamListener;
 import org.zalava.assistant.chat.domain.ActorChatTurn;
 import org.zalava.assistant.chat.domain.ChatMessage;
 import org.zalava.assistant.conversation.domain.ConversationReference;
+import org.zalava.assistant.voice.application.port.in.VoiceChannelUseCases;
 import org.zalava.identity.accounts.domain.AccountId;
 import org.zalava.identity.accounts.domain.Actor;
 import org.zalava.identity.accounts.security.AuthenticatedActorResolver;
+import org.zalava.identity.channels.application.InvocationChannelContext;
 import tools.jackson.databind.ObjectMapper;
 
 class UiChatWebSocketHandlerTest {
@@ -243,5 +247,58 @@ class UiChatWebSocketHandlerTest {
     verify(session, org.mockito.Mockito.atLeast(4)).sendMessage(sent.capture());
     assertThat(sent.getAllValues().stream().map(TextMessage::getPayload).reduce("", String::concat))
         .contains("job.updated", "job-1", "permission.requested", "request-1", "files/write");
+  }
+
+  @Test
+  void voiceSendEnablesVoiceContextAndSuppressesFailureAlertWhenCancelled() throws Exception {
+    when(session.getPrincipal()).thenReturn((Principal) () -> "member");
+    when(session.isOpen()).thenReturn(true);
+    when(actors.actorForLogin("member")).thenReturn(actor);
+    when(queries.conversations(actor)).thenReturn(List.of(conversation));
+
+    var voiceUseCases = mock(VoiceChannelUseCases.class);
+    var cancelCallback = new AtomicReference<Runnable>();
+    var sawVoice = new AtomicBoolean();
+    when(voiceUseCases.registerChatCancellation(eq(actor), eq("turn-v1"), any()))
+        .thenAnswer(
+            invocation -> {
+              cancelCallback.set(invocation.getArgument(2, Runnable.class));
+              return (AutoCloseable) () -> {};
+            });
+    doAnswer(
+            invocation -> {
+              sawVoice.set(InvocationChannelContext.isVoice());
+              cancelCallback.get().run();
+              var listener = invocation.getArgument(3, ActorChatStreamListener.class);
+              listener.onError(new RuntimeException("interrupted"), "run-1");
+              return new ActorChatTurn("", List.of());
+            })
+        .when(commands)
+        .streamChat(eq(actor), eq(conversation), eq("Enciende la luz"), any());
+
+    var handler =
+        new UiChatWebSocketHandler(
+            json, actors, commands, queries, null, null, null, null, null, null, voiceUseCases);
+    handler.handleTextMessage(
+        session,
+        new TextMessage(
+            json.writeValueAsString(
+                Map.of(
+                    "protocol",
+                    "zalava.ui/v1",
+                    "type",
+                    "chat.send",
+                    "conversationId",
+                    conversation.value(),
+                    "message",
+                    "Enciende la luz",
+                    "voice",
+                    true,
+                    "turnId",
+                    "turn-v1"))));
+
+    assertThat(sawVoice).isTrue();
+    assertThat(Thread.currentThread().isInterrupted()).isFalse();
+    verify(session, never()).sendMessage(any());
   }
 }
