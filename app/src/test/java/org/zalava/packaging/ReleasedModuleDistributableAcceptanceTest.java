@@ -252,7 +252,7 @@ class ReleasedModuleDistributableAcceptanceTest {
             .setInputFiles(
                 new FilePayload("invalid.jar", "application/java-archive", new byte[] {1}));
         page.locator("[data-action=upload-module]").click();
-        page.getByRole(AriaRole.ALERT).waitFor();
+        page.locator("article.modules-message[role=alert]").waitFor();
         installFromCatalog(
             page,
             admin,
@@ -3494,7 +3494,7 @@ class ReleasedModuleDistributableAcceptanceTest {
     catalogProxy.invalidMetadata();
     page.navigate(baseUrl + "/modules");
     page.locator("[data-action=refresh-catalog]").click();
-    page.getByRole(AriaRole.ALERT).waitFor();
+    page.locator("article.modules-message[role=alert]").waitFor();
     assertThat(page.locator("[data-installation-request]").count()).isZero();
     catalogProxy.restoreMetadata();
     page.navigate(baseUrl + "/modules");
@@ -3504,7 +3504,7 @@ class ReleasedModuleDistributableAcceptanceTest {
     page.locator("[data-release-version]").selectOption(release.version());
     catalogProxy.corruptArtifact();
     page.locator("[data-action=request-installation]").click();
-    page.getByRole(AriaRole.ALERT).waitFor();
+    page.locator("article.modules-message[role=alert]").waitFor();
     page.navigate(baseUrl + "/modules");
     assertThat(page.locator("[data-installation-request]").count()).isZero();
     catalogProxy.artifact(release.path());
