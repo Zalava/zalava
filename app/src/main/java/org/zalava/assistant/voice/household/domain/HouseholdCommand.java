@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.zalava.assistant.voice.household.domain.HouseholdScope.Exact;
 import org.zalava.assistant.voice.household.domain.HouseholdScope.Rule;
@@ -13,6 +14,24 @@ import org.zalava.assistant.voice.household.domain.HouseholdScope.Text;
 /** Only an unambiguous complete configured phrase can select an operation. */
 public record HouseholdCommand(Rule rule, Map<String, Object> arguments) {
   private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}+");
+  private static final Set<String> BARE_CONFIRMATIONS =
+      Set.of(
+          "si",
+          "yes",
+          "ok",
+          "okay",
+          "vale",
+          "confirmo",
+          "confirmar",
+          "confirm",
+          "aprueba",
+          "aprobar",
+          "approve");
+
+  public static boolean isBareConfirmation(String transcript) {
+    if (transcript == null) return false;
+    return BARE_CONFIRMATIONS.contains(foldDiacritics(normalize(transcript)));
+  }
 
   public static Optional<HouseholdCommand> resolve(HouseholdScope scope, String transcript) {
     if (scope.status() != HouseholdScope.Status.ACTIVE

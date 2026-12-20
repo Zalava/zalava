@@ -17,11 +17,13 @@ import org.zalava.assistant.voice.household.domain.HouseholdScope.Field;
 import org.zalava.assistant.voice.household.domain.HouseholdScope.ObjectFields;
 import org.zalava.assistant.voice.household.domain.HouseholdScope.Rule;
 import org.zalava.assistant.voice.household.domain.HouseholdScope.Text;
+import org.zalava.assistant.voice.household.domain.HouseholdScope.ToolGrant;
 import org.zalava.assistant.voice.household.domain.HouseholdScope.ValueRule;
 
 /** Versioned, closed policy encoding. It never uses Java object deserialization. */
 final class HouseholdPolicyCodec {
-  private static final int VERSION = 1;
+  private static final int VERSION_1 = 1;
+  private static final int VERSION_2 = 2;
   private static final int MAX_BYTES = 131_072;
   private static final int MAX_FIELDS = 256;
   private static final int MAX_DEPTH = 6;
@@ -30,12 +32,26 @@ final class HouseholdPolicyCodec {
   private static final int OBJECT = 1, EXACT = 2, TEXT = 3;
   private static final int STRING = 1, BOOLEAN = 2, NUMBER = 3;
 
+  record Policy(List<Rule> rules, boolean conversational, List<ToolGrant> toolGrants) {
+    Policy {
+      rules = List.copyOf(rules);
+      toolGrants = List.copyOf(toolGrants);
+    }
+  }
+
   String encode(List<Rule> rules) {
-    if (rules.size() > MAX_RULES) throw invalid();
+    return encodePolicy(new Policy(rules, false, List.of()));
+  }
+
+  String encodePolicy(Policy policy) {
+    List<Rule> rules = policy.rules();
+    List<ToolGrant> toolGrants = policy.toolGrants();
+    if (rules.size() > MAX_RULES || toolGrants.size() > MAX_RULES) throw invalid();
+    boolean extended = policy.conversational() || !toolGrants.isEmpty();
     try {
       var buffer = new ByteArrayOutputStream();
       var out = new DataOutputStream(buffer);
-      out.writeInt(VERSION);
+      out.writeInt(extended ? VERSION_2 : VERSION_1);
       out.writeInt(rules.size());
       int[] fields = {0};
       for (Rule rule : rules) {
@@ -44,6 +60,16 @@ final class HouseholdPolicyCodec {
         string(out, rule.generation().toString());
         string(out, rule.operation());
         writeValue(out, rule.arguments(), 0, fields);
+      }
+      if (extended) {
+        out.writeBoolean(policy.conversational());
+        out.writeInt(toolGrants.size());
+        for (ToolGrant grant : toolGrants) {
+          string(out, grant.providerId());
+          string(out, grant.generation().toString());
+          string(out, grant.operation());
+          out.writeBoolean(grant.sideEffecting());
+        }
       }
       out.flush();
       if (buffer.size() > MAX_BYTES) throw invalid();
@@ -54,12 +80,17 @@ final class HouseholdPolicyCodec {
   }
 
   List<Rule> decode(String encoded) {
+    return decodePolicy(encoded).rules();
+  }
+
+  Policy decodePolicy(String encoded) {
     if (encoded == null || encoded.length() > ((MAX_BYTES + 2) / 3) * 4) throw invalid();
     try {
       byte[] raw = Base64.getDecoder().decode(encoded);
       if (raw.length > MAX_BYTES) throw invalid();
       var in = new DataInputStream(new ByteArrayInputStream(raw));
-      if (in.readInt() != VERSION) throw invalid();
+      int version = in.readInt();
+      if (version != VERSION_1 && version != VERSION_2) throw invalid();
       int count = in.readInt();
       if (count < 0 || count > MAX_RULES) throw invalid();
       List<Rule> rules = new ArrayList<>();
@@ -73,8 +104,22 @@ final class HouseholdPolicyCodec {
         if (!(arguments instanceof ObjectFields object)) throw invalid();
         rules.add(new Rule(phrase, provider, generation, operation, object));
       }
+      boolean conversational = false;
+      List<ToolGrant> toolGrants = new ArrayList<>();
+      if (version == VERSION_2) {
+        conversational = in.readBoolean();
+        int grantCount = in.readInt();
+        if (grantCount < 0 || grantCount > MAX_RULES) throw invalid();
+        for (int i = 0; i < grantCount; i++) {
+          String provider = string(in);
+          UUID generation = UUID.fromString(string(in));
+          String operation = string(in);
+          boolean sideEffecting = in.readBoolean();
+          toolGrants.add(new ToolGrant(provider, generation, operation, sideEffecting));
+        }
+      }
       if (in.available() != 0) throw invalid();
-      return List.copyOf(rules);
+      return new Policy(rules, conversational, toolGrants);
     } catch (IOException | IllegalArgumentException failure) {
       throw new IllegalArgumentException("Invalid room policy", failure);
     }

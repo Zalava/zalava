@@ -7,12 +7,23 @@ import java.util.Objects;
 import java.util.UUID;
 
 /** An explicit room authority. It is not a user account or an approval decision. */
-public record HouseholdScope(String roomId, long revision, Status status, List<Rule> rules) {
+public record HouseholdScope(
+    String roomId,
+    long revision,
+    Status status,
+    List<Rule> rules,
+    boolean conversational,
+    List<ToolGrant> toolGrants) {
   public HouseholdScope {
     roomId = identifier(roomId, "roomId");
     if (revision < 1) throw new IllegalArgumentException("revision must be positive");
     Objects.requireNonNull(status, "status");
     rules = List.copyOf(rules);
+    toolGrants = List.copyOf(Objects.requireNonNull(toolGrants, "toolGrants"));
+  }
+
+  public HouseholdScope(String roomId, long revision, Status status, List<Rule> rules) {
+    this(roomId, revision, status, rules, false, List.of());
   }
 
   public enum Status {
@@ -29,6 +40,36 @@ public record HouseholdScope(String roomId, long revision, Status status, List<R
         && generation != null
         && args != null
         && rules.stream().anyMatch(rule -> rule.matches(providerId, generation, operation, args));
+  }
+
+  /** Checks whether this room explicitly holds a provenance-bound conversational tool grant. */
+  public boolean allowsTool(
+      String providerId, UUID generation, String operation, boolean sideEffecting) {
+    return status == Status.ACTIVE
+        && generation != null
+        && toolGrants.stream()
+            .anyMatch(grant -> grant.matches(providerId, generation, operation, sideEffecting));
+  }
+
+  public boolean supportsConversation() {
+    return status == Status.ACTIVE && (conversational || !toolGrants.isEmpty());
+  }
+
+  public record ToolGrant(
+      String providerId, UUID generation, String operation, boolean sideEffecting) {
+    public ToolGrant {
+      providerId = identifier(providerId, "providerId");
+      Objects.requireNonNull(generation, "generation");
+      operation = identifier(operation, "operation");
+    }
+
+    public boolean matches(
+        String provider, UUID currentGeneration, String tool, boolean currentSideEffecting) {
+      return providerId.equals(provider)
+          && generation.equals(currentGeneration)
+          && operation.equals(tool)
+          && sideEffecting == currentSideEffecting;
+    }
   }
 
   public record Rule(
