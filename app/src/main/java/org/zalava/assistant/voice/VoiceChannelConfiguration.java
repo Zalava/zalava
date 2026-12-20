@@ -2,6 +2,7 @@ package org.zalava.assistant.voice;
 
 import java.util.function.Supplier;
 import javax.sql.DataSource;
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -13,14 +14,18 @@ import org.zalava.assistant.chat.application.port.in.ActorChatCommands;
 import org.zalava.assistant.chat.application.port.in.ActorChatQueries;
 import org.zalava.assistant.chat.application.port.in.ChatProviderStatus;
 import org.zalava.assistant.conversation.application.port.in.ConversationContinuation;
+import org.zalava.assistant.models.configuration.application.port.in.ModelGenerationSource;
 import org.zalava.assistant.voice.application.DefaultVoiceChannelUseCases;
 import org.zalava.assistant.voice.application.port.in.VoiceChannelUseCases;
 import org.zalava.assistant.voice.household.adapter.out.jdbc.JdbcHouseholdRoomStore;
 import org.zalava.assistant.voice.household.adapter.out.runtime.RuntimeHouseholdOperations;
+import org.zalava.assistant.voice.household.adapter.out.springai.SpringAiHouseholdConversation;
 import org.zalava.assistant.voice.household.application.HouseholdActionExecutor;
 import org.zalava.assistant.voice.household.application.HouseholdAuthenticator;
 import org.zalava.assistant.voice.household.application.HouseholdVoice;
 import org.zalava.assistant.voice.household.application.RoomProvisioning;
+import org.zalava.assistant.voice.household.application.RoomTurnWindow;
+import org.zalava.assistant.voice.household.application.port.out.HouseholdConversation;
 import org.zalava.identity.accounts.application.port.out.AccountStore;
 import org.zalava.modules.runtime.application.port.in.RuntimeQueries;
 import org.zalava.platform.observability.application.port.out.OperationalMetrics;
@@ -66,6 +71,30 @@ public class VoiceChannelConfiguration {
   }
 
   @Bean
+  public RoomTurnWindow roomTurnWindow() {
+    return new RoomTurnWindow();
+  }
+
+  @Bean
+  public HouseholdConversation householdConversation(
+      ModelGenerationSource<ChatClient> generations,
+      ChatProviderStatus providerStatus,
+      RuntimeQueries runtime,
+      HouseholdActionExecutor actions,
+      ModelBoundary modelBoundary,
+      VoiceProperties properties,
+      RoomTurnWindow turnWindow) {
+    return new SpringAiHouseholdConversation(
+        generations,
+        providerStatus,
+        runtime,
+        actions,
+        modelBoundary,
+        properties.toChannelSettings(),
+        turnWindow);
+  }
+
+  @Bean
   public HouseholdVoice householdVoice(
       RoomProvisioning provisioning,
       HouseholdAuthenticator auth,
@@ -74,7 +103,9 @@ public class VoiceChannelConfiguration {
       RuntimeQueries runtime,
       VoiceProperties properties,
       Environment environment,
-      WorkspaceLanguageSettings languageSettings) {
+      WorkspaceLanguageSettings languageSettings,
+      HouseholdConversation conversation,
+      RoomTurnWindow turnWindow) {
     Supplier<HouseholdVoice.Language> language =
         () ->
             environment.containsProperty("agent.voice.room-language")
@@ -89,7 +120,9 @@ public class VoiceChannelConfiguration {
         actions,
         runtime,
         properties.toChannelSettings(),
-        language);
+        language,
+        conversation,
+        turnWindow);
   }
 
   @Bean

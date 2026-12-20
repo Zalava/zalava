@@ -1,5 +1,7 @@
 package org.zalava.capabilities.operation.application;
 
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.zalava.api.ZalavaProvider;
@@ -34,17 +36,33 @@ final class HomeAssistantActionPolicy {
         && "home_assistant_execute_action".equals(tool.name());
   }
 
+  private static final int MAX_BATCH_ENTITIES = 10;
+  private static final String ENTITY_PATTERN = "[a-z0-9_]{1,128}\\.[a-z0-9_]{1,128}";
+  private static final Set<String> ALLOWED_KEYS =
+      Set.of("domain", "action", "entityId", "entityIds", "serviceData", "returnResponse");
+
   void require(Map<String, Object> args) {
-    if (!Set.of("domain", "action", "entityId", "serviceData", "returnResponse")
-        .containsAll(args.keySet())) deny();
-    Object domain = args.get("domain"), action = args.get("action"), target = args.get("entityId");
-    if (!(domain instanceof String d)
-        || !ACTIONS.containsKey(d)
-        || !(action instanceof String a)
-        || !ACTIONS.get(d).contains(a)
-        || !(target instanceof String e)
-        || !e.matches("[a-z0-9_]{1,128}\\.[a-z0-9_]{1,128}")
-        || !e.startsWith(d + ".")) deny();
+    if (!ALLOWED_KEYS.containsAll(args.keySet())) deny();
+    Object domain = args.get("domain"), action = args.get("action");
+    if (!(domain instanceof String) || !(action instanceof String)) deny();
+    String d = (String) domain;
+    String a = (String) action;
+    if (!ACTIONS.containsKey(d) || !ACTIONS.get(d).contains(a)) deny();
+    boolean hasSingle = args.containsKey("entityId");
+    boolean hasBatch = args.containsKey("entityIds");
+    if (hasSingle == hasBatch) deny();
+    if (hasSingle) {
+      if (!(args.get("entityId") instanceof String e) || !validEntity(e, d)) deny();
+    } else {
+      Object rawIds = args.get("entityIds");
+      if (!(rawIds instanceof List<?> ids) || ids.isEmpty() || ids.size() > MAX_BATCH_ENTITIES) {
+        deny();
+      }
+      Set<String> seen = new HashSet<>();
+      for (Object item : (List<?>) rawIds) {
+        if (!(item instanceof String e) || !validEntity(e, d) || !seen.add(e)) deny();
+      }
+    }
     Object data = args.getOrDefault("serviceData", Map.of());
     if (!(data instanceof Map<?, ?> map)
         || map.entrySet().stream()
@@ -57,6 +75,10 @@ final class HomeAssistantActionPolicy {
                             || entry.getValue() instanceof Boolean))) deny();
     if (args.containsKey("returnResponse") && !(args.get("returnResponse") instanceof Boolean))
       deny();
+  }
+
+  private static boolean validEntity(String entityId, String domain) {
+    return entityId.matches(ENTITY_PATTERN) && entityId.startsWith(domain + ".");
   }
 
   private static void deny() {

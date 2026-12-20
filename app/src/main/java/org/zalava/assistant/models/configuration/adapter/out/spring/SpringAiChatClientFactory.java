@@ -87,7 +87,11 @@ public final class SpringAiChatClientFactory {
                   new SimpleLoggerAdvisor(),
                   ZalavaSessionMemoryAdvisor.builder(sessionService).build())
               .build();
-      return new LiveModelProviderRuntime.Client(client, context::close);
+      ChatClient stateless =
+          ChatClient.builder(model, observations, null, null, null)
+              .defaultAdvisors(new SimpleLoggerAdvisor())
+              .build();
+      return new LiveModelProviderRuntime.Client(client, stateless, context::close);
     } catch (RuntimeException failure) {
       context.close();
       // Framework/vendor diagnostics may contain configuration; never return or retain the cause.

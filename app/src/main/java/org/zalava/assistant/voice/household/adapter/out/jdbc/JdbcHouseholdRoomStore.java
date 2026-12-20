@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import javax.sql.DataSource;
+import org.zalava.assistant.voice.household.adapter.out.jdbc.HouseholdPolicyCodec.Policy;
 import org.zalava.assistant.voice.household.application.HouseholdActionExecutor;
 import org.zalava.assistant.voice.household.application.HouseholdAuthenticator;
 import org.zalava.assistant.voice.household.application.RoomProvisioning;
@@ -42,12 +43,15 @@ public final class JdbcHouseholdRoomStore implements RoomProvisioning.Store {
         ResultSet rows = statement.executeQuery()) {
       List<HouseholdScope> rooms = new ArrayList<>();
       while (rows.next()) {
+        Policy policy = codec.decodePolicy(rows.getString("policy"));
         rooms.add(
             new HouseholdScope(
                 rows.getString("room_id"),
                 rows.getLong("revision"),
                 HouseholdScope.Status.valueOf(rows.getString("status")),
-                codec.decode(rows.getString("policy"))));
+                policy.rules(),
+                policy.conversational(),
+                policy.toolGrants()));
       }
       return List.copyOf(rooms);
     } catch (SQLException failure) {
@@ -61,7 +65,8 @@ public final class JdbcHouseholdRoomStore implements RoomProvisioning.Store {
     if (scope.revision() != 1 || scope.status() != HouseholdScope.Status.ACTIVE)
       throw new IllegalArgumentException("new room must start active at revision one");
     Objects.requireNonNull(credential);
-    String policy = codec.encode(scope.rules());
+    String policy =
+        codec.encodePolicy(new Policy(scope.rules(), scope.conversational(), scope.toolGrants()));
     int created =
         write(
             connection -> {
@@ -88,7 +93,8 @@ public final class JdbcHouseholdRoomStore implements RoomProvisioning.Store {
         || expectedRevision == Long.MAX_VALUE
         || scope.revision() != expectedRevision + 1)
       throw new IllegalArgumentException("room revision must increase by one");
-    String policy = codec.encode(scope.rules());
+    String policy =
+        codec.encodePolicy(new Policy(scope.rules(), scope.conversational(), scope.toolGrants()));
     return write(
             connection -> {
               try (PreparedStatement statement =
@@ -147,12 +153,15 @@ public final class JdbcHouseholdRoomStore implements RoomProvisioning.Store {
             connection.close();
             return Optional.empty();
           }
+          Policy policy = codec.decodePolicy(row.getString("policy"));
           var scope =
               new HouseholdScope(
                   row.getString("room_id"),
                   row.getLong("revision"),
                   HouseholdScope.Status.valueOf(row.getString("status")),
-                  codec.decode(row.getString("policy")));
+                  policy.rules(),
+                  policy.conversational(),
+                  policy.toolGrants());
           var credential =
               HouseholdCredential.fromDigest(
                   HexFormat.of().parseHex(row.getString("credential_digest")));

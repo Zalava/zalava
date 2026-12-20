@@ -20,7 +20,11 @@ public final class LiveModelProviderRuntime
         ModelProviderState,
         ModelGenerationSource<ChatClient>,
         AutoCloseable {
-  public record Client(ChatClient chatClient, Runnable close) {}
+  public record Client(ChatClient chatClient, ChatClient statelessClient, Runnable close) {
+    public Client(ChatClient chatClient, Runnable close) {
+      this(chatClient, chatClient, close);
+    }
+  }
 
   private static final Logger LOG = System.getLogger(LiveModelProviderRuntime.class.getName());
   private final BiFunction<String, String, String> initialProperties;
@@ -33,11 +37,19 @@ public final class LiveModelProviderRuntime
       ChatClient initial,
       BiFunction<String, String, String> properties,
       Function<Map<String, Object>, Client> factory) {
+    this(initial, initial, properties, factory);
+  }
+
+  public LiveModelProviderRuntime(
+      ChatClient initial,
+      ChatClient initialStateless,
+      BiFunction<String, String, String> properties,
+      Function<Map<String, Object>, Client> factory) {
     this.initialProperties = properties;
     this.factory = factory;
     current =
         new Generation(
-            new Client(initial, () -> {}),
+            new Client(initial, initialStateless, () -> {}),
             Map.of(),
             Boolean.parseBoolean(properties.apply("zalava.model.tool-calling-enabled", "true")));
   }
@@ -58,6 +70,11 @@ public final class LiveModelProviderRuntime
 
       public ChatClient client() {
         return selected.client.chatClient();
+      }
+
+      @Override
+      public ChatClient statelessClient() {
+        return selected.client.statelessClient();
       }
 
       public boolean toolCallingEnabled() {
