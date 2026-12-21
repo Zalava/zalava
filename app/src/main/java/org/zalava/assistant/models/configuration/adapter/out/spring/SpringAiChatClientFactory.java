@@ -29,14 +29,15 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.MapPropertySource;
+import org.zalava.assistant.agent.adapter.out.springai.DuplicateToolCallGuardingToolCallingManager;
 import org.zalava.assistant.conversation.adapter.out.springai.ZalavaSessionMemoryAdvisor;
 
 /**
  * Uses the maintained native provider auto-configurations in a separately owned non-web context.
  */
 public final class SpringAiChatClientFactory {
-  public static final int DEFAULT_MAX_CALLS_PER_TOOL = 12;
-  public static final int DEFAULT_MAX_TOTAL_TOOL_CALLS = 30;
+  public static final int DEFAULT_MAX_CALLS_PER_TOOL = 6;
+  public static final int DEFAULT_MAX_TOTAL_TOOL_CALLS = 15;
   private static final String MAX_CALLS_PER_TOOL_PROPERTY = "zalava.model.max-calls-per-tool";
   private static final String MAX_TOTAL_TOOL_CALLS_PROPERTY = "zalava.model.max-total-tool-calls";
 
@@ -86,11 +87,13 @@ public final class SpringAiChatClientFactory {
     int maxTotalToolCalls =
         positiveIntProperty(MAX_TOTAL_TOOL_CALLS_PROPERTY, DEFAULT_MAX_TOTAL_TOOL_CALLS);
     ToolCallingManager toolCallingManager =
-        DefaultToolCallingManager.builder()
-            .maxCallsPerTool(maxCallsPerTool)
-            .maxTotalToolCalls(maxTotalToolCalls)
-            .onLimitExceeded(ToolCallLimitBehavior.RETURN_ERROR_RESPONSE)
-            .build();
+        new DuplicateToolCallGuardingToolCallingManager(
+            DefaultToolCallingManager.builder()
+                .maxCallsPerTool(maxCallsPerTool)
+                .maxTotalToolCalls(maxTotalToolCalls)
+                .onLimitExceeded(ToolCallLimitBehavior.RETURN_ERROR_RESPONSE)
+                .build(),
+            maxCallsPerTool);
     context.registerBean(ToolCallingManager.class, () -> toolCallingManager);
     context.registerBean(ObservationRegistry.class, () -> observations);
     context.register(NativeProviderConfiguration.class);

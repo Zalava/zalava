@@ -26,6 +26,11 @@ spring:
   flyway:
     locations: classpath:db/migration/common,classpath:db/migration/{vendor}
   ai:
+    tools:
+      limits:
+        max-calls-per-tool-default: ${zalava.model.max-calls-per-tool:6}
+        max-total-tool-calls: ${zalava.model.max-total-tool-calls:15}
+        on-limit-exceeded: RETURN_ERROR_RESPONSE
     model:
       chat: unknown
       audio.speech: unknown

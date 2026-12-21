@@ -9,6 +9,7 @@ import java.util.Map;
 import org.springframework.ai.chat.client.ChatClientMessageAggregator;
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
+import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
 import org.springframework.ai.chat.client.advisor.api.AdvisorChain;
 import org.springframework.ai.chat.client.advisor.api.BaseAdvisor;
 import org.springframework.ai.chat.client.advisor.api.MemoryAdvisor;
@@ -37,9 +38,17 @@ import reactor.core.scheduler.Scheduler;
  * Thin Zalava wrapper around Spring AI's {@link SessionMemoryAdvisor} that preserves full session
  * prompt assembly, read-time windowing, and streaming aggregation while persisting Zalava's
  * authored user input ({@link AgentModelInput}) and assistant run correlation ({@link
- * AgentRunContext}).
+ * AgentRunContext}). Runs outer to {@link ToolCallingAdvisor} by default so Spring AI retains
+ * in-turn tool-call history across multi-round tool loops.
  */
 public final class ZalavaSessionMemoryAdvisor implements BaseAdvisor, MemoryAdvisor {
+
+  /**
+   * Runs outer to {@link ToolCallingAdvisor} so Spring AI keeps internal in-turn tool conversation
+   * history enabled while {@link ZalavaSessionRepository} persists only user-facing turns once per
+   * turn.
+   */
+  public static final int DEFAULT_ORDER = ToolCallingAdvisor.DEFAULT_ORDER - 100;
 
   public static final int DEFAULT_MAX_MESSAGES = 20;
 
@@ -118,7 +127,7 @@ public final class ZalavaSessionMemoryAdvisor implements BaseAdvisor, MemoryAdvi
   public static final class Builder {
 
     private final SessionService sessionService;
-    private int order = SessionMemoryAdvisor.DEFAULT_ORDER;
+    private int order = DEFAULT_ORDER;
     private Scheduler scheduler = BaseAdvisor.DEFAULT_SCHEDULER;
     private EventFilter eventFilter = EventFilter.lastN(DEFAULT_MAX_MESSAGES);
 

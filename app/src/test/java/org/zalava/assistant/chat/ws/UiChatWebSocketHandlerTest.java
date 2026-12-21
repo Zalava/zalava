@@ -301,4 +301,77 @@ class UiChatWebSocketHandlerTest {
     assertThat(Thread.currentThread().isInterrupted()).isFalse();
     verify(session, never()).sendMessage(any());
   }
+
+  @Test
+  void voiceCancellationSendsDirectPermissionsOnlyAfterClearingInterruptFlag() throws Exception {
+    when(session.getPrincipal()).thenReturn((Principal) () -> "member");
+    when(session.isOpen()).thenReturn(true);
+    when(actors.actorForLogin("member")).thenReturn(actor);
+    when(queries.conversations(actor)).thenReturn(List.of(conversation));
+    var approvalDecisions = mock(UiApprovalDecisions.class);
+    when(approvalDecisions.pendingDirect("member")).thenReturn(List.of());
+
+    var voiceUseCases = mock(VoiceChannelUseCases.class);
+    var cancelCallback = new AtomicReference<Runnable>();
+    when(voiceUseCases.registerChatCancellation(eq(actor), eq("turn-v2"), any()))
+        .thenAnswer(
+            invocation -> {
+              cancelCallback.set(invocation.getArgument(2, Runnable.class));
+              return (AutoCloseable) () -> {};
+            });
+    var sentPayloads = new AtomicReference<String>("");
+    doAnswer(
+            invocation -> {
+              assertThat(Thread.currentThread().isInterrupted()).isFalse();
+              TextMessage message = invocation.getArgument(0, TextMessage.class);
+              sentPayloads.updateAndGet(existing -> existing + message.getPayload());
+              return null;
+            })
+        .when(session)
+        .sendMessage(any(TextMessage.class));
+    doAnswer(
+            invocation -> {
+              cancelCallback.get().run();
+              var listener = invocation.getArgument(3, ActorChatStreamListener.class);
+              listener.onError(new RuntimeException("interrupted"), "run-2");
+              return new ActorChatTurn("", List.of());
+            })
+        .when(commands)
+        .streamChat(eq(actor), eq(conversation), eq("Enciende la luz"), any());
+
+    var handler =
+        new UiChatWebSocketHandler(
+            json,
+            actors,
+            commands,
+            queries,
+            null,
+            approvalDecisions,
+            null,
+            null,
+            null,
+            null,
+            voiceUseCases);
+    handler.handleTextMessage(
+        session,
+        new TextMessage(
+            json.writeValueAsString(
+                Map.of(
+                    "protocol",
+                    "zalava.ui/v1",
+                    "type",
+                    "chat.send",
+                    "conversationId",
+                    conversation.value(),
+                    "message",
+                    "Enciende la luz",
+                    "voice",
+                    true,
+                    "turnId",
+                    "turn-v2"))));
+
+    assertThat(Thread.currentThread().isInterrupted()).isFalse();
+    assertThat(sentPayloads.get()).contains("permission.direct").doesNotContain("failure");
+    verify(session, never()).close(any());
+  }
 }
