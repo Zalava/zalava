@@ -408,7 +408,6 @@ public final class UiChatWebSocketHandler extends TextWebSocketHandler {
           @Override
           public void onError(RuntimeException failure, String runId) {
             if (cancelled.get()) {
-              sendDirectPermissions(session, "");
               return;
             }
             log.warn("UI chat stream failed", failure);
@@ -451,6 +450,9 @@ public final class UiChatWebSocketHandler extends TextWebSocketHandler {
       // Closing the cancellation registration does not throw in production implementations.
     } finally {
       Thread.interrupted();
+    }
+    if (cancelled.get()) {
+      sendDirectPermissions(session, "");
     }
   }
 
