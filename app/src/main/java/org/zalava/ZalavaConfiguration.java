@@ -1,5 +1,6 @@
 package org.zalava;
 
+import io.micrometer.observation.ObservationRegistry;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -18,9 +19,16 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.model.SpringAIModelProperties;
+import org.springframework.ai.model.tool.DefaultToolCallingManager;
+import org.springframework.ai.model.tool.ToolCallConfirmationPolicy;
+import org.springframework.ai.model.tool.ToolCallLimitBehavior;
+import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.session.DefaultSessionService;
 import org.springframework.ai.session.SessionRepository;
 import org.springframework.ai.session.SessionService;
+import org.springframework.ai.tool.execution.ToolExecutionExceptionProcessor;
+import org.springframework.ai.tool.observation.ToolCallingObservationConvention;
+import org.springframework.ai.tool.resolution.ToolCallbackResolver;
 import org.springframework.ai.tool.toolsearch.ToolIndex;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -42,6 +50,7 @@ import org.zalava.assistant.agent.DefaultAgent;
 import org.zalava.assistant.agent.PolicyFilteredToolSearch;
 import org.zalava.assistant.agent.WorkspaceInstructions;
 import org.zalava.assistant.agent.adapter.out.policy.HostManagedToolCallback;
+import org.zalava.assistant.agent.adapter.out.springai.DuplicateToolCallGuardingToolCallingManager;
 import org.zalava.assistant.agent.adapter.out.springai.WorkspaceAgentPrompt;
 import org.zalava.assistant.agent.adapter.out.system.AgentEnvironment;
 import org.zalava.assistant.agent.application.ContextSourceBudgets;
@@ -82,6 +91,7 @@ import org.zalava.assistant.conversation.adapter.out.springai.ZalavaSessionRepos
 import org.zalava.assistant.conversation.application.port.in.ActorConversations;
 import org.zalava.assistant.conversation.application.port.in.ConversationRepository;
 import org.zalava.assistant.conversation.application.port.out.ConversationStore;
+import org.zalava.assistant.models.configuration.adapter.out.spring.SpringAiChatClientFactory;
 import org.zalava.assistant.models.configuration.application.port.in.ModelProviderState;
 import org.zalava.assistant.models.configuration.domain.ChatProviderCatalog;
 import org.zalava.capabilities.approval.ZalavaToolApprovalRequests;
@@ -1139,6 +1149,45 @@ public class ZalavaConfiguration {
         remoteDiscovery,
         new PolicyFilteredToolSearch(springAiToolIndex, activationPolicy, toolSearchEnabled),
         activationPolicy);
+  }
+
+  @Bean
+  public ToolCallingManager toolCallingManager(
+      ObjectProvider<ToolCallbackResolver> toolCallbackResolver,
+      ObjectProvider<ToolExecutionExceptionProcessor> toolExecutionExceptionProcessor,
+      ObjectProvider<ObservationRegistry> observationRegistry,
+      ObjectProvider<ToolCallingObservationConvention> observationConvention,
+      ObjectProvider<ToolCallConfirmationPolicy> confirmationPolicy,
+      @Value(
+              "${zalava.model.max-calls-per-tool:"
+                  + SpringAiChatClientFactory.DEFAULT_MAX_CALLS_PER_TOOL
+                  + "}")
+          int maxCallsPerTool,
+      @Value(
+              "${zalava.model.max-total-tool-calls:"
+                  + SpringAiChatClientFactory.DEFAULT_MAX_TOTAL_TOOL_CALLS
+                  + "}")
+          int maxTotalToolCalls) {
+    int effectivePerTool =
+        maxCallsPerTool > 0
+            ? maxCallsPerTool
+            : SpringAiChatClientFactory.DEFAULT_MAX_CALLS_PER_TOOL;
+    int effectiveTotal =
+        maxTotalToolCalls > 0
+            ? maxTotalToolCalls
+            : SpringAiChatClientFactory.DEFAULT_MAX_TOTAL_TOOL_CALLS;
+    DefaultToolCallingManager.Builder builder =
+        DefaultToolCallingManager.builder()
+            .observationRegistry(observationRegistry.getIfUnique(() -> ObservationRegistry.NOOP))
+            .maxCallsPerTool(effectivePerTool)
+            .maxTotalToolCalls(effectiveTotal)
+            .onLimitExceeded(ToolCallLimitBehavior.RETURN_ERROR_RESPONSE);
+    toolCallbackResolver.ifAvailable(builder::toolCallbackResolver);
+    toolExecutionExceptionProcessor.ifAvailable(builder::toolExecutionExceptionProcessor);
+    confirmationPolicy.ifAvailable(builder::toolCallConfirmationPolicy);
+    DefaultToolCallingManager delegate = builder.build();
+    observationConvention.ifAvailable(delegate::setObservationConvention);
+    return new DuplicateToolCallGuardingToolCallingManager(delegate, effectivePerTool);
   }
 
   @Bean

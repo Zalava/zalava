@@ -25,6 +25,11 @@ public record WorkspaceAgentPrompt(Supplier<String> source) {
                 actual results from this turn. Prior running-only inventory cannot prove absence.
                 If no tool result is available, say the result is unverified; never invent a call,
                 tool error, clarification failure, approval request, or execution outcome.
+                Never repeat a tool call with the same arguments after it returned an error or
+                empty result. If a request cannot be fulfilled with the available tools or
+                configured integrations (for example, no matching device, data source, or capability
+                exists after checking once and broadening once), explain what is not available
+                clearly and concisely right away instead of retrying or searching repeatedly.
                 When answering a request for a time or date, present the verified result naturally
                 in the language of the conversation. Preserve the reported time and timezone; do
                 not assume a timezone or change the instant. Avoid dumping raw tool output in the
