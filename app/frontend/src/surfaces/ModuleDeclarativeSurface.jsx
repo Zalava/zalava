@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { SurfaceActionBar, SurfaceBanner, SurfaceCard } from "./primitives.jsx";
 
+function itemActionKey(section, item) {
+  const fieldNames = new Set(item.actionFields?.map((field) => field.name));
+  const target = Object.entries(item.actionValues || {}).filter(([name]) => !fieldNames.has(name));
+  return JSON.stringify([section.heading, item.id, item.actionId, target.sort()]);
+}
+
 /**
  * Host-owned A2UI 1.0 composite rendering opt-in declarative surfaces contributed by modules
  * through ZalavaSurfaceExtension. Renders strictly host-validated typed sections and actions—never
@@ -20,6 +26,10 @@ export function ModuleDeclarativeSurface({
   actionToken,
   fallbackUrl,
   sections = [],
+  fieldErrors = {},
+  formDrafts = {},
+  submittedFormKey,
+  onFormFieldChange,
   embedded = false,
   submitting = false,
   refreshing = false,
@@ -45,9 +55,8 @@ export function ModuleDeclarativeSurface({
       ? `${description} · ${summary}`
       : summary || description;
 
-  const triggerItemAction = (item) => {
+  const triggerItemAction = (item, key, fields) => {
     if (busy || !item.actionId) return;
-    const key = `${item.id}:${item.actionId}`;
     setPendingKey(key);
     onSubmit({
       surfaceId,
@@ -56,12 +65,13 @@ export function ModuleDeclarativeSurface({
       actionToken,
       values: {
         ...(item.actionValues || {}),
+        ...fields,
         _moduleId: moduleId,
         _declaredSurfaceId: declaredSurfaceId,
         _declaredActionId: item.actionId,
       },
       replacementSecrets: {},
-    });
+    }, fields ? key : "");
   };
 
   const cancelConfirm = (key) => {
@@ -109,7 +119,7 @@ export function ModuleDeclarativeSurface({
             ) : (
               <ul className="zalava-surface-list">
                 {section.items.map((item) => {
-                  const key = `${item.id}:${item.actionId}`;
+                  const key = itemActionKey(section, item);
                   const itemBusy = submitting && pendingKey === key;
                   const needsConfirm = Boolean(item.destructive || item.confirmationRequired);
                   const confirming = confirmKey === key;
@@ -126,7 +136,61 @@ export function ModuleDeclarativeSurface({
                         </div>
                         {item.subtitle && <p className="zalava-surface-subtitle">{item.subtitle}</p>}
                       </div>
-                      {item.actionId && (
+                      {item.actionFields?.length > 0 ? (
+                        <form
+                          className="zalava-surface-field zalava-surface-row-main"
+                          aria-label={`${item.actionLabel} · ${section.heading} · ${item.title}`}
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            if (busy) return;
+                            if (needsConfirm && !confirming) {
+                              setConfirmKey(key);
+                              return;
+                            }
+                            triggerItemAction(item, key, Object.fromEntries(new FormData(event.currentTarget)));
+                          }}
+                        >
+                          {item.actionFields.map((field) => {
+                            const error = submittedFormKey === key ? fieldErrors[field.name] : "";
+                            const errorId = `${surfaceId}-${idx}-${item.id}-${field.name}-error`;
+                            return (
+                              <div className="zalava-surface-field" key={field.name}>
+                                <label className="zalava-surface-field">
+                                  <span>{field.label}{field.required && (
+                                    <span className="zalava-surface-required"> (required)</span>
+                                  )}</span>
+                                  <input
+                                    className="zalava-field"
+                                    name={field.name}
+                                    value={formDrafts[key]?.[field.name] ?? item.actionValues?.[field.name] ?? ""}
+                                    onChange={(event) => onFormFieldChange(key, field.name, event.target.value)}
+                                    required={field.required}
+                                    aria-invalid={Boolean(error)}
+                                    aria-describedby={error ? errorId : undefined}
+                                    disabled={busy}
+                                  />
+                                </label>
+                                {error && <p id={errorId} className="zalava-surface-field-error">{error}</p>}
+                              </div>
+                            );
+                          })}
+                          <div className="zalava-surface-row-actions">
+                            <button
+                              className={item.destructive ? "zalava-button zalava-button--danger" : "zalava-button"}
+                              type="submit"
+                              disabled={busy}
+                            >
+                              {itemBusy ? "Working…" : confirming ? `Confirm ${item.actionLabel}` : item.actionLabel}
+                            </button>
+                            {confirming && (
+                              <button type="button" className="zalava-button zalava-button--secondary"
+                                disabled={busy} onClick={() => cancelConfirm(key)}>
+                                Cancel
+                              </button>
+                            )}
+                          </div>
+                        </form>
+                      ) : item.actionId && (
                         <div className="zalava-surface-row-actions">
                           {confirming ? (
                             <>
@@ -140,7 +204,7 @@ export function ModuleDeclarativeSurface({
                                 type="button"
                                 aria-disabled={busy}
                                 aria-label={`Confirm ${item.actionLabel || item.actionId} for ${item.title}`}
-                                onClick={() => triggerItemAction(item)}
+                                onClick={() => triggerItemAction(item, key)}
                               >
                                 {itemBusy ? "Working…" : `Confirm ${item.actionLabel || item.actionId}`}
                               </button>
@@ -176,7 +240,7 @@ export function ModuleDeclarativeSurface({
                                 if (needsConfirm) {
                                   setConfirmKey(key);
                                 } else {
-                                  triggerItemAction(item);
+                                  triggerItemAction(item, key);
                                 }
                               }}
                             >
@@ -194,7 +258,8 @@ export function ModuleDeclarativeSurface({
         ))
       )}
 
-      <SurfaceActionBar embedded={embedded} fallbackUrl={fallbackUrl} fallbackLabel="Open module page">
+      <SurfaceActionBar embedded={embedded} fallbackUrl={fallbackUrl}
+        fallbackLabel={fallbackUrl?.startsWith("/apps/") ? "Open in Apps" : "Open module page"}>
         <button
           className="zalava-button zalava-button--secondary"
           type="button"

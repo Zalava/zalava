@@ -186,6 +186,10 @@ function A2uiModuleDeclarativeAdapter({ props }) {
       actionToken={props.actionToken}
       fallbackUrl={props.fallbackUrl}
       sections={props.sections}
+      fieldErrors={actions?.fieldErrors || {}}
+      formDrafts={actions?.moduleFormDrafts}
+      submittedFormKey={actions?.submittedModuleFormKey}
+      onFormFieldChange={actions?.onModuleFormFieldChange}
       embedded={Boolean(actions?.embedded)}
       submitting={Boolean(actions?.submitting)}
       refreshing={Boolean(actions?.refreshing)}
@@ -254,6 +258,8 @@ export function ZalavaA2uiSurface({
   const [submitError, setSubmitError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
+  const [moduleFormDrafts, setModuleFormDrafts] = useState({});
+  const [submittedModuleFormKey, setSubmittedModuleFormKey] = useState("");
   const [resetVersion, setResetVersion] = useState(0);
   const refreshModulePage = inPage && kind === "module-configuration";
 
@@ -321,14 +327,23 @@ export function ZalavaA2uiSurface({
     [inPage],
   );
 
-  const handleSubmit = useCallback(async (submission) => {
+  const handleModuleFormFieldChange = useCallback((key, name, value) => {
+    setModuleFormDrafts((drafts) => ({
+      ...drafts,
+      [key]: { ...drafts[key], [name]: value },
+    }));
+  }, []);
+
+  const handleSubmit = useCallback(async (submission, formKey = "") => {
     setSubmitting(true);
     setSubmitError("");
     setStatusMessage("");
     setFieldErrors({});
+    setSubmittedModuleFormKey(formKey);
     try {
       const token = csrfToken();
-      const response = await fetch("/api/surfaces/actions", {
+      const endpoint = kind === "module-declarative" ? "module-actions" : "actions";
+      const response = await fetch(`/api/surfaces/${endpoint}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -356,13 +371,20 @@ export function ZalavaA2uiSurface({
         return;
       }
       setStatusMessage(message);
+      if (formKey) {
+        setModuleFormDrafts((drafts) => {
+          const next = { ...drafts };
+          delete next[formKey];
+          return next;
+        });
+      }
       setResetVersion((v) => v + 1);
     } catch (error) {
       setSubmitError(error.message || "Action could not be completed.");
     } finally {
       setSubmitting(false);
     }
-  }, [refreshModulePage]);
+  }, [kind, refreshModulePage]);
 
   const actionValue = useMemo(
     () => ({
@@ -374,6 +396,9 @@ export function ZalavaA2uiSurface({
       submitError,
       statusMessage,
       fieldErrors,
+      moduleFormDrafts,
+      submittedModuleFormKey,
+      onModuleFormFieldChange: handleModuleFormFieldChange,
       onSubmit: handleSubmit,
       onRefresh: loadSurface,
       onSelectSubject: handleSelectSubject,
@@ -388,6 +413,9 @@ export function ZalavaA2uiSurface({
       submitError,
       statusMessage,
       fieldErrors,
+      moduleFormDrafts,
+      submittedModuleFormKey,
+      handleModuleFormFieldChange,
       handleSubmit,
       loadSurface,
       handleSelectSubject,

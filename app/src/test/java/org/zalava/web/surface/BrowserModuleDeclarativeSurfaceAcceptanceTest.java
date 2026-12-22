@@ -31,6 +31,7 @@ import org.zalava.api.ProviderFactory;
 import org.zalava.api.ZalavaModule;
 import org.zalava.api.extensions.surfaces.SurfaceAccessPolicy;
 import org.zalava.api.extensions.surfaces.SurfaceActionDescriptor;
+import org.zalava.api.extensions.surfaces.SurfaceActionField;
 import org.zalava.api.extensions.surfaces.SurfaceActionRequest;
 import org.zalava.api.extensions.surfaces.SurfaceActionResult;
 import org.zalava.api.extensions.surfaces.SurfaceApiVersion;
@@ -39,8 +40,14 @@ import org.zalava.api.extensions.surfaces.SurfaceItem;
 import org.zalava.api.extensions.surfaces.SurfaceSection;
 import org.zalava.api.extensions.surfaces.SurfaceSnapshot;
 import org.zalava.api.extensions.surfaces.ZalavaSurfaceExtension;
+import org.zalava.api.extensions.web.WebExtensionDescriptor;
+import org.zalava.api.extensions.web.WebExtensionRegistry;
+import org.zalava.api.extensions.web.ZalavaWebExtension;
+import org.zalava.api.extensions.web.ZalavaWebResponse;
 import org.zalava.identity.accounts.application.port.in.AccountLifecycle;
+import org.zalava.identity.accounts.domain.AccessDecision;
 import org.zalava.identity.accounts.domain.AccountRole;
+import org.zalava.modules.web.application.port.in.ModulePageAccess;
 
 /**
  * Real-browser Playwright acceptance test for MGMT-CHAT-05: verifies a module-contributed
@@ -60,6 +67,7 @@ class BrowserModuleDeclarativeSurfaceAcceptanceTest {
 
   @LocalServerPort private int port;
   @Autowired private AccountLifecycle accounts;
+  @Autowired private ModulePageAccess pageAccess;
 
   @DynamicPropertySource
   static void properties(DynamicPropertyRegistry registry) {
@@ -80,6 +88,11 @@ class BrowserModuleDeclarativeSurfaceAcceptanceTest {
     String adminLogin = "browser-mgmt5-admin-" + UUID.randomUUID();
     var admin = accounts.create(adminLogin, "TempPass-123", AccountRole.ADMIN);
     accounts.changePassword(admin.id(), "TempPass-123", "BrowserMgmt5Admin-456");
+    String memberLogin = "browser-mgmt5-member-" + UUID.randomUUID();
+    var member = accounts.create(memberLogin, "TempPass-123", AccountRole.MEMBER);
+    accounts.changePassword(member.id(), "TempPass-123", "BrowserMgmt5Member-456");
+    pageAccess.setOverride(
+        admin.id().toString(), member.id().toString(), MODULE_ID, SURFACE_ID, AccessDecision.ALLOW);
 
     String baseUrl = "http://127.0.0.1:" + port;
     Path shotsDir = Path.of("build", "browser-acceptance");
@@ -92,38 +105,111 @@ class BrowserModuleDeclarativeSurfaceAcceptanceTest {
                 .setColorScheme(ColorScheme.LIGHT))) {
       Page page = context.newPage();
       page.navigate(baseUrl + "/login");
-      page.locator("input[name='username']").fill(adminLogin);
-      page.locator("input[name='password']").fill("BrowserMgmt5Admin-456");
+      page.locator("input[name='username']").fill(memberLogin);
+      page.locator("input[name='password']").fill("BrowserMgmt5Member-456");
       page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Sign in")).click();
       page.waitForURL(url -> !url.contains("/login"));
 
-      page.navigate(baseUrl + "/modules/" + MODULE_ID + "/surfaces/" + SURFACE_ID);
+      page.navigate(baseUrl + "/apps/" + MODULE_ID + "/" + SURFACE_ID);
       Locator card =
           page.locator("[data-trusted-surface='true'][data-surface-kind='module-declarative']");
       PlaywrightAssertions.assertThat(card).isVisible();
       PlaywrightAssertions.assertThat(card).containsText("Checks run: 0");
 
-      card.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Run check")).click();
+      Locator healthForm =
+          card.getByRole(
+              AriaRole.FORM,
+              new Locator.GetByRoleOptions().setName("Run check · Diagnostics · Service health"));
+      Locator otherForm =
+          card.getByRole(
+              AriaRole.FORM,
+              new Locator.GetByRoleOptions().setName("Run check · Diagnostics · Cache health"));
+      Locator target = healthForm.getByLabel("Check target");
+      Locator otherTarget = otherForm.getByLabel("Check target");
+      otherTarget.fill("cache draft");
+      target.fill("invalid");
+      Locator run =
+          healthForm.getByRole(
+              AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Run check"));
+      run.click();
+      PlaywrightAssertions.assertThat(card).containsText("Enter health.");
+      PlaywrightAssertions.assertThat(target).hasValue("invalid");
+      target.fill("health");
+      target.press("Enter");
       PlaywrightAssertions.assertThat(card).containsText("Checks run: 1");
+      PlaywrightAssertions.assertThat(otherTarget).hasValue("cache draft");
 
       page.reload();
       PlaywrightAssertions.assertThat(
               page.locator("[data-trusted-surface='true'][data-surface-kind='module-declarative']"))
           .containsText("Checks run: 1");
 
-      int[][] viewports = {{1440, 900}, {768, 1024}, {390, 844}};
-      for (int[] vp : viewports) {
-        page.setViewportSize(vp[0], vp[1]);
-        for (String theme : new String[] {"light", "dark"}) {
-          page.evaluate(
-              "t => { document.documentElement.dataset.theme = t; localStorage.setItem('zalava-theme', t); }",
-              theme);
-          page.waitForTimeout(100);
-          page.screenshot(
-              new Page.ScreenshotOptions()
-                  .setPath(
-                      shotsDir.resolve("mgmt5-module-surface-" + theme + "-" + vp[0] + ".png")));
-        }
+      captureViewports(page, shotsDir, "apps");
+
+      page.navigate(baseUrl + "/chat");
+      page.getByText("Apps in Chat").click();
+      page.getByLabel("App", new Page.GetByLabelOptions().setExact(true))
+          .selectOption(MODULE_ID + "/" + SURFACE_ID);
+      PlaywrightAssertions.assertThat(card).containsText("Checks run: 1");
+      captureViewports(page, shotsDir, "chat");
+      page.setViewportSize(1440, 900);
+      otherForm.getByRole(AriaRole.BUTTON).focus();
+      page.keyboard().press("Tab");
+      PlaywrightAssertions.assertThat(
+              card.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Refresh")))
+          .isFocused();
+      page.keyboard().press("Tab");
+      PlaywrightAssertions.assertThat(
+              card.getByRole(AriaRole.LINK, new Locator.GetByRoleOptions().setName("Open in Apps")))
+          .isFocused();
+      target.fill("health");
+      run.click();
+      PlaywrightAssertions.assertThat(card).containsText("Checks run: 2");
+
+      pageAccess.setOverride(
+          admin.id().toString(),
+          member.id().toString(),
+          MODULE_ID,
+          SURFACE_ID,
+          AccessDecision.DENY);
+      target.fill("health");
+      run.click();
+      PlaywrightAssertions.assertThat(card)
+          .containsText("Access to this module surface is denied.");
+      page.waitForResponse(
+          response -> response.url().endsWith("/api/surfaces/module-catalog"), page::reload);
+      PlaywrightAssertions.assertThat(page.getByText("Apps in Chat")).hasCount(0);
+    }
+  }
+
+  private static void captureViewports(Page page, Path shotsDir, String entryPoint) {
+    int[][] viewports = {{1440, 900}, {768, 1024}, {390, 844}};
+    for (int[] viewport : viewports) {
+      page.setViewportSize(viewport[0], viewport[1]);
+      for (String theme : List.of("light", "dark")) {
+        page.evaluate(
+            """
+            async theme => {
+              document.documentElement.dataset.theme = theme;
+              await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+              await Promise.all(document.getAnimations().filter(animation =>
+                Number.isFinite(animation.effect?.getComputedTiming().endTime)
+              ).map(animation => animation.finished.catch(() => {})));
+            }
+            """,
+            theme);
+        page.screenshot(
+            new Page.ScreenshotOptions()
+                .setFullPage(true)
+                .setPath(
+                    shotsDir.resolve(
+                        "module-surface-"
+                            + entryPoint
+                            + "-"
+                            + theme
+                            + "-"
+                            + viewport[0]
+                            + ".png")));
       }
     }
   }
@@ -150,8 +236,14 @@ class BrowserModuleDeclarativeSurfaceAcceptanceTest {
               SurfaceApiVersion.V1,
               "Module status surface",
               "Opt-in declarative module surface",
-              SurfaceAccessPolicy.ADMIN_ONLY,
-              List.of(new SurfaceActionDescriptor("run-check", "Run check", false, false)));
+              SurfaceAccessPolicy.AUTHENTICATED_ACTOR,
+              List.of(
+                  new SurfaceActionDescriptor(
+                      "run-check",
+                      "Run check",
+                      false,
+                      false,
+                      List.of(new SurfaceActionField("target", "Check target", "text", true)))));
       ZalavaSurfaceExtension extension =
           new ZalavaSurfaceExtension() {
             @Override
@@ -166,6 +258,13 @@ class BrowserModuleDeclarativeSurfaceAcceptanceTest {
 
             @Override
             public SurfaceActionResult handleAction(SurfaceActionRequest request) {
+              if (!SURFACE_ID.equals(request.context().attributes().get("authorizedPageId"))) {
+                return SurfaceActionResult.rejected("Apps page access required.");
+              }
+              if (!"health".equals(request.values().get("target"))) {
+                return SurfaceActionResult.validationFailed(
+                    "Check target is invalid.", Map.of("target", "Enter health."));
+              }
               int next = counter.incrementAndGet();
               return SurfaceActionResult.accepted(
                   "Completed check #" + next, buildSnapshot(next, "Completed check #" + next));
@@ -186,7 +285,15 @@ class BrowserModuleDeclarativeSurfaceAcceptanceTest {
                                   "Runs: " + runs,
                                   "run-check",
                                   "Run check",
-                                  Map.of("target", "health")))))
+                                  Map.of()),
+                              SurfaceItem.actionable(
+                                  "cache",
+                                  "Cache health",
+                                  "Verifies fixture cache connectivity",
+                                  "",
+                                  "run-check",
+                                  "Run check",
+                                  Map.of()))))
                   .build();
             }
           };
@@ -205,6 +312,25 @@ class BrowserModuleDeclarativeSurfaceAcceptanceTest {
         @Override
         public List<ZalavaSurfaceExtension> surfaceExtensions() {
           return List.of(extension);
+        }
+
+        @Override
+        public List<ZalavaWebExtension> webExtensions() {
+          return List.of(
+              new ZalavaWebExtension() {
+                @Override
+                public WebExtensionDescriptor descriptor() {
+                  return new WebExtensionDescriptor(
+                      MODULE_ID, SURFACE_ID, "Module status", "Check module status");
+                }
+
+                @Override
+                public void register(WebExtensionRegistry registry) {
+                  registry
+                      .page(SURFACE_ID)
+                      .get("/", request -> ZalavaWebResponse.html("Classic status page"));
+                }
+              });
         }
       };
     }

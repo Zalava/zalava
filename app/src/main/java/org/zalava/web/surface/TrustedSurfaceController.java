@@ -46,11 +46,18 @@ public final class TrustedSurfaceController {
   @GetMapping("/catalog")
   public Map<String, Object> catalog(Authentication authentication) {
     AccountRole role = actors.role(authentication);
-    List<A2uiProtocol.SurfaceDescriptor> surfaces = managementSurfaceService.discover(role);
+    List<A2uiProtocol.SurfaceDescriptor> surfaces =
+        managementSurfaceService.discover(actors.actor(authentication), role);
     return Map.of(
         "protocolVersion", A2uiProtocol.PROTOCOL_VERSION,
         "catalogId", A2uiProtocol.CATALOG_ID,
         "surfaces", surfaces);
+  }
+
+  @GetMapping("/module-catalog")
+  public List<A2uiProtocol.SurfaceDescriptor> moduleCatalog(Authentication authentication) {
+    return moduleDeclarativeSurfaceService.discoverForActor(
+        actors.actor(authentication), actors.role(authentication));
   }
 
   @GetMapping("/modules")
@@ -202,5 +209,16 @@ public final class TrustedSurfaceController {
                   "reason",
                   rejected.reason().name()));
     }
+  }
+
+  @PostMapping("/module-actions")
+  public ResponseEntity<Object> submitModuleAction(
+      @RequestBody ModuleConfigurationSurfaceService.ActionSubmission submission,
+      Authentication authentication) {
+    if (A2uiProtocol.ActionType.fromWireValue(submission.actionId())
+        != A2uiProtocol.ActionType.MODULE_DECLARATIVE_ACTION) {
+      return ResponseEntity.badRequest().body(Map.of("error", "Expected a module surface action."));
+    }
+    return submitAction(submission, authentication);
   }
 }

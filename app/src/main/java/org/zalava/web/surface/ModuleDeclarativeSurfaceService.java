@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.zalava.api.InvocationContext;
@@ -20,6 +21,9 @@ import org.zalava.api.extensions.surfaces.ZalavaSurfaceExtension;
 import org.zalava.identity.accounts.domain.AccountRole;
 import org.zalava.identity.accounts.domain.Actor;
 import org.zalava.modules.runtime.ZalavaRuntime;
+import org.zalava.modules.web.application.RegisteredWebPage;
+import org.zalava.modules.web.application.port.in.ModulePageAccess;
+import org.zalava.modules.web.application.port.in.WebExtensionRoutes;
 
 /**
  * Host adapter discovering and serving opt-in {@link ZalavaSurfaceExtension} contributions from
@@ -33,21 +37,30 @@ public final class ModuleDeclarativeSurfaceService {
 
   private final ZalavaRuntime runtime;
   private final TrustedSurfaceRegistry registry;
+  private final WebExtensionRoutes webRoutes;
+  private final ModulePageAccess pageAccess;
 
-  public ModuleDeclarativeSurfaceService(ZalavaRuntime runtime, TrustedSurfaceRegistry registry) {
+  public ModuleDeclarativeSurfaceService(
+      ZalavaRuntime runtime,
+      TrustedSurfaceRegistry registry,
+      WebExtensionRoutes webRoutes,
+      ModulePageAccess pageAccess) {
     this.runtime = runtime;
     this.registry = registry;
+    this.webRoutes = webRoutes;
+    this.pageAccess = pageAccess;
   }
 
-  public List<A2uiProtocol.SurfaceDescriptor> discoverForActor(AccountRole role) {
+  public List<A2uiProtocol.SurfaceDescriptor> discoverForActor(Actor actor, AccountRole role) {
     List<A2uiProtocol.SurfaceDescriptor> results = new ArrayList<>();
-    for (ZalavaModule module : runtime.modules()) {
+    for (ZalavaModule module : runtime.activeModules()) {
       String moduleId = module.descriptor().moduleId();
       List<ZalavaSurfaceExtension> extensions = module.surfaceExtensions();
       if (extensions == null) continue;
       for (ZalavaSurfaceExtension extension : extensions) {
         SurfaceDescriptor descriptor = extension.descriptor();
-        if (!isAuthorized(role, descriptor.accessPolicy())) continue;
+        ResolvedSurface resolved = resolved(module, extension);
+        if (!isAuthorized(actor, role, resolved)) continue;
         results.add(
             new A2uiProtocol.SurfaceDescriptor(
                 A2uiProtocol.SurfaceKind.MODULE_DECLARATIVE.wireValue()
@@ -58,8 +71,11 @@ public final class ModuleDeclarativeSurfaceService {
                 descriptor.title(),
                 descriptor.description(),
                 A2uiProtocol.COMPONENT_MODULE_DECLARATIVE,
-                "/modules/" + moduleId + "/surfaces/" + descriptor.surfaceId(),
-                "/modules/" + moduleId,
+                resolved
+                    .page()
+                    .map(RegisteredWebPage::path)
+                    .orElse("/modules/" + moduleId + "/surfaces/" + descriptor.surfaceId()),
+                resolved.page().map(RegisteredWebPage::path).orElse("/modules/" + moduleId),
                 descriptor.accessPolicy() == SurfaceAccessPolicy.ADMIN_ONLY));
       }
     }
@@ -69,9 +85,9 @@ public final class ModuleDeclarativeSurfaceService {
   public A2uiProtocol.SurfaceEnvelope load(
       Actor actor, AccountRole role, String moduleId, String declaredSurfaceId) {
     ResolvedSurface resolved = resolve(moduleId, declaredSurfaceId);
-    requireAuthorized(role, resolved.extension().descriptor().accessPolicy());
+    requireAuthorized(actor, role, resolved);
     SurfaceSnapshot snapshot =
-        resolved.extension().render(invocationContext(actor, role, moduleId, declaredSurfaceId));
+        resolved.extension().render(invocationContext(actor, role, resolved));
     String instanceSurfaceId =
         "mod-"
             + moduleId
@@ -99,7 +115,7 @@ public final class ModuleDeclarativeSurfaceService {
           Map.of());
     }
     ResolvedSurface resolved = resolve(targetModuleId, declaredSurfaceId);
-    requireAuthorized(role, resolved.extension().descriptor().accessPolicy());
+    requireAuthorized(actor, role, resolved);
     String resourceKey = resourceKey(targetModuleId, declaredSurfaceId);
     TrustedSurfaceRegistry.ValidationOutcome tokenOutcome =
         registry.consume(
@@ -123,18 +139,20 @@ public final class ModuleDeclarativeSurfaceService {
             actionArgs.put(key, value);
           }
         });
+    InvocationContext context = invocationContext(actor, role, resolved);
     SurfaceActionResult result =
         resolved
             .extension()
             .handleAction(
                 new SurfaceActionRequest(
-                    declaredSurfaceId,
-                    declaredActionId,
-                    Map.copyOf(actionArgs),
-                    invocationContext(actor, role, targetModuleId, declaredSurfaceId)));
+                    declaredSurfaceId, declaredActionId, Map.copyOf(actionArgs), context));
     if (result.status() == SurfaceActionResult.Status.VALIDATION_FAILED) {
-      throw new ModuleConfigurationSurfaceService.InvalidSubmissionException(
-          result.message(), result.fieldErrors());
+      return new ModuleConfigurationSurfaceService.ActionOutcome(
+          ModuleConfigurationSurfaceService.SubmissionStatus.VALIDATION_FAILED,
+          result.message(),
+          result.fieldErrors(),
+          toEnvelope(
+              actor, resolved, submission.surfaceId(), resolved.extension().render(context)));
     }
     if (result.status() == SurfaceActionResult.Status.REJECTED) {
       throw new ModuleConfigurationSurfaceService.InvalidSubmissionException(
@@ -186,6 +204,22 @@ public final class ModuleDeclarativeSurfaceService {
         itemMap.put(
             "confirmationRequired", actionMeta != null && actionMeta.confirmationRequired());
         itemMap.put("actionValues", item.actionValues());
+        if (actionMeta != null) {
+          itemMap.put(
+              "actionFields",
+              actionMeta.fields().stream()
+                  .filter(field -> field.type().equals("text") && !field.name().startsWith("_"))
+                  .map(
+                      field ->
+                          Map.of(
+                              "name",
+                              field.name(),
+                              "label",
+                              field.label(),
+                              "required",
+                              field.required()))
+                  .toList());
+        }
         items.add(Map.copyOf(itemMap));
       }
       Map<String, Object> secMap = new LinkedHashMap<>();
@@ -210,7 +244,9 @@ public final class ModuleDeclarativeSurfaceService {
     root.put("statusMessage", snapshot.statusMessage());
     root.put("actionId", A2uiProtocol.ActionType.MODULE_DECLARATIVE_ACTION.wireValue());
     root.put("actionToken", binding.actionToken());
-    root.put("fallbackUrl", "/modules/" + resolved.moduleId());
+    root.put(
+        "fallbackUrl",
+        resolved.page().map(RegisteredWebPage::path).orElse("/modules/" + resolved.moduleId()));
     root.put("sections", List.copyOf(sections));
 
     return new A2uiProtocol.SurfaceEnvelope(
@@ -225,13 +261,13 @@ public final class ModuleDeclarativeSurfaceService {
   }
 
   private ResolvedSurface resolve(String moduleId, String declaredSurfaceId) {
-    for (ZalavaModule module : runtime.modules()) {
+    for (ZalavaModule module : runtime.activeModules()) {
       if (!module.descriptor().moduleId().equals(moduleId)) continue;
       List<ZalavaSurfaceExtension> extensions = module.surfaceExtensions();
       if (extensions == null) break;
       for (ZalavaSurfaceExtension extension : extensions) {
         if (extension.descriptor().surfaceId().equals(declaredSurfaceId)) {
-          return new ResolvedSurface(moduleId, module.descriptor().displayName(), extension);
+          return resolved(module, extension);
         }
       }
     }
@@ -239,14 +275,44 @@ public final class ModuleDeclarativeSurfaceService {
         "Module surface not found: " + moduleId + "/" + declaredSurfaceId);
   }
 
-  private static boolean isAuthorized(AccountRole role, SurfaceAccessPolicy policy) {
-    return policy == SurfaceAccessPolicy.AUTHENTICATED_ACTOR || role == AccountRole.ADMIN;
+  /** A surface and an Apps page declared by the same module under the same ID share page access. */
+  public boolean hasAppSurface(String moduleId, String pageId) {
+    try {
+      return resolve(moduleId, pageId).page().isPresent();
+    } catch (ModuleConfigurationSurfaceService.ModuleNotFoundException missing) {
+      return false;
+    }
   }
 
-  private static void requireAuthorized(AccountRole role, SurfaceAccessPolicy policy) {
-    if (!isAuthorized(role, policy)) {
+  private ResolvedSurface resolved(ZalavaModule module, ZalavaSurfaceExtension extension) {
+    String moduleId = module.descriptor().moduleId();
+    String surfaceId = extension.descriptor().surfaceId();
+    Optional<RegisteredWebPage> page =
+        webRoutes.pages().stream()
+            .filter(
+                candidate ->
+                    candidate.moduleId().equals(moduleId) && candidate.pageId().equals(surfaceId))
+            .findFirst();
+    return new ResolvedSurface(moduleId, module.descriptor().displayName(), extension, page);
+  }
+
+  private boolean isAuthorized(Actor actor, AccountRole role, ResolvedSurface surface) {
+    return (surface.extension().descriptor().accessPolicy()
+                == SurfaceAccessPolicy.AUTHENTICATED_ACTOR
+            || role == AccountRole.ADMIN)
+        && surface
+            .page()
+            .map(
+                page ->
+                    pageAccess.allowed(
+                        actor.accountId().toString(), page.moduleId(), page.pageId()))
+            .orElse(true);
+  }
+
+  private void requireAuthorized(Actor actor, AccountRole role, ResolvedSurface surface) {
+    if (!isAuthorized(actor, role, surface)) {
       throw new ModuleConfigurationSurfaceService.ForbiddenSurfaceAccessException(
-          "Administrator role is required for this module surface.");
+          "Access to this module surface is denied.");
     }
   }
 
@@ -255,13 +321,18 @@ public final class ModuleDeclarativeSurfaceService {
   }
 
   private static InvocationContext invocationContext(
-      Actor actor, AccountRole role, String moduleId, String declaredSurfaceId) {
-    return new InvocationContext(
-        actor.accountId().toString(),
-        true,
-        Map.of("accountRole", role.name(), "moduleId", moduleId, "surfaceId", declaredSurfaceId));
+      Actor actor, AccountRole role, ResolvedSurface surface) {
+    Map<String, String> attributes = new LinkedHashMap<>();
+    attributes.put("accountRole", role.name());
+    attributes.put("moduleId", surface.moduleId());
+    attributes.put("surfaceId", surface.extension().descriptor().surfaceId());
+    surface.page().ifPresent(page -> attributes.put("authorizedPageId", page.pageId()));
+    return new InvocationContext(actor.accountId().toString(), true, attributes);
   }
 
   private record ResolvedSurface(
-      String moduleId, String moduleDisplayName, ZalavaSurfaceExtension extension) {}
+      String moduleId,
+      String moduleDisplayName,
+      ZalavaSurfaceExtension extension,
+      Optional<RegisteredWebPage> page) {}
 }

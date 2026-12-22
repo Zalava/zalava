@@ -24,6 +24,7 @@ import { MessageInspector } from "./MessageInspector.jsx";
 import { extractTrustedSurfaceRef } from "./surfaces/a2ui-catalog.js";
 import { registerHtmxSurfaceLifecycle } from "./surfaces/surface-mount.jsx";
 import { ZalavaA2uiSurface } from "./surfaces/ZalavaA2uiSurface.jsx";
+import { ChatAppSurfaces } from "./surfaces/ChatAppSurfaces.jsx";
 import {
   isVoiceBusyState,
   isVoiceInputReady,
@@ -1495,6 +1496,7 @@ function Chat() {
         onClose={closeSidebar}
       />
       <div className="chat-primary">
+      <ChatAppSurfaces />
       {origin !== "web" && <section className="channel-history" aria-label="Channel conversation">
         <h2>{origin} history</h2>
         <p>This history is read-only. Continue in a separate private web conversation to send a message.</p>
