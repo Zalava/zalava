@@ -67,7 +67,7 @@ public final class ManagementSurfaceService {
     this.moduleDeclarativeSurfaces = moduleDeclarativeSurfaces;
   }
 
-  public List<A2uiProtocol.SurfaceDescriptor> discover(AccountRole role) {
+  public List<A2uiProtocol.SurfaceDescriptor> discover(Actor actor, AccountRole role) {
     List<A2uiProtocol.SurfaceDescriptor> items = new ArrayList<>();
     if (role == AccountRole.ADMIN) {
       items.add(
@@ -99,7 +99,7 @@ public final class ManagementSurfaceService {
               true));
     }
     items.addAll(progressiveSurfaces.discoverAdditional(role));
-    items.addAll(moduleDeclarativeSurfaces.discoverForActor(role));
+    items.addAll(moduleDeclarativeSurfaces.discoverForActor(actor, role));
     return List.copyOf(items);
   }
 

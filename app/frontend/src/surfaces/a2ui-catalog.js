@@ -240,6 +240,11 @@ export const ModuleDeclarativeItemSchema = z.object({
   destructive: z.boolean().optional(),
   confirmationRequired: z.boolean().optional(),
   actionValues: z.record(z.string(), z.string()).optional(),
+  actionFields: z.array(z.object({
+    name: z.string().min(1),
+    label: z.string().min(1),
+    required: z.boolean(),
+  })).optional(),
 });
 
 export const ModuleDeclarativeSectionSchema = z.object({

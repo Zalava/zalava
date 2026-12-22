@@ -27,6 +27,8 @@ import org.zalava.identity.accounts.security.AuthenticatedActorResolver;
 import org.zalava.modules.web.application.RouteInvocation;
 import org.zalava.modules.web.application.port.in.ModulePageAccess;
 import org.zalava.modules.web.application.port.in.WebExtensionRoutes;
+import org.zalava.web.surface.A2uiProtocol;
+import org.zalava.web.surface.ModuleDeclarativeSurfaceService;
 
 @Controller
 public final class ZalavaWebExtensionController {
@@ -34,12 +36,17 @@ public final class ZalavaWebExtensionController {
   private final WebExtensionRoutes routes;
   private final ModulePageAccess access;
   private final AuthenticatedActorResolver actors;
+  private final ModuleDeclarativeSurfaceService surfaces;
 
   public ZalavaWebExtensionController(
-      WebExtensionRoutes routes, ModulePageAccess access, AuthenticatedActorResolver actors) {
+      WebExtensionRoutes routes,
+      ModulePageAccess access,
+      AuthenticatedActorResolver actors,
+      ModuleDeclarativeSurfaceService surfaces) {
     this.routes = routes;
     this.access = access;
     this.actors = actors;
+    this.surfaces = surfaces;
   }
 
   @GetMapping("/apps")
@@ -73,6 +80,25 @@ public final class ZalavaWebExtensionController {
                 () ->
                     new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Zalava module app route not found"));
+    if (servletRequest.getMethod().equals("GET")
+        && path.equals("/")
+        && surfaces.hasAppSurface(moduleId, pageId)) {
+      return new ModelAndView(
+          "ui/surface-host",
+          Map.of(
+              "pageTitle",
+              invocation.page().title() + " — Zalava",
+              "activePage",
+              "apps",
+              "surfaceKind",
+              A2uiProtocol.SurfaceKind.MODULE_DECLARATIVE.wireValue(),
+              "moduleId",
+              moduleId + "/" + pageId,
+              "fallbackUrl",
+              "/apps",
+              "fallbackLabel",
+              "All apps"));
+    }
     ZalavaWebResponse response =
         invocation
             .route()

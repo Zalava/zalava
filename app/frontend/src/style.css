@@ -417,7 +417,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 /* Trusted A2UI 1.0 surfaces (shared between direct JTE pages and inline Chat). */
 .zalava-direct-surface-page { max-width:48rem; margin:0 auto; padding:1.25rem; display:flex; flex-direction:column; gap:.75rem; }
 .zalava-direct-surface-header { display:flex; align-items:center; justify-content:flex-end; gap:.75rem; }
-.zalava-surface-fallback-top { display:inline-flex; align-items:center; min-height:2.75rem; font-size:.88rem; font-weight:600; color:var(--zalava-color-primary); text-decoration:underline; }
+.zalava-surface-fallback-top { display:inline-flex; align-items:center; min-height:2.75rem; font-size:.88rem; font-weight:600; color:var(--zalava-color-primary-text); text-decoration:underline; }
 .zalava-surface-host { width:100%; max-width:48rem; }
 .zalava-surface-host--embedded { margin-top:.75rem; }
 .zalava-surface-card { display:flex; flex-direction:column; gap:.85rem; padding:1rem 1.15rem; border:1px solid var(--zalava-color-border); border-left:4px solid var(--zalava-color-primary); border-radius:var(--zalava-radius-md); background:var(--zalava-color-surface); color:var(--zalava-color-text); box-shadow:var(--zalava-shadow-sm); }
@@ -445,7 +445,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .zalava-surface-secret-state { font-weight:500; font-size:.8rem; color:var(--zalava-color-text-muted); }
 .zalava-surface-field-error { margin:0; font-size:.82rem; font-weight:600; color:var(--zalava-color-danger); }
 .zalava-surface-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-top:.25rem; }
-.zalava-surface-fallback { display:inline-flex; align-items:center; min-height:2.25rem; font-size:.85rem; color:var(--zalava-color-primary); text-decoration:underline; margin-left:auto; }
+.zalava-surface-fallback { display:inline-flex; align-items:center; min-height:2.25rem; font-size:.85rem; color:var(--zalava-color-primary-text); text-decoration:underline; margin-left:auto; }
 @media(max-width:640px) {
   .zalava-direct-surface-page { padding:.75rem; }
   .zalava-surface-card { padding:.8rem; }
@@ -471,6 +471,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .zalava-surface-row-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; }
 .zalava-surface-row-actions .zalava-button { min-height:2.2rem; padding:.3rem .65rem; font-size:.84rem; }
 .zalava-surface-badge--muted { background:var(--zalava-color-surface); color:var(--zalava-color-text-muted); }
+.chat-app-surfaces { padding:.35rem .65rem; }
+.chat-app-surfaces > summary { cursor:pointer; padding:.45rem 0; font-size:.88rem; font-weight:650; }
+.chat-app-surfaces > .zalava-surface-group { margin:.25rem 0 .65rem; }
+.chat-app-surfaces select { align-self:start; max-width:100%; }
+@media(min-width:1025px) {
+  .chat-app-surfaces > .zalava-surface-group { max-height:55dvh; overflow-y:auto; }
+}
 
 /* ==========================================================================
  * Option A — Warm Calm Assistant: pointer-aware Chat & A2UI surface polish.

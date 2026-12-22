@@ -39,6 +39,12 @@ The following complex full-page workflows intentionally remain native JTE/htmx s
 - **Job detail & reports (`/jobs/{id}`):** Long-form execution traces, artifacts, and approval detail inspection.
 - **Account creation (`/zalava/accounts`):** New-account creation form rendered above the shared `ZalavaAccountsSurface` managed-accounts section.
 
+## Declarative module apps
+
+A module can publish an Apps page and a V1 declarative surface under the same ID. The host mounts the shared surface on the Apps page and lists it under **Apps in Chat** for eligible actors. Both entry points require the surface's declared access policy and the module page's current grant. The host adds `authorizedPageId` to the invocation context only after checking that grant.
+
+An item action can declare text fields through `SurfaceActionDescriptor.fields()`. The renderer initializes them from the item's action values and submits edits through the trusted surface endpoint. Keep target identifiers and concurrency checks in the module's action handler. The host refreshes the action token after field validation so actors can correct a submission without reloading the app.
+
 ## htmx-safe mounting (`app/frontend/src/surfaces/surface-mount.jsx`)
 
 All `[data-zalava-surface-mount="true"]` and `#zalava-surface-root` containers are mounted through a `WeakMap`-tracked React root registry that listens to `htmx:afterSwap` and `htmx:beforeCleanupElement`, preventing duplicate React roots or memory leaks across JTE/htmx swaps.
